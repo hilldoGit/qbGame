@@ -2,7 +2,7 @@
   "id": "./",
   "name": "QB Passing Game",
   "short_name": "QB Game",
-  "description": "Minimalist top-down quarterback passing game with 3D parabolic ball physics, 32 plays across 4 formations, dynamic coverage reads, wind, and 2-Minute Drill.",
+  "description": "Minimalist top-down quarterback passing game with 3D parabolic ball physics, 48 plays across 4 formations, dynamic coverage reads, wind, and 2-Minute Drill.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

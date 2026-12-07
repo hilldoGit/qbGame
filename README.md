@@ -1,6 +1,6 @@
 # QB Passing Game
 
-A minimalist, top-down HTML5 `<canvas>` quarterback passing game featuring 3D parabolic ball physics, 32 plays across 4 formations, dynamic coverage reads, weather/wind drift, and multiple game modes.
+A minimalist, top-down HTML5 `<canvas>` quarterback passing game featuring 3D parabolic ball physics, 48 plays across 4 formations, dynamic coverage reads, weather/wind drift, and multiple game modes.
 
 **Play Live:** https://hilldogit.github.io/qbGame/
 
@@ -12,7 +12,7 @@ A minimalist, top-down HTML5 `<canvas>` quarterback passing game featuring 3D pa
 
 ## Features
 
-- **32-Play Playbook:** 8 plays each across 4 formations (`3 WR`, `3 WR • 1 TE`, `4 WR`, `2 WR • 2 TE`) with red-zone route adaptation.
+- **48-Play Playbook:** 12 plays each across 4 formations (`3 WR`, `3 WR • 1 TE`, `4 WR`, `2 WR • 2 TE`) with double moves, wheels, boots, and red-zone route adaptation.
 - **3D Ball Physics & Throw Control:** Parabolic arc with elevation scaling, ground shadow, throw velocity/loft control, and live aiming yardage preview.
 - **Dynamic Defense & Deep-Ball Reactions:** 4 difficulty tiers (`No Defense`, `Easy`, `Medium`, `Hard`), Press / Bump-and-Run coverage, blitzes, and receiver/defender ball-tracking adjustments on throws `≥ 15 yds`.
 - **Weather Modifier:** `OFF`, `WIND`, and `TORRENTIAL` modes with curved wind drift physics and bonus points per mph.
