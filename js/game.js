@@ -68,9 +68,13 @@
       this.hudFullscreenBtn = document.getElementById('hud-fullscreen-btn');
       this.hudAudibleBtn = document.getElementById('hud-audible-btn');
       this.hudPumpBtn = document.getElementById('hud-pump-btn');
+      this.mobileActionsEl = document.getElementById('mobile-actions');
+      this.mobileAudibleBtn = document.getElementById('mobile-audible-btn');
+      this.mobilePumpBtn = document.getElementById('mobile-pump-btn');
 
       // Menu elements
       this.menuOverlayEl = document.getElementById('menu-overlay');
+      this.menuVersionEl = document.getElementById('menu-version');
       this.modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
       this.modeDescEl = document.getElementById('mode-desc');
       this.diffButtons = Array.from(document.querySelectorAll('.diff-btn'));
@@ -79,10 +83,6 @@
       this.weatherDescEl = document.getElementById('weather-desc');
       this.routeLinesButtons = Array.from(document.querySelectorAll('.routelines-btn'));
       this.routeLinesDescEl = document.getElementById('routelines-desc');
-      this.turnsSectionEl = document.getElementById('turns-section');
-      this.turnsInput = document.getElementById('turns-input');
-      this.turnsDecBtn = document.getElementById('turns-dec');
-      this.turnsIncBtn = document.getElementById('turns-inc');
       this.practiceSectionEl = document.getElementById('practice-section');
       this.practicePlaySelect = document.getElementById('practice-play-select');
       this.practiceCoverageSelect = document.getElementById('practice-coverage-select');
@@ -194,6 +194,10 @@
       this._selectDifficulty('easy');
       this._selectWeather('off');
       this._selectRouteLines('always');
+      if (this.menuVersionEl && GAME.VERSION) {
+        this.menuVersionEl.textContent = `v${GAME.VERSION}`;
+      }
+
       this._showMenu();
       requestAnimationFrame((ts) => this._loop(ts));
     }
@@ -231,6 +235,12 @@
 
     _bindEvents() {
       window.addEventListener('resize', () => this.renderer.resize());
+      window.addEventListener('orientationchange', () => {
+        setTimeout(() => this.renderer.resize(), 120);
+      });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', () => this.renderer.resize());
+      }
 
       this.canvas.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -302,20 +312,20 @@
         });
       }
 
-      this.turnsDecBtn.addEventListener('click', () => {
-        this._setTurns(this._getValidatedTurns() - 1);
-      });
+      if (this.mobileAudibleBtn) {
+        this.mobileAudibleBtn.addEventListener('click', () => {
+          this._triggerAudible();
+        });
+      }
 
-      this.turnsIncBtn.addEventListener('click', () => {
-        this._setTurns(this._getValidatedTurns() + 1);
-      });
-
-      this.turnsInput.addEventListener('change', () => {
-        this._setTurns(this._getValidatedTurns());
-      });
+      if (this.mobilePumpBtn) {
+        this.mobilePumpBtn.addEventListener('click', () => {
+          this._triggerPumpFake(this.qb.x, this.qb.y + 10);
+        });
+      }
 
       this.startGameBtn.addEventListener('click', () => {
-        this.selectedTurns = this._getValidatedTurns();
+        this.selectedTurns = GAME.DEFAULT_TURNS;
         this._startSession();
       });
 
@@ -324,11 +334,19 @@
       });
 
       this.endMenuBtn.addEventListener('click', () => {
-        this._showMenu();
+        if (this.menuVersionEl && GAME.VERSION) {
+        this.menuVersionEl.textContent = `v${GAME.VERSION}`;
+      }
+
+      this._showMenu();
       });
 
       this.hudMenuBtn.addEventListener('click', () => {
-        this._showMenu();
+        if (this.menuVersionEl && GAME.VERSION) {
+        this.menuVersionEl.textContent = `v${GAME.VERSION}`;
+      }
+
+      this._showMenu();
       });
 
       this.hudSfxBtn.addEventListener('click', () => {
@@ -361,8 +379,6 @@
     }
 
     _handleKeyDown(e) {
-      if (document.activeElement === this.turnsInput) return;
-
       const { phase } = this.state;
 
       if (e.key === 'f' || e.key === 'F') {
@@ -373,7 +389,11 @@
 
       if (e.code === 'Escape' && phase !== 'MENU') {
         e.preventDefault();
-        this._showMenu();
+        if (this.menuVersionEl && GAME.VERSION) {
+        this.menuVersionEl.textContent = `v${GAME.VERSION}`;
+      }
+
+      this._showMenu();
         return;
       }
 
@@ -439,7 +459,6 @@
         btn.classList.toggle('active', btn.dataset.mode === modeId);
       });
       this.modeDescEl.textContent = MODES[modeId].description;
-      this.turnsSectionEl.classList.toggle('hidden', modeId !== 'classic');
       this.practiceSectionEl.classList.toggle('hidden', modeId !== 'practice');
     }
 
@@ -468,18 +487,6 @@
         btn.classList.toggle('active', btn.dataset.routelines === modeId);
       });
       this.routeLinesDescEl.textContent = ROUTE_LINES[modeId].description;
-    }
-
-    _getValidatedTurns() {
-      const parsed = parseInt(this.turnsInput.value, 10);
-      if (!Number.isFinite(parsed)) return GAME.DEFAULT_TURNS;
-      return clamp(parsed, GAME.MIN_TURNS, GAME.MAX_TURNS);
-    }
-
-    _setTurns(val) {
-      const v = clamp(val, GAME.MIN_TURNS, GAME.MAX_TURNS);
-      this.selectedTurns = v;
-      this.turnsInput.value = String(v);
     }
 
     _triggerFx({ shake = 0, flashColor = null } = {}) {
@@ -587,10 +594,12 @@
       this.hudMenuBtn.classList.add('hidden');
       this.hudAudibleBtn.classList.add('hidden');
       if (this.hudPumpBtn) this.hudPumpBtn.classList.add('hidden');
+      if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
       this.hudClockEl.classList.add('hidden');
       this.hudModeEl.textContent = '';
       this.hudTurnEl.textContent = `TURN 1 OF ${this.selectedTurns}`;
       this.hudScoreEl.textContent = 'SCORE: 0';
+      this.renderer.resize();
     }
 
     _initSessionWind() {
@@ -644,6 +653,8 @@
       this.endOverlayEl.classList.add('hidden');
       this.hudMenuBtn.classList.remove('hidden');
       this.hudAudibleBtn.classList.remove('hidden');
+      if (this.mobileActionsEl) this.mobileActionsEl.classList.remove('hidden');
+      this.renderer.resize();
 
       this.state.mode = this.selectedMode;
       this.state.difficulty = this.selectedDifficulty;
@@ -1219,18 +1230,29 @@
       this.hudModeEl.textContent = `${diffLabel}  •  ${this.state.playName}`;
       this.hudScoreEl.textContent = `SCORE: ${formatNumber(this.state.score)}`;
 
-      this.hudAudibleBtn.textContent =
+      const audibleLabel =
         this.state.mode === 'practice'
           ? 'AUDIBLE'
           : `AUDIBLE (${this.state.audiblesRemaining})`;
-      this.hudAudibleBtn.disabled =
+      const audibleDisabled =
         this.state.phase !== 'PRE_SNAP' || this.state.audiblesRemaining <= 0;
 
+      this.hudAudibleBtn.textContent = audibleLabel;
+      this.hudAudibleBtn.disabled = audibleDisabled;
+      if (this.mobileAudibleBtn) {
+        this.mobileAudibleBtn.textContent = audibleLabel;
+        this.mobileAudibleBtn.disabled = audibleDisabled;
+      }
+
+      const showPump =
+        this.state.phase === 'PLAYING' && this.state.defenders.length > 0;
+      const pumpDisabled = !showPump || this.state.pumpFakeUsed;
       if (this.hudPumpBtn) {
-        const showPump =
-          this.state.phase === 'PLAYING' && this.state.defenders.length > 0;
         this.hudPumpBtn.classList.toggle('hidden', !showPump);
-        this.hudPumpBtn.disabled = !showPump || this.state.pumpFakeUsed;
+        this.hudPumpBtn.disabled = pumpDisabled;
+      }
+      if (this.mobilePumpBtn) {
+        this.mobilePumpBtn.disabled = pumpDisabled;
       }
 
       if (this.state.mode === 'drill') {

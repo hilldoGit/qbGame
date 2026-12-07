@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description" content="Minimalist top-down quarterback passing game with 3D parabolic ball physics, 32 plays across 4 formations, dynamic coverage reads, wind, and 2-Minute Drill." />
   <meta property="og:title" content="QB Passing Game" />
   <meta property="og:description" content="Top-down quarterback passing game featuring Classic, 2-Minute Drill, and Practice Lab modes." />
@@ -34,7 +34,10 @@
       <!-- Main Menu Overlay -->
       <div id="menu-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="menu-title">
         <div class="overlay-card menu-card">
-          <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
+          <div class="menu-header">
+            <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
+            <span id="menu-version" class="menu-version">v1.01</span>
+          </div>
 
           <div class="menu-section">
             <div class="menu-label">GAME MODE</div>
@@ -43,12 +46,12 @@
               <button type="button" class="mode-btn" data-mode="drill">2-MIN DRILL</button>
               <button type="button" class="mode-btn" data-mode="practice">PRACTICE</button>
             </div>
-            <p id="mode-desc" class="difficulty-desc">Standard turn-based passing session.</p>
+            <p id="mode-desc" class="difficulty-desc">Standard 5-turn passing session.</p>
           </div>
 
           <div class="menu-section">
             <div class="menu-label">DIFFICULTY</div>
-            <div class="difficulty-group" role="radiogroup" aria-label="Difficulty">
+            <div class="difficulty-group grid-2x2-mobile" role="radiogroup" aria-label="Difficulty">
               <button type="button" class="diff-btn" data-difficulty="no_defense">NO DEFENSE</button>
               <button type="button" class="diff-btn active" data-difficulty="easy">EASY</button>
               <button type="button" class="diff-btn" data-difficulty="medium">MEDIUM</button>
@@ -74,15 +77,6 @@
               <button type="button" class="routelines-btn" data-routelines="fade">FADE AFTER 1S</button>
             </div>
             <p id="routelines-desc" class="difficulty-desc">Route lines stay visible throughout the play.</p>
-          </div>
-
-          <div id="turns-section" class="menu-section">
-            <label class="menu-label" for="turns-input">NUMBER OF TURNS</label>
-            <div class="turns-control">
-              <button type="button" id="turns-dec" class="step-btn" aria-label="Decrease turns">−</button>
-              <input id="turns-input" type="number" min="1" max="99" value="5" inputmode="numeric" />
-              <button type="button" id="turns-inc" class="step-btn" aria-label="Increase turns">+</button>
-            </div>
           </div>
 
           <div id="practice-section" class="menu-section hidden">
@@ -127,6 +121,11 @@
         </div>
       </div>
     </main>
+
+    <footer id="mobile-actions" class="hidden" aria-label="Mobile Play Controls">
+      <button id="mobile-audible-btn" class="mobile-action-btn" type="button">AUDIBLE (2)</button>
+      <button id="mobile-pump-btn" class="mobile-action-btn" type="button">PUMP FAKE</button>
+    </footer>
   </div>
 
   <script src="js/config.js"></script>

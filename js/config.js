@@ -13,6 +13,7 @@
   };
 
   const GAME = {
+    VERSION: '1.01',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -40,7 +41,7 @@
     classic: {
       id: 'classic',
       label: 'CLASSIC',
-      description: 'Standard turn-based passing session with custom turn count.',
+      description: 'Standard 5-turn passing session.',
     },
     drill: {
       id: 'drill',

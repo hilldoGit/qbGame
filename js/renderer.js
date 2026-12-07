@@ -32,9 +32,9 @@
       const availW = parent ? parent.clientWidth : window.innerWidth;
       const availH = parent ? parent.clientHeight : window.innerHeight - 56;
 
-      const pad = 16;
-      const maxW = Math.max(200, availW - pad * 2);
-      const maxH = Math.max(200, availH - pad * 2);
+      const pad = availW < 640 ? 4 : 16;
+      const maxW = Math.max(160, availW - pad * 2);
+      const maxH = Math.max(160, availH - pad * 2);
 
       const scaleX = maxW / this.totalWorldWidth;
       const scaleY = maxH / this.totalWorldHeight;
@@ -1075,9 +1075,10 @@
     }
 
     _drawWindBadge(ctx, wind) {
-      const pad = 12;
-      const boxW = 92;
-      const boxH = 44;
+      const compact = this.cssWidth < 460;
+      const pad = compact ? 8 : 12;
+      const boxW = compact ? 78 : 92;
+      const boxH = compact ? 36 : 44;
       const x = this.cssWidth - boxW - pad;
       const y = pad;
 
@@ -1092,45 +1093,47 @@
       ctx.strokeRect(x, y, boxW, boxH);
 
       // Rotating directional arrow (left side of badge)
-      const cx = x + 22;
+      const cx = x + (compact ? 18 : 22);
       const cy = y + boxH / 2;
       const canvasAngle = -wind.angle;
-      const arrowR = 11;
+      const arrowR = compact ? 9 : 11;
 
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(canvasAngle);
       ctx.strokeStyle = wind.mph >= 20 ? '#7dd3fc' : '#ffffff';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = compact ? 1.7 : 2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(-arrowR, 0);
       ctx.lineTo(arrowR, 0);
-      ctx.moveTo(arrowR - 5, -4.5);
+      ctx.moveTo(arrowR - 4.5, -4);
       ctx.lineTo(arrowR, 0);
-      ctx.lineTo(arrowR - 5, 4.5);
+      ctx.lineTo(arrowR - 4.5, 4);
       ctx.stroke();
       ctx.restore();
 
       // Speed readout (right side of badge)
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.font = '800 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.font = `800 ${compact ? 11 : 13}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
       ctx.fillStyle = wind.mph >= 20 ? '#7dd3fc' : '#ffffff';
-      ctx.fillText(`${wind.mph} MPH`, x + 40, y + 17);
+      ctx.fillText(`${wind.mph} MPH`, x + (compact ? 33 : 40), y + (compact ? 14 : 17));
 
-      ctx.font = '700 9px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.font = `700 ${compact ? 8 : 9}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-      ctx.fillText(wind.mode === 'torrential' ? 'GUST' : 'WIND', x + 40, y + 31);
+      ctx.fillText(wind.mode === 'torrential' ? 'GUST' : 'WIND', x + (compact ? 33 : 40), y + (compact ? 26 : 31));
 
       ctx.restore();
     }
 
     _drawPreSnapPrompt(ctx, state) {
       const pos = this.worldToCanvas(FIELD.WIDTH / 2, -2.5);
-      const fontSize = Math.max(11, Math.round(this.scale * 1.05));
-      const audHint = state.audiblesRemaining > 0 ? '  •  [A] AUDIBLE' : '';
+      const isCompact = this.cssWidth < 500;
+      const fontSize = Math.max(10, Math.round(this.scale * 1.05));
+      const audHint = !isCompact && state.audiblesRemaining > 0 ? '  •  [A] AUDIBLE' : '';
+      const actionVerb = isCompact ? 'TAP TO SNAP' : 'CLICK TO SNAP';
       let prefix = state.playName;
       if (state.mode === 'drill' && state.downDistanceText) {
         prefix = `${state.downDistanceText}  •  ${state.playName}`;
@@ -1141,18 +1144,25 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-      ctx.fillText(`${prefix}  —  CLICK TO SNAP${audHint}`, pos.x, pos.y);
+      ctx.fillText(`${prefix}  —  ${actionVerb}${audHint}`, pos.x, pos.y, this.cssWidth - 16);
       ctx.restore();
     }
 
     _drawResultBanner(ctx, state) {
       const result = state.lastResult;
+      const isCompact = this.cssWidth < 500 || this.cssHeight < 460;
       const cx = this.cssWidth / 2;
-      const cy = this.cssHeight * 0.77;
+      const bandH = isCompact
+        ? Math.max(126, Math.min(168, this.cssHeight * 0.42))
+        : Math.max(178, this.cssHeight * 0.28);
+      const cy = Math.min(
+        this.cssHeight - bandH / 2 - 4,
+        this.cssHeight * (isCompact ? 0.72 : 0.77)
+      );
+      const maxTextW = this.cssWidth - 20;
 
       ctx.save();
-      const bandH = Math.max(178, this.cssHeight * 0.28);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.84)';
       ctx.fillRect(0, cy - bandH / 2, this.cssWidth, bandH);
 
       ctx.strokeStyle =
@@ -1171,11 +1181,11 @@
 
       const isLongLabel = result.label.length > 13;
       const titleSize = Math.max(
-        isLongLabel ? 22 : 28,
-        Math.min(Math.round(bandH * 0.22), Math.round(this.cssWidth * (isLongLabel ? 0.058 : 0.078)))
+        isLongLabel ? 16 : 20,
+        Math.min(Math.round(bandH * 0.22), Math.round(this.cssWidth * (isLongLabel ? 0.056 : 0.075)))
       );
-      const scoreSize = Math.max(22, Math.min(Math.round(bandH * 0.18), Math.round(this.cssWidth * 0.056)));
-      const subSize = Math.max(10, Math.min(13, Math.round(this.cssWidth * 0.019)));
+      const scoreSize = Math.max(17, Math.min(Math.round(bandH * 0.18), Math.round(this.cssWidth * 0.054)));
+      const subSize = Math.max(9, Math.min(13, Math.round(this.cssWidth * (isCompact ? 0.026 : 0.019))));
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1184,7 +1194,7 @@
       if (result.type === 'COMPLETE' && result.callouts && result.callouts.length > 0) {
         ctx.font = `800 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
         ctx.fillStyle = '#22c55e';
-        ctx.fillText(result.callouts.join('  •  '), cx, cy - bandH * 0.39);
+        ctx.fillText(result.callouts.join('  •  '), cx, cy - bandH * 0.39, maxTextW);
       }
 
       // 2. Headline
@@ -1195,7 +1205,7 @@
           : result.isTouchdown
             ? '#22c55e'
             : '#ffffff';
-      ctx.fillText(result.label, cx, cy - bandH * 0.17);
+      ctx.fillText(result.label, cx, cy - bandH * 0.17, maxTextW);
 
       // 3. Points
       let ptsText = '0';
@@ -1210,7 +1220,7 @@
 
       ctx.font = `700 ${scoreSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
       ctx.fillStyle = ptsColor;
-      ctx.fillText(ptsText, cx, cy + bandH * 0.06);
+      ctx.fillText(ptsText, cx, cy + bandH * 0.06, maxTextW);
 
       // 4 & 5. Breakdown detail + Catch Placement Zone on separate rows
       if (result.type === 'COMPLETE' && result.breakdown) {
@@ -1222,12 +1232,12 @@
         const detail = `${typeTag}${b.yards.toFixed(1)} YDS  •  DIST +${b.distancePoints}${bonusNote}  •  ACC +${b.accuracyPoints}${tdNote}${windNote}`;
         ctx.font = `600 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
-        ctx.fillText(detail, cx, cy + bandH * 0.21);
+        ctx.fillText(detail, cx, cy + bandH * 0.21, maxTextW);
 
         if (result.placementZone) {
           ctx.font = `800 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
           ctx.fillStyle = result.placementZone.color;
-          ctx.fillText(result.placementZone.label, cx, cy + bandH * 0.31);
+          ctx.fillText(result.placementZone.label, cx, cy + bandH * 0.31, maxTextW);
         }
       }
 
@@ -1235,31 +1245,32 @@
         ctx.font = `700 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
         ctx.fillStyle =
           result.type === 'SACK' || result.endsDrillGame ? '#ef4444' : '#22c55e';
-        ctx.fillText(result.clockNote, cx, cy + bandH * 0.25);
+        ctx.fillText(result.clockNote, cx, cy + bandH * 0.25, maxTextW);
       }
 
       // 6. Action / Clock prompt (bottom row)
-      let prompt = 'CLICK FOR NEXT TURN';
+      const verb = isCompact ? 'TAP' : 'CLICK';
+      let prompt = `${verb} FOR NEXT TURN`;
       if (state.mode === 'classic' && state.turn >= state.totalTurns) {
-        prompt = 'CLICK FOR FINAL SUMMARY';
+        prompt = `${verb} FOR FINAL SUMMARY`;
       } else if (state.mode === 'drill') {
         if (result.endsDrillGame) {
-          prompt = `${result.endsDrillGame} — CLICK FOR SUMMARY`;
+          prompt = `${result.endsDrillGame} — ${verb} FOR SUMMARY`;
         } else if (state.drillClock <= 0) {
-          prompt = 'TIME EXPIRED — CLICK FOR SUMMARY';
+          prompt = `TIME EXPIRED — ${verb} FOR SUMMARY`;
         } else if (result.isTouchdown) {
-          prompt = 'TOUCHDOWN! CLICK FOR NEXT DRIVE';
+          prompt = `TOUCHDOWN! ${verb} FOR NEXT DRIVE`;
         } else if (result.needsHurryUp) {
-          prompt = 'CLOCK RUNNING — CLICK TO HURRY UP TO NEW LOS';
+          prompt = `CLOCK RUNNING — ${verb} TO HURRY UP`;
         } else {
-          prompt = 'CLICK FOR NEXT PLAY';
+          prompt = `${verb} FOR NEXT PLAY`;
         }
       } else if (state.mode === 'practice') {
-        prompt = 'CLICK FOR NEXT REP';
+        prompt = `${verb} FOR NEXT REP`;
       }
       ctx.font = `700 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-      ctx.fillText(prompt, cx, cy + bandH * 0.42);
+      ctx.fillText(prompt, cx, cy + bandH * 0.42, maxTextW);
 
       ctx.restore();
     }
