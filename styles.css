@@ -599,10 +599,10 @@ body {
 @media (max-width: 640px) {
   #hud {
     flex: 0 0 auto;
-    min-height: 46px;
+    min-height: 42px;
     flex-wrap: wrap;
-    padding: 8px 10px;
-    gap: 6px 8px;
+    padding: 6px 8px;
+    gap: 5px 8px;
   }
 
   .hud-left {
@@ -623,6 +623,8 @@ body {
 
   #mobile-actions {
     display: flex;
+    padding: 6px 8px;
+    gap: 8px;
   }
 
   .hud-item {
@@ -637,20 +639,20 @@ body {
 
   .overlay-card {
     min-width: 0;
-    width: 94vw;
-    max-width: 94vw;
-    padding: 20px 16px;
+    width: 98vw;
+    max-width: 98vw;
+    padding: 18px 12px;
     gap: 14px;
-    max-height: 92dvh;
+    max-height: 94dvh;
     overflow-y: auto;
   }
 
   .menu-card {
     min-width: 0;
-    width: 94vw;
-    max-width: 94vw;
-    padding: 20px 16px;
-    gap: 14px;
+    width: 98vw;
+    max-width: 98vw;
+    padding: 18px 12px;
+    gap: 13px;
   }
 
   .menu-title {

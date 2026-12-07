@@ -16,7 +16,8 @@
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
 
-      this.totalWorldWidth = FIELD.WIDTH + FIELD.SIDE_MARGIN * 2;
+      this.sideMargin = FIELD.SIDE_MARGIN;
+      this.totalWorldWidth = FIELD.WIDTH + this.sideMargin * 2;
       this.totalWorldHeight = FIELD.VIEW_MAX_Y - FIELD.VIEW_MIN_Y;
 
       this.scale = 1; // pixels per yard (CSS pixels)
@@ -32,7 +33,12 @@
       const availW = parent ? parent.clientWidth : window.innerWidth;
       const availH = parent ? parent.clientHeight : window.innerHeight - 56;
 
-      const pad = availW < 640 ? 4 : 16;
+      const isMobile = availW < 640;
+      this.sideMargin = isMobile ? FIELD.MOBILE_SIDE_MARGIN : FIELD.SIDE_MARGIN;
+      this.totalWorldWidth = FIELD.WIDTH + this.sideMargin * 2;
+      this.totalWorldHeight = FIELD.VIEW_MAX_Y - FIELD.VIEW_MIN_Y;
+
+      const pad = isMobile ? 0 : 16;
       const maxW = Math.max(160, availW - pad * 2);
       const maxH = Math.max(160, availH - pad * 2);
 
@@ -51,13 +57,13 @@
     }
 
     worldToCanvas(wx, wy) {
-      const cx = (wx + FIELD.SIDE_MARGIN) * this.scale;
+      const cx = (wx + this.sideMargin) * this.scale;
       const cy = (FIELD.VIEW_MAX_Y - wy) * this.scale;
       return { x: cx, y: cy };
     }
 
     canvasToWorld(cx, cy) {
-      const wx = cx / this.scale - FIELD.SIDE_MARGIN;
+      const wx = cx / this.scale - this.sideMargin;
       const wy = FIELD.VIEW_MAX_Y - cy / this.scale;
       return { x: wx, y: wy };
     }
@@ -1225,7 +1231,7 @@
       // 4 & 5. Breakdown detail + Catch Placement Zone on separate rows
       if (result.type === 'COMPLETE' && result.breakdown) {
         const b = result.breakdown;
-        const bonusNote = b.topLineBonus ? ' (+100 40YD)' : '';
+        const bonusNote = b.topLineBonus ? ' (50YD MAX)' : '';
         const tdNote = b.tdBonus > 0 ? `  •  TD +${b.tdBonus.toLocaleString()}` : '';
         const windNote = b.windBonus > 0 ? `  •  WIND +${b.windBonus}` : '';
         const typeTag = result.throwType ? `${result.throwType}  •  ` : '';

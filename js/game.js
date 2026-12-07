@@ -551,13 +551,17 @@
       cam.y += (cam.targetY - cam.y) * pAlpha;
 
       // Clamp camera center so zoomed viewport stays cleanly inside the full world rectangle
-      const worldW = FIELD.WIDTH + FIELD.SIDE_MARGIN * 2;
+      const sideMargin =
+        this.renderer && Number.isFinite(this.renderer.sideMargin)
+          ? this.renderer.sideMargin
+          : FIELD.SIDE_MARGIN;
+      const worldW = FIELD.WIDTH + sideMargin * 2;
       const worldH = FIELD.VIEW_MAX_Y - FIELD.VIEW_MIN_Y;
       const halfVisW = worldW / (2 * cam.zoom);
       const halfVisH = worldH / (2 * cam.zoom);
 
-      const minCamX = -FIELD.SIDE_MARGIN + halfVisW;
-      const maxCamX = FIELD.WIDTH + FIELD.SIDE_MARGIN - halfVisW;
+      const minCamX = -sideMargin + halfVisW;
+      const maxCamX = FIELD.WIDTH + sideMargin - halfVisW;
       const minCamY = FIELD.VIEW_MIN_Y + halfVisH;
       const maxCamY = FIELD.VIEW_MAX_Y - halfVisH;
 

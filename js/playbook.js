@@ -402,6 +402,26 @@
     },
   ];
 
+  // Extend deep vertical/post/fade routes (ending at >= 40 yds) so they run cleanly through PLAYABLE_DEPTH
+  const deepTargetY = FIELD.PLAYABLE_DEPTH + 5;
+  for (const play of PLAYBOOK) {
+    for (const rec of play.receivers) {
+      const r = rec.route;
+      if (!r || r.length < 2) continue;
+      const last = r[r.length - 1];
+      const prev = r[r.length - 2];
+      if (last.y >= 40 && last.y < deepTargetY) {
+        const dy = last.y - prev.y;
+        if (dy > 0.5) {
+          const dx = last.x - prev.x;
+          const extraY = deepTargetY - last.y;
+          const nextX = Math.max(LEFT_SIDE, Math.min(RIGHT_SIDE, last.x + (dx / dy) * extraY));
+          r[r.length - 1] = { x: Math.round(nextX * 100) / 100, y: deepTargetY };
+        }
+      }
+    }
+  }
+
   global.QBConfig.FORMATIONS = FORMATIONS;
   global.QBConfig.PLAYBOOK = PLAYBOOK;
 })(window);

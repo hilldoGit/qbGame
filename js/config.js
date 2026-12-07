@@ -3,17 +3,18 @@
 
   const FIELD = {
     WIDTH: 53.33,              // Standard football field width in yards
-    PLAYABLE_DEPTH: 40.0,      // Playable depth from LOS (y = 0) to 40-yard top boundary
+    PLAYABLE_DEPTH: 50.0,      // Playable depth from LOS (y = 0) to 50-yard top boundary
     VIEW_MIN_Y: -9.0,          // Visible yards behind LOS (QB pocket area)
-    VIEW_MAX_Y: 43.0,          // Visible yards past LOS (buffer above 40-yard line)
-    SIDE_MARGIN: 2.5,          // Extra visual margin outside each sideline
+    VIEW_MAX_Y: 53.0,          // Visible yards past LOS (buffer above 50-yard line)
+    SIDE_MARGIN: 2.5,          // Extra visual margin outside each sideline (desktop)
+    MOBILE_SIDE_MARGIN: 0.4,   // Tight visual margin on mobile to maximize field width
     SIDELINE_INBOUND_PAD: 0.9, // Inbound stopping distance from sideline
     HASH_LEFT: 23.58,          // NFL hash marks (centered at 26.665)
     HASH_RIGHT: 29.75,
   };
 
   const GAME = {
-    VERSION: '1.02',
+    VERSION: '1.03',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -86,9 +87,9 @@
 
   const SCORING = {
     POINTS_PER_YARD: 10,         // 100 pts per 10 yards
-    MAX_DISTANCE_BASE: 400,      // Up to 40 yards
-    TOP_LINE_BONUS: 100,         // +100 pts for reaching 40-yard line
-    TOP_LINE_THRESHOLD_Y: 39.25, // Fair threshold for touching the 40-yard line
+    MAX_DISTANCE_BASE: 500,      // Up to 50 yards
+    TOP_LINE_BONUS: 100,         // Guarantees full 500 dist pts for reaching 50-yard line
+    TOP_LINE_THRESHOLD_Y: 49.25, // Fair threshold for touching the 50-yard line
     MAX_DISTANCE_POINTS: 500,
     MAX_ACCURACY_POINTS: 500,
     TOUCHDOWN_BONUS: 2500,       // +2,500 pts for scoring a TD in 2-Minute Drill
