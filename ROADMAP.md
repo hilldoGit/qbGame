@@ -33,14 +33,13 @@
   - Throws `≥ 15 yds` trigger ball tracking after `10 yds` in the air on off-target throws or short deep balls that would be overrun: minimal turns (`≤ 45°`) take a light `0.25x` tracking penalty, while sharp full-speed turns (`> 45°`) take a `3.5x` adjustment penalty + braking plant pause (planned route turns keep the normal `1.0x` penalty).
   - Defenders have a `25%` chance to notice and track the optimal landing spot; leverage-based collision separation prevents receivers from pushing adjusting defenders off the spot, and overlapping adjustments require catch accuracy `> 400` (moving) or `> 475` (stopped) or else result in `PASS KNOCKED DOWN!`.
 
+### Hosted on GitHub Pages
+- Initialized Git repository on `main`, added `README.md`, and pushed to [hilldoGit/qbGame](https://github.com/hilldoGit/qbGame).
+- Enabled **GitHub Pages** (`main / (root)`) — live at [hilldogit.github.io/qbGame](https://hilldogit.github.io/qbGame/).
+
 ---
 
 ## Upcoming
-
-### Next Up: Host on GitHub Pages
-- Initialize Git repo (`git init`), commit current project (`git add . && git commit`), and push to a GitHub repository.
-- Enable **GitHub Pages** (`Settings → Pages → Deploy from a branch → main / (root)`).
-- Verify live HTTPS playtest URL (`https://<username>.github.io/<repo>/`) across desktop & mobile.
 
 ### Milestone 5: Roguelite Drive Mode & Roster Progression
 - **Drive Mode:** Full 4-down football rules starting from your own 20-yard line; move the LOS downfield for first downs and score Touchdowns.
