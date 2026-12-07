@@ -1,0 +1,2376 @@
+(function (global) {
+  'use strict';
+
+  const {
+    FIELD,
+    GAME,
+    MODES,
+    BALL,
+    CATCH,
+    SCORING,
+    DEFENSE,
+    DIFFICULTIES,
+    WEATHER,
+    ROUTE_LINES,
+    DEFAULT_QB,
+    FORMATIONS,
+    PLAYBOOK,
+  } = global.QBConfig;
+
+  function formatClock(sec) {
+    const s = Math.max(0, Math.ceil(sec));
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+  }
+
+  function formatYardLine(yardLine) {
+    const yd = Math.round(yardLine);
+    if (yd === 50) return '50 YD';
+    if (yd < 50) return `OWN ${yd}`;
+    return `OPP ${100 - yd}`;
+  }
+
+  function formatDownDistance(down, yardsToGo, yardLine) {
+    const ord = down === 1 ? '1ST' : down === 2 ? '2ND' : down === 3 ? '3RD' : '4TH';
+    const isGoal = yardLine + yardsToGo >= GAME.DRILL_GOAL_LINE_YARD;
+    const dist = isGoal ? 'GOAL' : String(Math.max(1, Math.round(yardsToGo)));
+    return `${ord} & ${dist}`;
+  }
+  const { Quarterback, Receiver, Defender, Football, clamp } = global.QBEntities;
+  const { FieldRenderer } = global.QBRenderer;
+  const { SoundEngine } = global.QBAudio;
+
+  function formatNumber(n) {
+    return Math.round(n).toLocaleString('en-US');
+  }
+
+  function shuffleArray(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  class PassingGame {
+    constructor() {
+      this.canvas = document.getElementById('field-canvas');
+      this.hudTurnEl = document.getElementById('hud-turn');
+      this.hudModeEl = document.getElementById('hud-mode');
+      this.hudClockEl = document.getElementById('hud-clock');
+      this.hudScoreEl = document.getElementById('hud-score');
+      this.hudMenuBtn = document.getElementById('hud-menu-btn');
+      this.hudSfxBtn = document.getElementById('hud-sfx-btn');
+      this.hudFullscreenBtn = document.getElementById('hud-fullscreen-btn');
+      this.hudAudibleBtn = document.getElementById('hud-audible-btn');
+      this.hudPumpBtn = document.getElementById('hud-pump-btn');
+
+      // Menu elements
+      this.menuOverlayEl = document.getElementById('menu-overlay');
+      this.modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
+      this.modeDescEl = document.getElementById('mode-desc');
+      this.diffButtons = Array.from(document.querySelectorAll('.diff-btn'));
+      this.diffDescEl = document.getElementById('difficulty-desc');
+      this.weatherButtons = Array.from(document.querySelectorAll('.weather-btn'));
+      this.weatherDescEl = document.getElementById('weather-desc');
+      this.routeLinesButtons = Array.from(document.querySelectorAll('.routelines-btn'));
+      this.routeLinesDescEl = document.getElementById('routelines-desc');
+      this.turnsSectionEl = document.getElementById('turns-section');
+      this.turnsInput = document.getElementById('turns-input');
+      this.turnsDecBtn = document.getElementById('turns-dec');
+      this.turnsIncBtn = document.getElementById('turns-inc');
+      this.practiceSectionEl = document.getElementById('practice-section');
+      this.practicePlaySelect = document.getElementById('practice-play-select');
+      this.practiceCoverageSelect = document.getElementById('practice-coverage-select');
+      this.startGameBtn = document.getElementById('start-game-btn');
+
+      // End screen elements
+      this.endOverlayEl = document.getElementById('end-overlay');
+      this.endTitleEl = document.getElementById('end-title');
+      this.endMetaEl = document.getElementById('end-meta');
+      this.finalScoreEl = document.getElementById('final-score');
+      this.finalScoreMaxEl = document.getElementById('final-score-max');
+      this.sessionStatsEl = document.getElementById('session-stats');
+      this.turnBreakdownEl = document.getElementById('turn-breakdown');
+      this.playAgainBtn = document.getElementById('play-again-btn');
+      this.endMenuBtn = document.getElementById('end-menu-btn');
+
+      this.renderer = new FieldRenderer(this.canvas);
+      this.audio = new SoundEngine();
+      this.qb = new Quarterback(DEFAULT_QB);
+
+      this.selectedMode = 'classic';
+      this.selectedDifficulty = 'easy';
+      this.selectedWeather = 'off';
+      this.selectedRouteLines = 'always';
+      this.selectedTurns = GAME.DEFAULT_TURNS;
+      this.selectedPracticePlay = 'random';
+      this.selectedPracticeCoverage = 'auto';
+      this.playQueue = [];
+      this.lastPlayId = null;
+      this._lastCountdownTick = null;
+
+      const defaultCamX = FIELD.WIDTH / 2;
+      const defaultCamY = (FIELD.VIEW_MIN_Y + FIELD.VIEW_MAX_Y) / 2;
+
+      this.state = {
+        phase: 'MENU', // MENU | PRE_SNAP | PLAYING | BALL_IN_FLIGHT | TURN_RESULT | GAME_OVER
+        mode: 'classic', // classic | drill | practice
+        difficulty: 'easy',
+        weatherMode: 'off',
+        routeLinesMode: 'always',
+        practicePlay: 'random',
+        practiceCoverage: 'auto',
+        turn: 1,
+        totalTurns: GAME.DEFAULT_TURNS,
+        audiblesRemaining: 0,
+        drillClock: GAME.DRILL_DURATION,
+        drillClockRunning: false,
+        yardLine: GAME.DRILL_START_YARD,
+        down: 1,
+        yardsToGo: 10,
+        downDistanceText: '1ST & 10',
+        drillEndReason: null,
+        touchdowns: 0,
+        hurryUp: null,
+        pendingDrillAdvance: null,
+        score: 0,
+        turnScores: [],
+        playName: '',
+        playFormation: null,
+        pumpFakeUsed: false,
+        pumpFakeRecovery: 0,
+        pumpFakeFx: null, // { timer, duration, targetX, targetY }
+        camera: {
+          x: defaultCamX,
+          y: defaultCamY,
+          zoom: 1.0,
+          targetX: defaultCamX,
+          targetY: defaultCamY,
+          targetZoom: 1.0,
+        },
+        wind: {
+          mode: 'off',
+          angle: 0,
+          baseMph: 0,
+          mph: 0,
+          ax: 0,
+          ay: 0,
+        },
+        windTime: 0,
+        isBlitz: false,
+        coverageRevealed: false,
+        postSnapElapsed: 0,
+        readDelay: DEFENSE.READ_DELAY_NORMAL,
+        sackTimer: GAME.SACK_DURATION,
+        snapTimestamp: 0,
+        resultTimestamp: 0,
+        ball: null,
+        targetPoint: null,
+        hoverPoint: null,
+        throwCharge: null, // { startTime, x, y, loft }
+        lastResult: null,
+        fx: {
+          shakeTimer: 0,
+          shakeDuration: 0.25,
+          shakeIntensity: 0,
+          flashTimer: 0,
+          flashDuration: 0.3,
+          flashColor: 'rgba(239, 68, 68, 0.28)',
+        },
+        qb: this.qb,
+        receivers: [],
+        defenders: [],
+      };
+
+      this._lastFrameTime = 0;
+      this._populatePracticePlays();
+      this._bindEvents();
+      this._selectMode('classic');
+      this._selectDifficulty('easy');
+      this._selectWeather('off');
+      this._selectRouteLines('always');
+      this._showMenu();
+      requestAnimationFrame((ts) => this._loop(ts));
+    }
+
+    _populatePracticePlays() {
+      this.practicePlaySelect.innerHTML = '';
+      const randOpt = document.createElement('option');
+      randOpt.value = 'random';
+      randOpt.textContent = 'RANDOM PLAYS';
+      this.practicePlaySelect.appendChild(randOpt);
+
+      if (FORMATIONS && FORMATIONS.length > 0) {
+        for (const form of FORMATIONS) {
+          const plays = PLAYBOOK.filter((p) => p.formation === form.id);
+          if (plays.length === 0) continue;
+          const group = document.createElement('optgroup');
+          group.label = `${form.label} (${plays.length})`;
+          for (const play of plays) {
+            const opt = document.createElement('option');
+            opt.value = play.id;
+            opt.textContent = play.name;
+            group.appendChild(opt);
+          }
+          this.practicePlaySelect.appendChild(group);
+        }
+      } else {
+        for (const play of PLAYBOOK) {
+          const opt = document.createElement('option');
+          opt.value = play.id;
+          opt.textContent = play.name;
+          this.practicePlaySelect.appendChild(opt);
+        }
+      }
+    }
+
+    _bindEvents() {
+      window.addEventListener('resize', () => this.renderer.resize());
+
+      this.canvas.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+      });
+
+      this.canvas.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) {
+          this._handlePumpFake(e);
+          return;
+        }
+        if (e.button !== 0) return;
+        this._handlePointerDown(e);
+      });
+
+      this.canvas.addEventListener('pointermove', (e) => {
+        this._handlePointerMove(e);
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (e.button !== 0) return;
+        this._handlePointerUp(e);
+      });
+
+      this.canvas.addEventListener('pointerleave', () => {
+        this.state.hoverPoint = null;
+      });
+
+      window.addEventListener('keydown', (e) => this._handleKeyDown(e));
+
+      this.modeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectMode(btn.dataset.mode);
+        });
+      });
+
+      this.diffButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectDifficulty(btn.dataset.difficulty);
+        });
+      });
+
+      this.practicePlaySelect.addEventListener('change', () => {
+        this.selectedPracticePlay = this.practicePlaySelect.value;
+      });
+
+      this.practiceCoverageSelect.addEventListener('change', () => {
+        this.selectedPracticeCoverage = this.practiceCoverageSelect.value;
+      });
+
+      this.weatherButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectWeather(btn.dataset.weather);
+        });
+      });
+
+      this.routeLinesButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectRouteLines(btn.dataset.routelines);
+        });
+      });
+
+      this.hudAudibleBtn.addEventListener('click', () => {
+        this._triggerAudible();
+      });
+
+      if (this.hudPumpBtn) {
+        this.hudPumpBtn.addEventListener('click', () => {
+          this._triggerPumpFake(this.qb.x, this.qb.y + 10);
+        });
+      }
+
+      this.turnsDecBtn.addEventListener('click', () => {
+        this._setTurns(this._getValidatedTurns() - 1);
+      });
+
+      this.turnsIncBtn.addEventListener('click', () => {
+        this._setTurns(this._getValidatedTurns() + 1);
+      });
+
+      this.turnsInput.addEventListener('change', () => {
+        this._setTurns(this._getValidatedTurns());
+      });
+
+      this.startGameBtn.addEventListener('click', () => {
+        this.selectedTurns = this._getValidatedTurns();
+        this._startSession();
+      });
+
+      this.playAgainBtn.addEventListener('click', () => {
+        this._startSession();
+      });
+
+      this.endMenuBtn.addEventListener('click', () => {
+        this._showMenu();
+      });
+
+      this.hudMenuBtn.addEventListener('click', () => {
+        this._showMenu();
+      });
+
+      this.hudSfxBtn.addEventListener('click', () => {
+        const muted = this.audio.toggleMute();
+        this.hudSfxBtn.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
+      });
+
+      if (this.hudFullscreenBtn) {
+        const fsSupported = Boolean(
+          document.documentElement.requestFullscreen ||
+            document.documentElement.webkitRequestFullscreen
+        );
+        if (!fsSupported) {
+          this.hudFullscreenBtn.classList.add('hidden');
+        } else {
+          this.hudFullscreenBtn.addEventListener('click', () => {
+            this._toggleFullscreen();
+          });
+          const syncFs = () => {
+            const isFs = Boolean(
+              document.fullscreenElement || document.webkitFullscreenElement
+            );
+            this.hudFullscreenBtn.textContent = isFs ? 'EXIT FULL' : 'FULLSCREEN';
+            this.renderer.resize();
+          };
+          document.addEventListener('fullscreenchange', syncFs);
+          document.addEventListener('webkitfullscreenchange', syncFs);
+        }
+      }
+    }
+
+    _handleKeyDown(e) {
+      if (document.activeElement === this.turnsInput) return;
+
+      const { phase } = this.state;
+
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        this._toggleFullscreen();
+        return;
+      }
+
+      if (e.code === 'Escape' && phase !== 'MENU') {
+        e.preventDefault();
+        this._showMenu();
+        return;
+      }
+
+      if ((e.key === 'r' || e.key === 'R') && phase !== 'MENU') {
+        e.preventDefault();
+        this._startSession();
+        return;
+      }
+
+      if ((e.key === 'a' || e.key === 'A') && phase === 'PRE_SNAP') {
+        e.preventDefault();
+        this._triggerAudible();
+        return;
+      }
+
+      if ((e.key === 'q' || e.key === 'Q') && phase === 'PLAYING') {
+        e.preventDefault();
+        const pt = this.state.hoverPoint || { x: this.qb.x, y: this.qb.y + 10 };
+        this._triggerPumpFake(pt.x, pt.y);
+        return;
+      }
+
+      if (e.code === 'Space' || e.code === 'Enter') {
+        if (phase === 'PRE_SNAP') {
+          e.preventDefault();
+          this._triggerSnap();
+        } else if (phase === 'TURN_RESULT') {
+          e.preventDefault();
+          this._advanceAfterResult();
+        }
+      }
+    }
+
+    _toggleFullscreen() {
+      const isFs = Boolean(
+        document.fullscreenElement || document.webkitFullscreenElement
+      );
+      if (!isFs) {
+        const el = document.documentElement;
+        if (el.requestFullscreen) {
+          el.requestFullscreen().catch(() => {});
+        } else if (el.webkitRequestFullscreen) {
+          el.webkitRequestFullscreen();
+        }
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    }
+
+    _getWorldPointFromEvent(e) {
+      const rect = this.canvas.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      return this.renderer.canvasToWorld(cx, cy);
+    }
+
+    _selectMode(modeId) {
+      if (!MODES[modeId]) return;
+      this.selectedMode = modeId;
+      this.modeButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.mode === modeId);
+      });
+      this.modeDescEl.textContent = MODES[modeId].description;
+      this.turnsSectionEl.classList.toggle('hidden', modeId !== 'classic');
+      this.practiceSectionEl.classList.toggle('hidden', modeId !== 'practice');
+    }
+
+    _selectDifficulty(diffId) {
+      if (!DIFFICULTIES[diffId]) return;
+      this.selectedDifficulty = diffId;
+      this.diffButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.difficulty === diffId);
+      });
+      this.diffDescEl.textContent = DIFFICULTIES[diffId].description;
+    }
+
+    _selectWeather(weatherId) {
+      if (!WEATHER.MODES[weatherId]) return;
+      this.selectedWeather = weatherId;
+      this.weatherButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.weather === weatherId);
+      });
+      this.weatherDescEl.textContent = WEATHER.MODES[weatherId].description;
+    }
+
+    _selectRouteLines(modeId) {
+      if (!ROUTE_LINES[modeId]) return;
+      this.selectedRouteLines = modeId;
+      this.routeLinesButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.routelines === modeId);
+      });
+      this.routeLinesDescEl.textContent = ROUTE_LINES[modeId].description;
+    }
+
+    _getValidatedTurns() {
+      const parsed = parseInt(this.turnsInput.value, 10);
+      if (!Number.isFinite(parsed)) return GAME.DEFAULT_TURNS;
+      return clamp(parsed, GAME.MIN_TURNS, GAME.MAX_TURNS);
+    }
+
+    _setTurns(val) {
+      const v = clamp(val, GAME.MIN_TURNS, GAME.MAX_TURNS);
+      this.selectedTurns = v;
+      this.turnsInput.value = String(v);
+    }
+
+    _triggerFx({ shake = 0, flashColor = null } = {}) {
+      if (shake > 0) {
+        this.state.fx.shakeIntensity = shake;
+        this.state.fx.shakeDuration = 0.24;
+        this.state.fx.shakeTimer = 0.24;
+      }
+      if (flashColor) {
+        this.state.fx.flashColor = flashColor;
+        this.state.fx.flashDuration = 0.32;
+        this.state.fx.flashTimer = 0.32;
+      }
+    }
+
+    _resetCamera(immediate = false) {
+      const cx = FIELD.WIDTH / 2;
+      const cy = (FIELD.VIEW_MIN_Y + FIELD.VIEW_MAX_Y) / 2;
+      const cam = this.state.camera;
+      cam.targetX = cx;
+      cam.targetY = cy;
+      cam.targetZoom = 1.0;
+      if (immediate) {
+        cam.x = cx;
+        cam.y = cy;
+        cam.zoom = 1.0;
+      }
+    }
+
+    _updateCamera(dt) {
+      const cam = this.state.camera;
+      const { phase, ball, targetPoint, lastResult } = this.state;
+
+      if (phase === 'BALL_IN_FLIGHT' && ball) {
+        // Track smoothly between the ball and its target landing area
+        const progress = clamp(
+          ball.elapsed / Math.max(0.2, ball.flightTimeToTarget),
+          0,
+          1
+        );
+        const focusX = targetPoint
+          ? ball.x * (0.45 + 0.55 * progress) + targetPoint.x * (0.55 - 0.55 * progress)
+          : ball.x;
+        const focusY = targetPoint
+          ? ball.y * (0.45 + 0.55 * progress) + targetPoint.y * (0.55 - 0.55 * progress)
+          : ball.y;
+
+        cam.targetZoom = 2.15;
+        cam.targetX = focusX;
+        cam.targetY = focusY;
+      } else if (phase === 'TURN_RESULT' && ball) {
+        const imp = lastResult && lastResult.impactPoint
+          ? lastResult.impactPoint
+          : { x: ball.x, y: ball.y };
+        cam.targetZoom = 2.35;
+        cam.targetX = imp.x;
+        cam.targetY = imp.y;
+      } else {
+        cam.targetZoom = 1.0;
+        cam.targetX = FIELD.WIDTH / 2;
+        cam.targetY = (FIELD.VIEW_MIN_Y + FIELD.VIEW_MAX_Y) / 2;
+      }
+
+      // Smooth exponential damping
+      const zoomRate = phase === 'BALL_IN_FLIGHT' ? 3.8 : phase === 'TURN_RESULT' ? 4.8 : 6.5;
+      const posRate = phase === 'BALL_IN_FLIGHT' ? 5.0 : phase === 'TURN_RESULT' ? 5.5 : 7.0;
+      const zAlpha = 1 - Math.exp(-zoomRate * dt);
+      const pAlpha = 1 - Math.exp(-posRate * dt);
+
+      cam.zoom += (cam.targetZoom - cam.zoom) * zAlpha;
+      cam.x += (cam.targetX - cam.x) * pAlpha;
+      cam.y += (cam.targetY - cam.y) * pAlpha;
+
+      // Clamp camera center so zoomed viewport stays cleanly inside the full world rectangle
+      const worldW = FIELD.WIDTH + FIELD.SIDE_MARGIN * 2;
+      const worldH = FIELD.VIEW_MAX_Y - FIELD.VIEW_MIN_Y;
+      const halfVisW = worldW / (2 * cam.zoom);
+      const halfVisH = worldH / (2 * cam.zoom);
+
+      const minCamX = -FIELD.SIDE_MARGIN + halfVisW;
+      const maxCamX = FIELD.WIDTH + FIELD.SIDE_MARGIN - halfVisW;
+      const minCamY = FIELD.VIEW_MIN_Y + halfVisH;
+      const maxCamY = FIELD.VIEW_MAX_Y - halfVisH;
+
+      cam.x = minCamX <= maxCamX ? clamp(cam.x, minCamX, maxCamX) : FIELD.WIDTH / 2;
+      cam.y = minCamY <= maxCamY ? clamp(cam.y, minCamY, maxCamY) : (FIELD.VIEW_MIN_Y + FIELD.VIEW_MAX_Y) / 2;
+    }
+
+    _showMenu() {
+      this.state.phase = 'MENU';
+      this._resetCamera(true);
+      this.qb.x = DEFAULT_QB.x;
+      this.qb.y = DEFAULT_QB.y;
+      this.state.ball = null;
+      this.state.targetPoint = null;
+      this.state.throwCharge = null;
+      this.state.lastResult = null;
+      this.state.hurryUp = null;
+      this.state.pendingDrillAdvance = null;
+      this.state.receivers = [];
+      this.state.defenders = [];
+      this.state.isBlitz = false;
+      this.endOverlayEl.classList.add('hidden');
+      this.menuOverlayEl.classList.remove('hidden');
+      this.hudMenuBtn.classList.add('hidden');
+      this.hudAudibleBtn.classList.add('hidden');
+      if (this.hudPumpBtn) this.hudPumpBtn.classList.add('hidden');
+      this.hudClockEl.classList.add('hidden');
+      this.hudModeEl.textContent = '';
+      this.hudTurnEl.textContent = `TURN 1 OF ${this.selectedTurns}`;
+      this.hudScoreEl.textContent = 'SCORE: 0';
+    }
+
+    _initSessionWind() {
+      const modeCfg = WEATHER.MODES[this.state.weatherMode];
+      if (!modeCfg || this.state.weatherMode === 'off') {
+        this.state.wind = { mode: 'off', angle: 0, baseMph: 0, mph: 0, ax: 0, ay: 0 };
+        return;
+      }
+      // Pick one consistent wind direction for the entire playthrough
+      const angle = Math.random() * Math.PI * 2;
+      const baseMph =
+        modeCfg.baseMinMph +
+        Math.random() * (modeCfg.baseMaxMph - modeCfg.baseMinMph);
+      this.state.wind = {
+        mode: this.state.weatherMode,
+        angle,
+        baseMph,
+        mph: Math.round(baseMph),
+        ax: 0,
+        ay: 0,
+      };
+    }
+
+    _rollTurnWind() {
+      const w = this.state.wind;
+      if (w.mode === 'off') {
+        w.mph = 0;
+        w.ax = 0;
+        w.ay = 0;
+        return;
+      }
+      const modeCfg = WEATHER.MODES[w.mode];
+      let nextMph;
+      if (w.mode === 'torrential') {
+        // Can swing dramatically by up to 20 mph play-to-play while keeping direction consistent
+        const delta = (Math.random() * 2 - 1) * modeCfg.varianceMph;
+        nextMph = clamp(Math.round(w.mph + delta), modeCfg.minMph, modeCfg.maxMph);
+      } else {
+        // Slight play-to-play variation around base session wind
+        const delta = (Math.random() * 2 - 1) * modeCfg.varianceMph;
+        nextMph = clamp(Math.round(w.baseMph + delta), modeCfg.minMph, modeCfg.maxMph);
+      }
+      w.mph = nextMph;
+      const accel = w.mph * WEATHER.ACCEL_PER_MPH;
+      w.ax = Math.cos(w.angle) * accel;
+      w.ay = Math.sin(w.angle) * accel;
+    }
+
+    _startSession() {
+      this.menuOverlayEl.classList.add('hidden');
+      this.endOverlayEl.classList.add('hidden');
+      this.hudMenuBtn.classList.remove('hidden');
+      this.hudAudibleBtn.classList.remove('hidden');
+
+      this.state.mode = this.selectedMode;
+      this.state.difficulty = this.selectedDifficulty;
+      this.state.weatherMode = this.selectedWeather;
+      this.state.routeLinesMode = this.selectedRouteLines;
+      this.state.practicePlay = this.selectedPracticePlay;
+      this.state.practiceCoverage = this.selectedPracticeCoverage;
+      this.state.totalTurns = this.selectedTurns;
+      this.state.audiblesRemaining =
+        this.state.mode === 'practice'
+          ? 99
+          : this.state.mode === 'drill'
+            ? 3
+            : Math.max(1, Math.ceil(this.selectedTurns / 3));
+      this.state.drillClock = GAME.DRILL_DURATION;
+      this.state.drillClockRunning = false;
+      this.state.yardLine = GAME.DRILL_START_YARD;
+      this.state.down = 1;
+      this.state.yardsToGo = 10;
+      this.state.downDistanceText = formatDownDistance(1, 10, GAME.DRILL_START_YARD);
+      this.state.drillEndReason = null;
+      this.state.touchdowns = 0;
+      this.state.hurryUp = null;
+      this.state.pendingDrillAdvance = null;
+      this.qb.x = DEFAULT_QB.x;
+      this.qb.y = DEFAULT_QB.y;
+      this.state.turn = 1;
+      this.state.score = 0;
+      this.state.turnScores = [];
+      this.playQueue = [];
+      this.lastPlayId = null;
+
+      this.hudClockEl.classList.toggle('hidden', this.state.mode !== 'drill');
+
+      this._initSessionWind();
+      this._setupTurn(false);
+      this._updateHUD();
+    }
+
+    _triggerAudible() {
+      if (this.state.phase !== 'PRE_SNAP' || this.state.audiblesRemaining <= 0) {
+        return;
+      }
+      this.state.audiblesRemaining -= 1;
+      this.audio.playAudible();
+      const lockForm =
+        this.state.mode === 'drill' && this.state.drillClockRunning
+          ? this.state.playFormation
+          : null;
+      this._setupTurn(true, lockForm);
+    }
+
+    _nextPlaySpec(forceRandom = false, requiredFormation = null) {
+      if (
+        !forceRandom &&
+        !requiredFormation &&
+        this.state.mode === 'practice' &&
+        this.state.practicePlay !== 'random'
+      ) {
+        const found = PLAYBOOK.find((p) => p.id === this.state.practicePlay);
+        if (found) return found;
+      }
+
+      if (requiredFormation) {
+        const matching = PLAYBOOK.filter(
+          (p) => p.formation === requiredFormation && p.id !== this.lastPlayId
+        );
+        const pool =
+          matching.length > 0
+            ? matching
+            : PLAYBOOK.filter((p) => p.formation === requiredFormation);
+        if (pool.length > 0) {
+          const play = pool[Math.floor(Math.random() * pool.length)];
+          this.lastPlayId = play.id;
+          return play;
+        }
+      }
+
+      if (this.playQueue.length === 0) {
+        let shuffled = shuffleArray(PLAYBOOK);
+        if (shuffled.length > 1 && shuffled[0].id === this.lastPlayId) {
+          const first = shuffled.shift();
+          shuffled.push(first);
+        }
+        this.playQueue = shuffled;
+      }
+      const play = this.playQueue.shift();
+      this.lastPlayId = play.id;
+      return play;
+    }
+
+    _rollCoverageTier(probs) {
+      const r = Math.random();
+      if (r < probs.green) return 'green';
+      if (r < probs.green + probs.yellow) return 'yellow';
+      return 'red';
+    }
+
+    _getPlayableTopY() {
+      if (this.state.mode === 'drill') {
+        const goalLineY = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
+        return Math.min(FIELD.PLAYABLE_DEPTH, goalLineY + GAME.DRILL_END_ZONE_DEPTH);
+      }
+      return FIELD.PLAYABLE_DEPTH;
+    }
+
+    _adaptRouteForEndZone(route, goalLineY, endZoneBackY, qbX, qbY, style) {
+      const ezCapY = endZoneBackY - 1.25;
+      if (!route.some((pt) => pt.y > ezCapY)) {
+        return route;
+      }
+
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      const adapted = [{ x: route[0].x, y: route[0].y }];
+
+      for (let i = 0; i < route.length - 1; i++) {
+        const a = route[i];
+        const b = route[i + 1];
+
+        if (b.y <= ezCapY) {
+          adapted.push({ x: b.x, y: b.y });
+          continue;
+        }
+
+        // Segment crosses the back-of-end-zone cap: pause at top of route, then adjust
+        const dySeg = b.y - a.y;
+        const t = Math.abs(dySeg) > 1e-6 ? clamp((ezCapY - a.y) / dySeg, 0, 1) : 1;
+        const topX = clamp(a.x + (b.x - a.x) * t, minX, maxX);
+        adapted.push({ x: topX, y: ezCapY, pause: 0.45 });
+
+        if (style === 'side') {
+          // Run laterally along the back of the end zone toward open space
+          const goRight = topX < FIELD.WIDTH / 2;
+          const sideX = goRight
+            ? Math.min(maxX - 1.2, topX + 14.0)
+            : Math.max(minX + 1.2, topX - 14.0);
+          adapted.push({ x: sideX, y: ezCapY });
+        } else {
+          // Come back toward the QB and settle inside the end zone
+          const dx = qbX - topX;
+          const dy = qbY - ezCapY;
+          const dist = Math.hypot(dx, dy) || 1;
+          const workBackDist = 5.2;
+          const rawBackX = topX + (dx / dist) * workBackDist;
+          const rawBackY = ezCapY + (dy / dist) * workBackDist;
+          const minEzY = goalLineY + 1.8;
+          const backX = clamp(rawBackX, minX + 1.0, maxX - 1.0);
+          const backY = clamp(rawBackY, minEzY, Math.max(minEzY, ezCapY - 2.0));
+          adapted.push({ x: backX, y: backY });
+        }
+        break;
+      }
+
+      return adapted;
+    }
+
+    _buildTurnPlay(
+      isAudible = false,
+      targetYardLine = this.state.yardLine,
+      targetQbX = this.qb.x,
+      requiredFormation = null
+    ) {
+      const diffConfig = DIFFICULTIES[this.state.difficulty];
+      const playSpec = this._nextPlaySpec(isAudible, requiredFormation);
+
+      // Determine Blitz and pocket timer per difficulty
+      const isBlitz =
+        diffConfig.blitzChance > 0 && Math.random() < diffConfig.blitzChance;
+      const baseSack = diffConfig.sackDuration ?? GAME.SACK_DURATION;
+      const blitzSack =
+        diffConfig.blitzSackDuration ?? (baseSack - DEFENSE.BLITZ_TIME_REDUCTION);
+      const sackTimer = isBlitz ? blitzSack : baseSack;
+      const readDelay = isBlitz
+        ? DEFENSE.READ_DELAY_BLITZ
+        : DEFENSE.READ_DELAY_NORMAL;
+
+      // In 2-Minute Drill red zone, adapt routes that would run out the back of the end zone
+      const isDrill = this.state.mode === 'drill';
+      const goalLineY = isDrill ? GAME.DRILL_GOAL_LINE_YARD - targetYardLine : Infinity;
+      const endZoneBackY = isDrill ? goalLineY + GAME.DRILL_END_ZONE_DEPTH : Infinity;
+      const shouldAdaptEz = isDrill && endZoneBackY <= FIELD.PLAYABLE_DEPTH + 1.25;
+      const ezStyleOffset = Math.random() < 0.5 ? 0 : 1;
+
+      const receivers = playSpec.receivers.map((spec, idx) => {
+        if (!shouldAdaptEz) {
+          return new Receiver(spec);
+        }
+        const style = (idx + ezStyleOffset) % 2 === 0 ? 'side' : 'comeback';
+        const adaptedRoute = this._adaptRouteForEndZone(
+          spec.route,
+          goalLineY,
+          endZoneBackY,
+          targetQbX,
+          DEFAULT_QB.y,
+          style
+        );
+        return new Receiver({ ...spec, route: adaptedRoute });
+      });
+      const defenders = [];
+
+      const practiceLock =
+        this.state.mode === 'practice' && this.state.practiceCoverage !== 'auto'
+          ? this.state.practiceCoverage
+          : null;
+
+      if (diffConfig.hasCoverage || practiceLock) {
+        if (practiceLock) {
+          for (const wr of receivers) {
+            wr.coverage = practiceLock === 'press' ? 'yellow' : practiceLock;
+          }
+        } else {
+          // Roll coverage per receiver with realistic Red cap
+          let redCount = 0;
+          const nonRedTotal =
+            diffConfig.coverageProbs.yellow + diffConfig.coverageProbs.green;
+          const fallbackYellowProb =
+            nonRedTotal > 0 ? diffConfig.coverageProbs.yellow / nonRedTotal : 1;
+          for (const wr of receivers) {
+            let tier = this._rollCoverageTier(diffConfig.coverageProbs);
+            if (tier === 'red' && redCount >= diffConfig.maxRedPerPlay) {
+              tier = Math.random() < fallbackYellowProb ? 'yellow' : 'green';
+            }
+            if (tier === 'red') redCount += 1;
+            wr.coverage = tier;
+          }
+
+          // Tradeoff on Blitz (Medium): guarantee at least one Green receiver
+          if (
+            isBlitz &&
+            diffConfig.blitzGuaranteesGreen &&
+            !receivers.some((w) => w.coverage === 'green')
+          ) {
+            const idx = Math.floor(Math.random() * receivers.length);
+            receivers[idx].coverage = 'green';
+          }
+        }
+
+        // Spawn realistic pre-snap defenders & optional Press Bump matchups
+        receivers.forEach((wr, idx) => {
+          if (wr.coverage === 'green') {
+            defenders.push(
+              new Defender({
+                id: `def-${idx}-zone`,
+                receiver: wr,
+                behavior: 'zone_stay',
+                offsetYds: 0,
+                startX: wr.x + (Math.random() - 0.5) * 1.4,
+                startY: 3.4 + Math.random() * 1.5,
+              })
+            );
+          } else if (wr.coverage === 'yellow') {
+            const tryPress =
+              practiceLock === 'press' ||
+              (!practiceLock && Math.random() < DEFENSE.PRESS_CHANCE);
+            if (tryPress) {
+              const bumpSuccess = Math.random() < DEFENSE.PRESS_SUCCESS_CHANCE;
+              wr.pressOutcome = bumpSuccess ? 'jammed' : 'beat_press';
+              defenders.push(
+                new Defender({
+                  id: `def-${idx}-press`,
+                  receiver: wr,
+                  behavior: 'back',
+                  offsetYds: bumpSuccess
+                    ? DEFENSE.YELLOW_OFFSET_YDS * 0.9
+                    : DEFENSE.PRESS_MISS_OFFSET_YDS,
+                  startX: wr.x + (Math.random() - 0.5) * 0.5,
+                  startY: 1.65,
+                })
+              );
+            } else {
+              const isFront = Math.random() < 0.5;
+              defenders.push(
+                new Defender({
+                  id: `def-${idx}-y`,
+                  receiver: wr,
+                  behavior: isFront ? 'front' : 'back',
+                  offsetYds: DEFENSE.YELLOW_OFFSET_YDS,
+                  startX: wr.x + (Math.random() - 0.5) * 1.0,
+                  startY: isFront ? 5.2 : 3.2,
+                })
+              );
+            }
+          } else if (wr.coverage === 'red') {
+            const tryPress = !practiceLock && Math.random() < 0.35;
+            if (tryPress && Math.random() >= DEFENSE.PRESS_SUCCESS_CHANCE) {
+              wr.coverage = 'yellow';
+              wr.pressOutcome = 'beat_press';
+              defenders.push(
+                new Defender({
+                  id: `def-${idx}-press-miss`,
+                  receiver: wr,
+                  behavior: 'back',
+                  offsetYds: DEFENSE.PRESS_MISS_OFFSET_YDS,
+                  startX: wr.x + (Math.random() - 0.5) * 0.5,
+                  startY: 1.65,
+                })
+              );
+            } else {
+              if (tryPress) {
+                wr.pressOutcome = 'jammed';
+              }
+              defenders.push(
+                new Defender({
+                  id: `def-${idx}-r-front`,
+                  receiver: wr,
+                  behavior: 'front',
+                  offsetYds: DEFENSE.RED_FRONT_OFFSET_YDS,
+                  startX: clamp(wr.x + (Math.random() - 0.5) * 3.0, 2, FIELD.WIDTH - 2),
+                  startY: 10.5 + Math.random() * 3.0,
+                })
+              );
+              defenders.push(
+                new Defender({
+                  id: `def-${idx}-r-back`,
+                  receiver: wr,
+                  behavior: 'back',
+                  offsetYds: DEFENSE.RED_BACK_OFFSET_YDS,
+                  startX: wr.x + (Math.random() - 0.5) * 0.8,
+                  startY: tryPress ? 1.65 : 2.8,
+                })
+              );
+            }
+          }
+        });
+      }
+
+      return { playSpec, isBlitz, sackTimer, readDelay, receivers, defenders };
+    }
+
+    _applyTurnPlay(playData) {
+      this.state.phase = 'PRE_SNAP';
+      this._resetCamera(false);
+      this.state.playName = playData.playSpec.name;
+      this.state.playFormation = playData.playSpec.formation || null;
+      this.state.ball = null;
+      this.state.targetPoint = null;
+      this.state.throwCharge = null;
+      this.state.lastResult = null;
+      this.state.hurryUp = null;
+      this.state.postSnapElapsed = 0;
+      this.state.coverageRevealed = false;
+      this.state.pumpFakeUsed = false;
+      this.state.pumpFakeRecovery = 0;
+      this.state.pumpFakeFx = null;
+      this._lastCountdownTick = null;
+
+      this.state.isBlitz = playData.isBlitz;
+      this.state.sackTimer = playData.sackTimer;
+      this.state.readDelay = playData.readDelay;
+      this.state.receivers = playData.receivers;
+      this.state.defenders = playData.defenders;
+      this._updateHUD();
+    }
+
+    _setupTurn(isAudible = false, requiredFormation = null) {
+      if (!isAudible) {
+        this._rollTurnWind();
+      }
+      const playData = this._buildTurnPlay(
+        isAudible,
+        this.state.yardLine,
+        this.qb.x,
+        requiredFormation
+      );
+      this._applyTurnPlay(playData);
+    }
+
+    _startHurryUp(adv) {
+      this._rollTurnWind();
+      // Keep the same personnel grouping while the clock is running
+      const nextPlay = this._buildTurnPlay(
+        false,
+        adv.nextYardLine,
+        adv.nextQbX,
+        this.state.playFormation
+      );
+      const oldYardLine = this.state.yardLine;
+      const prevReceivers = this.state.receivers;
+      const prevDefenders = this.state.defenders;
+
+      // Match previous players to next play's spots by role (WR->WR, TE->TE), left-to-right
+      const assignByRole = (role) => {
+        const prevRole = prevReceivers
+          .filter((r) => r.role === role)
+          .sort((a, b) => a.x - b.x);
+        const nextRole = nextPlay.receivers
+          .filter((r) => r.role === role)
+          .sort((a, b) => a.route[0].x - b.route[0].x);
+
+        nextRole.forEach((wr, idx) => {
+          const prev = prevRole[idx] || prevRole[prevRole.length - 1];
+          wr._huAbsX = prev ? prev.x : this.qb.x;
+          wr._huAbsY = oldYardLine + (prev ? prev.y : 0);
+          wr._huTargetAbsX = wr.route[0].x;
+          wr._huTargetAbsY = adv.nextYardLine;
+          wr.x = wr._huAbsX;
+          wr.y = wr._huAbsY - oldYardLine;
+        });
+      };
+      assignByRole('WR');
+      assignByRole('TE');
+
+      const qbAbs = {
+        x: this.qb.x,
+        y: oldYardLine + this.qb.y,
+        targetX: adv.nextQbX,
+        targetY: adv.nextYardLine + DEFAULT_QB.y,
+      };
+
+      const defStates = nextPlay.defenders.map((def, i) => {
+        const prev = prevDefenders[i];
+        const absX = prev ? prev.x : def.startX;
+        const absY = oldYardLine + (prev ? prev.y : def.startY + 4);
+        const targetAbsY = adv.nextYardLine + def.startY;
+        def.x = absX;
+        def.y = absY - oldYardLine;
+        return { def, absX, absY, targetAbsX: def.startX, targetAbsY };
+      });
+
+      this.state.phase = 'HURRY_UP';
+      this._resetCamera(false);
+      this.state.ball = null;
+      this.state.targetPoint = null;
+      this.state.throwCharge = null;
+      this.state.lastResult = null;
+      this.state.coverageRevealed = false;
+      this.state.receivers = nextPlay.receivers;
+      this.state.defenders = nextPlay.defenders;
+      this.state.hurryUp = {
+        adv,
+        nextPlay,
+        oldYardLine,
+        targetYardLine: adv.nextYardLine,
+        qbAbs,
+        defStates,
+        newLosY: adv.nextYardLine - oldYardLine,
+        qbTarget: { x: adv.nextQbX, y: adv.nextYardLine - oldYardLine + DEFAULT_QB.y },
+        wrTargets: nextPlay.receivers.map((wr) => ({
+          x: wr._huTargetAbsX,
+          y: adv.nextYardLine - oldYardLine,
+        })),
+      };
+      this._updateHUD();
+    }
+
+    _updateHurryUp(dt) {
+      const hu = this.state.hurryUp;
+      if (!hu) return;
+
+      const moveAbs = (pos, tx, ty, speed) => {
+        const dx = tx - pos.x;
+        const dy = ty - pos.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= 0.08) {
+          pos.x = tx;
+          pos.y = ty;
+          return true;
+        }
+        const step = Math.min(dist, speed * dt);
+        pos.x += (dx / dist) * step;
+        pos.y += (dy / dist) * step;
+        return dist - step <= 0.08;
+      };
+
+      const qbArrived = moveAbs(
+        hu.qbAbs,
+        hu.qbAbs.targetX,
+        hu.qbAbs.targetY,
+        GAME.DRILL_HURRY_UP_SPEED
+      );
+
+      let allWrsArrived = true;
+      for (const wr of hu.nextPlay.receivers) {
+        const pt = { x: wr._huAbsX, y: wr._huAbsY };
+        const arrived = moveAbs(
+          pt,
+          wr._huTargetAbsX,
+          wr._huTargetAbsY,
+          GAME.DRILL_HURRY_UP_SPEED * 1.08
+        );
+        wr._huAbsX = pt.x;
+        wr._huAbsY = pt.y;
+        if (!arrived) allWrsArrived = false;
+      }
+
+      for (const ds of hu.defStates) {
+        const pt = { x: ds.absX, y: ds.absY };
+        moveAbs(pt, ds.targetAbsX, ds.targetAbsY, GAME.DRILL_HURRY_UP_SPEED * 1.15);
+        ds.absX = pt.x;
+        ds.absY = pt.y;
+      }
+
+      // Smoothly scroll yardLine upfield so the new LOS glides seamlessly into y = 0 (no jump)
+      const desiredYardLine = clamp(
+        hu.qbAbs.y - DEFAULT_QB.y,
+        hu.oldYardLine,
+        hu.targetYardLine
+      );
+      const scrollAlpha = 1 - Math.exp(-5.5 * dt);
+      this.state.yardLine += (desiredYardLine - this.state.yardLine) * scrollAlpha;
+      if (Math.abs(hu.targetYardLine - this.state.yardLine) < 0.05 && qbArrived) {
+        this.state.yardLine = hu.targetYardLine;
+      }
+
+      // Project all absolute positions into current scrolling local-Y coordinates
+      const curYL = this.state.yardLine;
+      this.qb.x = hu.qbAbs.x;
+      this.qb.y = hu.qbAbs.y - curYL;
+      for (const wr of hu.nextPlay.receivers) {
+        wr.x = wr._huAbsX;
+        wr.y = wr._huAbsY - curYL;
+      }
+      for (const ds of hu.defStates) {
+        ds.def.x = ds.absX;
+        ds.def.y = ds.absY - curYL;
+      }
+
+      hu.newLosY = hu.targetYardLine - curYL;
+      hu.qbTarget = { x: hu.qbAbs.targetX, y: hu.qbAbs.targetY - curYL };
+      hu.wrTargets = hu.nextPlay.receivers.map((wr) => ({
+        x: wr._huTargetAbsX,
+        y: hu.targetYardLine - curYL,
+      }));
+
+      const scrollSettled = Math.abs(hu.targetYardLine - curYL) <= 0.12;
+      if (qbArrived && allWrsArrived && scrollSettled) {
+        // Snap exact final coordinates (visually identical — zero jump!) and enter PRE_SNAP
+        this.state.yardLine = hu.targetYardLine;
+        this.state.down = hu.adv.nextDown;
+        this.state.yardsToGo = hu.adv.nextYardsToGo;
+        this.state.downDistanceText = formatDownDistance(
+          this.state.down,
+          this.state.yardsToGo,
+          this.state.yardLine
+        );
+        this.qb.x = hu.adv.nextQbX;
+        this.qb.y = DEFAULT_QB.y;
+
+        for (const wr of hu.nextPlay.receivers) {
+          const savedPress = wr.pressOutcome;
+          wr.reset();
+          wr.pressOutcome = savedPress;
+        }
+        for (const def of hu.nextPlay.defenders) {
+          def.x = def.startX;
+          def.y = def.startY;
+          def.resetThrowState();
+        }
+
+        this.state.pendingDrillAdvance = null;
+        this.state.turn += 1;
+        this._applyTurnPlay(hu.nextPlay);
+      }
+    }
+
+    _updateHUD() {
+      const diffLabel = DIFFICULTIES[this.state.difficulty].label;
+      if (this.state.mode === 'classic') {
+        this.hudTurnEl.textContent = `TURN ${this.state.turn} OF ${this.state.totalTurns}`;
+      } else if (this.state.mode === 'drill') {
+        this.state.downDistanceText = formatDownDistance(
+          this.state.down,
+          this.state.yardsToGo,
+          this.state.yardLine
+        );
+        const tdLabel = `${this.state.touchdowns} TD${this.state.touchdowns === 1 ? '' : 'S'}`;
+        this.hudTurnEl.textContent = `${this.state.downDistanceText}  •  ${formatYardLine(this.state.yardLine)}  •  ${tdLabel}`;
+      } else {
+        this.hudTurnEl.textContent = `PRACTICE #${this.state.turn}`;
+      }
+
+      this.hudModeEl.textContent = `${diffLabel}  •  ${this.state.playName}`;
+      this.hudScoreEl.textContent = `SCORE: ${formatNumber(this.state.score)}`;
+
+      this.hudAudibleBtn.textContent =
+        this.state.mode === 'practice'
+          ? 'AUDIBLE'
+          : `AUDIBLE (${this.state.audiblesRemaining})`;
+      this.hudAudibleBtn.disabled =
+        this.state.phase !== 'PRE_SNAP' || this.state.audiblesRemaining <= 0;
+
+      if (this.hudPumpBtn) {
+        const showPump =
+          this.state.phase === 'PLAYING' && this.state.defenders.length > 0;
+        this.hudPumpBtn.classList.toggle('hidden', !showPump);
+        this.hudPumpBtn.disabled = !showPump || this.state.pumpFakeUsed;
+      }
+
+      if (this.state.mode === 'drill') {
+        this._updateDrillClockHUD();
+      }
+    }
+
+    _updateDrillClockHUD() {
+      this.hudClockEl.textContent = formatClock(this.state.drillClock);
+      this.hudClockEl.classList.toggle('stopped', !this.state.drillClockRunning);
+      const isUrgent =
+        this.state.drillClockRunning && this.state.drillClock <= 15;
+      this.hudClockEl.classList.toggle('urgent', isUrgent);
+      const shouldPulse =
+        this.state.drillClockRunning &&
+        !isUrgent &&
+        (this.state.phase === 'TURN_RESULT' || this.state.phase === 'PRE_SNAP');
+      this.hudClockEl.classList.toggle('running-pulse', shouldPulse);
+    }
+
+    _triggerSnap() {
+      this.state.phase = 'PLAYING';
+      this.state.postSnapElapsed = 0;
+      this.state.coverageRevealed = false;
+      this.state.snapTimestamp = performance.now();
+      this._lastCountdownTick = Math.ceil(this.state.sackTimer);
+
+      if (this.state.mode === 'drill') {
+        this.state.drillClockRunning = true;
+      }
+
+      // Apply press-coverage jam slowdown to any jammed receivers
+      for (const wr of this.state.receivers) {
+        if (wr.pressOutcome === 'jammed') {
+          wr.jamDuration = DEFENSE.PRESS_JAM_DURATION;
+          wr.jamTimer = DEFENSE.PRESS_JAM_DURATION;
+        }
+      }
+
+      this.audio.playSnap(this.state.isBlitz);
+      if (this.state.isBlitz) {
+        this._triggerFx({ flashColor: 'rgba(239, 68, 68, 0.22)' });
+      }
+      this._updateHUD();
+    }
+
+    _advanceAfterResult() {
+      const now = performance.now();
+      if (now - this.state.resultTimestamp < GAME.RESULT_DEBOUNCE_MS) {
+        return;
+      }
+      if (this.state.mode === 'classic' && this.state.turn >= this.state.totalTurns) {
+        this._showEndScreen();
+      } else if (this.state.mode === 'drill') {
+        if (this.state.drillEndReason || this.state.drillClock <= 0) {
+          if (!this.state.drillEndReason && this.state.drillClock <= 0) {
+            this.state.drillEndReason = 'TIME EXPIRED';
+          }
+          this._showEndScreen();
+          return;
+        }
+        const adv = this.state.pendingDrillAdvance;
+        if (adv && adv.isTouchdown) {
+          // Restart fresh drive from own 20 (1st & 10) with remaining clock
+          this.state.yardLine = GAME.DRILL_START_YARD;
+          this.state.down = 1;
+          this.state.yardsToGo = 10;
+          this.qb.x = DEFAULT_QB.x;
+          this.qb.y = DEFAULT_QB.y;
+          this.state.pendingDrillAdvance = null;
+          this.state.turn += 1;
+          this._setupTurn(false);
+        } else if (adv && adv.needsHurryUp) {
+          // In-bounds completion: players hustle to new LOS while clock ticks
+          this._startHurryUp(adv);
+        } else if (adv) {
+          // Sideline completion or non-hurry-up play: update LOS & down/distance immediately
+          this.state.yardLine = adv.nextYardLine;
+          this.state.down = adv.nextDown;
+          this.state.yardsToGo = adv.nextYardsToGo;
+          this.qb.x = adv.nextQbX;
+          this.qb.y = DEFAULT_QB.y;
+          this.state.pendingDrillAdvance = null;
+          this.state.turn += 1;
+          this._setupTurn(false);
+        } else {
+          this.state.turn += 1;
+          this._setupTurn(false);
+        }
+      } else {
+        this.state.turn += 1;
+        this._setupTurn(false);
+      }
+    }
+
+    _handlePumpFake(e) {
+      const pt = this._getWorldPointFromEvent(e);
+      this._triggerPumpFake(pt.x, pt.y);
+    }
+
+    _triggerPumpFake(targetX, targetY) {
+      const now = performance.now();
+      if (
+        this.state.phase !== 'PLAYING' ||
+        this.state.pumpFakeUsed ||
+        this.state.throwCharge ||
+        now - this.state.snapTimestamp < GAME.SNAP_DEBOUNCE_MS
+      ) {
+        return;
+      }
+
+      this.state.pumpFakeUsed = true;
+      this.state.pumpFakeRecovery = GAME.PUMP_FAKE_RECOVERY_SEC;
+      this.state.pumpFakeFx = {
+        timer: 0.45,
+        duration: 0.45,
+        targetX,
+        targetY,
+      };
+
+      for (const def of this.state.defenders) {
+        if (def.behavior !== 'zone_stay') {
+          def.freezeTimer = GAME.PUMP_FAKE_FREEZE_SEC;
+        }
+      }
+
+      this.audio.playPumpFake();
+      this._updateHUD();
+    }
+
+    _handlePointerDown(e) {
+      const now = performance.now();
+      const { phase } = this.state;
+
+      if (phase === 'PRE_SNAP') {
+        this._triggerSnap();
+        return;
+      }
+
+      if (phase === 'PLAYING') {
+        // 175ms click-debounce lockout after snap + short pump-fake recovery
+        if (
+          now - this.state.snapTimestamp < GAME.SNAP_DEBOUNCE_MS ||
+          this.state.pumpFakeRecovery > 0
+        ) {
+          return;
+        }
+        const pt = this._getWorldPointFromEvent(e);
+        this.state.throwCharge = {
+          startTime: now,
+          x: pt.x,
+          y: pt.y,
+          loft: 0,
+        };
+        return;
+      }
+
+      if (phase === 'TURN_RESULT') {
+        this._advanceAfterResult();
+      }
+    }
+
+    _handlePointerMove(e) {
+      const pt = this._getWorldPointFromEvent(e);
+      this.state.hoverPoint = pt;
+      if (this.state.throwCharge && this.state.phase === 'PLAYING') {
+        this.state.throwCharge.x = pt.x;
+        this.state.throwCharge.y = pt.y;
+      }
+    }
+
+    _handlePointerUp(e) {
+      if (this.state.phase !== 'PLAYING' || !this.state.throwCharge) {
+        return;
+      }
+      const now = performance.now();
+      const heldMs = now - this.state.throwCharge.startTime;
+      const loft = clamp(
+        (heldMs - BALL.CHARGE_MIN_MS) / (BALL.CHARGE_MAX_MS - BALL.CHARGE_MIN_MS),
+        0,
+        1
+      );
+      const pt = this._getWorldPointFromEvent(e);
+      this.state.throwCharge = null;
+      this._throwBall(pt.x, pt.y, loft);
+    }
+
+    _throwBall(targetX, targetY, loftAmount) {
+      this.state.targetPoint = { x: targetX, y: targetY };
+      this.state.ball = new Football(
+        this.qb.x,
+        this.qb.y,
+        targetX,
+        targetY,
+        this.qb.throwSpeed,
+        loftAmount,
+        this.state.wind
+      );
+      for (const wr of this.state.receivers) {
+        wr.attemptedCatch = false;
+        wr.bestApproach = null;
+        wr.prevApproachMetric = Infinity;
+        wr.ballTrackTarget = null;
+        wr.isAdjustingOverlap = false;
+        wr.overlapDefender = null;
+      }
+      for (const def of this.state.defenders) {
+        def.resetThrowState();
+      }
+      this.state.phase = 'BALL_IN_FLIGHT';
+      this.audio.playThrow(loftAmount);
+    }
+
+    _resolveTurn(result) {
+      this.state.phase = 'TURN_RESULT';
+      this.state.throwCharge = null;
+      this.state.resultTimestamp = performance.now();
+
+      // 2-Minute Drill clock, 4-down/10-yard & moving-LOS management
+      if (this.state.mode === 'drill') {
+        if (result.type === 'COMPLETE') {
+          if (result.isTouchdown) {
+            this.state.touchdowns += 1;
+            this.state.drillClockRunning = false;
+            result.clockNote = 'CLOCK STOPPED — TOUCHDOWN!';
+            this.state.pendingDrillAdvance = {
+              isTouchdown: true,
+              needsHurryUp: false,
+            };
+          } else {
+            const cx = result.impactPoint ? result.impactPoint.x : FIELD.WIDTH / 2;
+            const nearSideline =
+              cx <= GAME.SIDELINE_CLOCK_STOP_YDS ||
+              cx >= FIELD.WIDTH - GAME.SIDELINE_CLOCK_STOP_YDS;
+            const rawYards = result.breakdown ? result.breakdown.yards : 0;
+            const gained = Math.max(0, Math.round(rawYards));
+            const nextYardLine = Math.min(
+              GAME.DRILL_GOAL_LINE_YARD - 1,
+              this.state.yardLine + gained
+            );
+            const nextQbX = clamp(cx, FIELD.HASH_LEFT, FIELD.HASH_RIGHT);
+
+            const gotFirstDown = gained >= this.state.yardsToGo;
+            let nextDown;
+            let nextYardsToGo;
+            if (gotFirstDown) {
+              nextDown = 1;
+              nextYardsToGo = Math.min(10, GAME.DRILL_GOAL_LINE_YARD - nextYardLine);
+              result.callouts = result.callouts || [];
+              if (!result.callouts.includes('FIRST DOWN!')) {
+                result.callouts.unshift('FIRST DOWN!');
+                result.callouts = result.callouts.slice(0, 2);
+              }
+            } else {
+              nextDown = this.state.down + 1;
+              nextYardsToGo = Math.max(1, this.state.yardsToGo - gained);
+            }
+
+            if (nextDown > 4) {
+              // Short of the sticks on 4th down — Turnover on Downs ends the game
+              this.state.drillClockRunning = false;
+              this.state.drillEndReason = 'TURNOVER ON DOWNS';
+              result.endsDrillGame = 'TURNOVER ON DOWNS';
+              result.needsHurryUp = false;
+              result.clockNote = 'TURNOVER ON DOWNS — GAME OVER';
+              this.state.pendingDrillAdvance = null;
+            } else if (nearSideline) {
+              this.state.drillClockRunning = false;
+              result.clockNote = 'CLOCK STOPPED — SIDELINE!';
+              result.needsHurryUp = false;
+              result.callouts = result.callouts || [];
+              if (!result.callouts.includes('SIDELINE STOP!')) {
+                result.callouts.unshift('SIDELINE STOP!');
+                result.callouts = result.callouts.slice(0, 2);
+              }
+              this.state.pendingDrillAdvance = {
+                yardsGained: gained,
+                nextYardLine,
+                nextDown,
+                nextYardsToGo,
+                nextQbX,
+                isTouchdown: false,
+                needsHurryUp: false,
+              };
+            } else {
+              // Completed in bounds: clock stays running, keep same personnel & hustle to new LOS
+              result.needsHurryUp = true;
+              this.state.pendingDrillAdvance = {
+                yardsGained: gained,
+                nextYardLine,
+                nextDown,
+                nextYardsToGo,
+                nextQbX,
+                isTouchdown: false,
+                needsHurryUp: true,
+              };
+            }
+          }
+        } else if (result.type === 'INTERCEPTION') {
+          // Interception immediately ends the 2-Minute Drill
+          this.state.drillClockRunning = false;
+          this.state.drillEndReason = 'INTERCEPTION';
+          result.endsDrillGame = 'INTERCEPTION';
+          result.clockNote = 'INTERCEPTION — GAME OVER';
+          this.state.pendingDrillAdvance = null;
+        } else if (
+          result.type === 'INCOMPLETE' ||
+          result.type === 'KNOCKDOWN' ||
+          result.type === 'SACK'
+        ) {
+          if (result.type === 'SACK') {
+            this.state.drillClock = Math.max(
+              0,
+              this.state.drillClock - GAME.DRILL_SACK_TIME_PENALTY
+            );
+          } else {
+            this.state.drillClockRunning = false;
+          }
+
+          const nextDown = this.state.down + 1;
+          if (nextDown > 4) {
+            this.state.drillClockRunning = false;
+            this.state.drillEndReason = 'TURNOVER ON DOWNS';
+            result.endsDrillGame = 'TURNOVER ON DOWNS';
+            result.clockNote = 'TURNOVER ON DOWNS — GAME OVER';
+            this.state.pendingDrillAdvance = null;
+          } else {
+            let nextYardLine = this.state.yardLine;
+            let nextYardsToGo = this.state.yardsToGo;
+            if (result.type === 'SACK') {
+              nextYardLine = Math.max(1, this.state.yardLine - GAME.DRILL_SACK_YARD_LOSS);
+              const actualLoss = this.state.yardLine - nextYardLine;
+              nextYardsToGo = this.state.yardsToGo + actualLoss;
+            }
+            this.state.pendingDrillAdvance = {
+              yardsGained: 0,
+              nextYardLine,
+              nextDown,
+              nextYardsToGo,
+              nextQbX: this.qb.x,
+              isTouchdown: false,
+              needsHurryUp: false,
+            };
+            result.clockNote =
+              result.type === 'SACK'
+                ? `-${GAME.DRILL_SACK_YARD_LOSS} YDS  •  -${GAME.DRILL_SACK_TIME_PENALTY}s CLOCK PENALTY`
+                : 'CLOCK STOPPED';
+          }
+        }
+      }
+
+      this.state.lastResult = result;
+      this.state.score += result.points;
+      this.state.turnScores.push({
+        turn: this.state.turn,
+        points: result.points,
+        type: result.type,
+        yards: result.breakdown ? result.breakdown.yards : 0,
+      });
+
+      // Audio & visual juice
+      if (result.type === 'COMPLETE') {
+        if (result.isTouchdown) {
+          this.audio.playTouchdown();
+          this._triggerFx({ flashColor: 'rgba(34, 197, 94, 0.30)' });
+        } else {
+          this.audio.playComplete(result.points);
+        }
+      } else if (result.type === 'INTERCEPTION') {
+        this.audio.playNegative(true);
+        this._triggerFx({ shake: 9, flashColor: 'rgba(239, 68, 68, 0.32)' });
+      } else if (result.type === 'SACK') {
+        this.audio.playNegative(false);
+        this._triggerFx({ shake: 8, flashColor: 'rgba(239, 68, 68, 0.22)' });
+      } else if (result.type === 'KNOCKDOWN') {
+        this.audio.playIncomplete();
+        this._triggerFx({ shake: 4 });
+      } else {
+        this.audio.playIncomplete();
+      }
+
+      this._updateHUD();
+    }
+
+    _showEndScreen() {
+      this.state.phase = 'GAME_OVER';
+      const diffLabel = DIFFICULTIES[this.state.difficulty].label;
+      const modeLabel = MODES[this.state.mode].label;
+      const weatherTag =
+        this.state.weatherMode !== 'off'
+          ? `  •  ${WEATHER.MODES[this.state.weatherMode].label}`
+          : '';
+      const playsCount = this.state.turnScores.length;
+      const maxPossible = Math.max(1, playsCount) * GAME.MAX_TURN_SCORE;
+
+      const countTag =
+        this.state.mode === 'drill'
+          ? `2:00 DRILL (${playsCount} PLAYS • ${this.state.touchdowns} TD${this.state.touchdowns === 1 ? '' : 'S'})`
+          : `${this.state.totalTurns} ${this.state.totalTurns === 1 ? 'TURN' : 'TURNS'}`;
+
+      this.endTitleEl.textContent =
+        this.state.mode === 'drill' && this.state.drillEndReason
+          ? this.state.drillEndReason
+          : 'SESSION COMPLETE';
+      this.endMetaEl.textContent = `${modeLabel}  •  ${diffLabel}  •  ${countTag}${weatherTag}`;
+      this.finalScoreEl.textContent = formatNumber(this.state.score);
+      this.finalScoreMaxEl.textContent =
+        this.state.mode === 'drill' ? 'PTS' : `/ ${formatNumber(maxPossible)}`;
+
+      // Compute detailed session stats
+      const total = this.state.turnScores.length;
+      const completions = this.state.turnScores.filter((t) => t.type === 'COMPLETE');
+      const ints = this.state.turnScores.filter((t) => t.type === 'INTERCEPTION').length;
+      const compPct = total > 0 ? Math.round((completions.length / total) * 100) : 0;
+      const avgYds =
+        completions.length > 0
+          ? (
+              completions.reduce((sum, t) => sum + t.yards, 0) / completions.length
+            ).toFixed(1)
+          : '0.0';
+      const longest =
+        completions.length > 0
+          ? Math.max(...completions.map((t) => t.yards)).toFixed(1)
+          : '0.0';
+
+      const pctOfMax = maxPossible > 0 ? this.state.score / maxPossible : 0;
+      let grade = 'D';
+      if (pctOfMax >= 0.80) grade = 'S';
+      else if (pctOfMax >= 0.65) grade = 'A';
+      else if (pctOfMax >= 0.50) grade = 'B';
+      else if (pctOfMax >= 0.35) grade = 'C';
+
+      const stats = [
+        { label: 'COMP', value: `${completions.length}/${total} (${compPct}%)` },
+        { label: 'AVG YDS', value: avgYds },
+        { label: 'LONGEST', value: longest },
+        { label: 'INTS', value: String(ints) },
+        {
+          label: 'GRADE',
+          value: grade,
+          cls: grade === 'S' ? 'grade-s' : grade === 'D' ? 'grade-d' : '',
+        },
+      ];
+
+      this.sessionStatsEl.innerHTML = '';
+      for (const s of stats) {
+        const cell = document.createElement('div');
+        cell.className = 'stat-cell';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'stat-label';
+        lbl.textContent = s.label;
+
+        const val = document.createElement('span');
+        val.className = `stat-value${s.cls ? ' ' + s.cls : ''}`;
+        val.textContent = s.value;
+
+        cell.appendChild(lbl);
+        cell.appendChild(val);
+        this.sessionStatsEl.appendChild(cell);
+      }
+
+      this.turnBreakdownEl.innerHTML = '';
+      for (const item of this.state.turnScores) {
+        const pill = document.createElement('div');
+        pill.className = 'turn-pill';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'turn-pill-label';
+        lbl.textContent = `T${item.turn}`;
+
+        const val = document.createElement('span');
+        if (item.points < 0) {
+          val.className = 'turn-pill-value negative';
+          val.textContent = `${item.points}`;
+        } else if (item.points > 0) {
+          val.className = 'turn-pill-value';
+          val.textContent = `+${item.points}`;
+        } else {
+          val.className = 'turn-pill-value zero';
+          val.textContent = '0';
+        }
+
+        pill.appendChild(lbl);
+        pill.appendChild(val);
+        this.turnBreakdownEl.appendChild(pill);
+      }
+
+      this.endOverlayEl.classList.remove('hidden');
+    }
+
+    _loop(timestamp) {
+      if (!this._lastFrameTime) {
+        this._lastFrameTime = timestamp;
+      }
+      const rawDt = (timestamp - this._lastFrameTime) / 1000;
+      this._lastFrameTime = timestamp;
+      const dt = Math.min(rawDt, 0.05);
+
+      this._update(dt);
+      this.renderer.render(this.state);
+
+      requestAnimationFrame((ts) => this._loop(ts));
+    }
+
+    _update(dt) {
+      this.state.windTime += dt;
+
+      // Decay screen shake, flash, and pump fake timers
+      if (this.state.fx.shakeTimer > 0) {
+        this.state.fx.shakeTimer = Math.max(0, this.state.fx.shakeTimer - dt);
+      }
+      if (this.state.fx.flashTimer > 0) {
+        this.state.fx.flashTimer = Math.max(0, this.state.fx.flashTimer - dt);
+      }
+      if (this.state.pumpFakeRecovery > 0) {
+        this.state.pumpFakeRecovery = Math.max(0, this.state.pumpFakeRecovery - dt);
+      }
+      if (this.state.pumpFakeFx) {
+        this.state.pumpFakeFx.timer -= dt;
+        if (this.state.pumpFakeFx.timer <= 0) {
+          this.state.pumpFakeFx = null;
+        }
+      }
+
+      // 2-Minute Drill live clock (fast-forwards at 1.5x during HURRY_UP)
+      if (
+        this.state.mode === 'drill' &&
+        this.state.drillClockRunning &&
+        this.state.phase !== 'MENU' &&
+        this.state.phase !== 'GAME_OVER'
+      ) {
+        const clockScale =
+          this.state.phase === 'HURRY_UP' ? GAME.DRILL_HURRY_UP_TIME_SCALE : 1.0;
+        this.state.drillClock = Math.max(0, this.state.drillClock - dt * clockScale);
+        this._updateDrillClockHUD();
+        if (
+          this.state.drillClock <= 0 &&
+          (this.state.phase === 'PRE_SNAP' ||
+            this.state.phase === 'TURN_RESULT' ||
+            this.state.phase === 'HURRY_UP')
+        ) {
+          this.state.drillClockRunning = false;
+          this.state.hurryUp = null;
+          if (!this.state.drillEndReason) {
+            this.state.drillEndReason = 'TIME EXPIRED';
+          }
+          this._showEndScreen();
+          return;
+        }
+      }
+
+      if (this.state.phase === 'HURRY_UP') {
+        this._updateHurryUp(dt * GAME.DRILL_HURRY_UP_TIME_SCALE);
+        this._updateCamera(dt);
+        return;
+      }
+
+      if (this.state.phase === 'PLAYING') {
+        this.state.postSnapElapsed += dt;
+        if (
+          !this.state.coverageRevealed &&
+          this.state.postSnapElapsed >= this.state.readDelay
+        ) {
+          this.state.coverageRevealed = true;
+        }
+
+        if (this.state.throwCharge) {
+          const heldMs = performance.now() - this.state.throwCharge.startTime;
+          this.state.throwCharge.loft = clamp(
+            (heldMs - BALL.CHARGE_MIN_MS) / (BALL.CHARGE_MAX_MS - BALL.CHARGE_MIN_MS),
+            0,
+            1
+          );
+        }
+
+        this.state.sackTimer -= dt;
+        const currentCeil = Math.max(0, Math.ceil(this.state.sackTimer));
+        if (
+          this._lastCountdownTick !== null &&
+          currentCeil < this._lastCountdownTick &&
+          currentCeil > 0
+        ) {
+          this.audio.playTick(this.state.isBlitz || currentCeil <= 1);
+        }
+        this._lastCountdownTick = currentCeil;
+
+        for (const wr of this.state.receivers) {
+          wr.update(dt);
+        }
+        for (const def of this.state.defenders) {
+          def.update(dt);
+        }
+        this._enforceDefenderSeparation();
+
+        if (this.state.sackTimer <= 0) {
+          this.state.sackTimer = 0;
+          this._resolveTurn({
+            type: 'SACK',
+            label: 'SACKED!',
+            points: 0,
+          });
+        }
+        this._updateCamera(dt);
+        return;
+      }
+
+      if (this.state.phase === 'BALL_IN_FLIGHT') {
+        this.state.postSnapElapsed += dt;
+        if (
+          !this.state.coverageRevealed &&
+          this.state.postSnapElapsed >= this.state.readDelay
+        ) {
+          this.state.coverageRevealed = true;
+        }
+        this._stepBallFlight(dt);
+      }
+
+      this._updateCamera(dt);
+    }
+
+    _enforceDefenderSeparation() {
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+
+      for (const wr of this.state.receivers) {
+        wr.isAdjustingOverlap = false;
+        wr.overlapDefender = null;
+      }
+
+      for (const def of this.state.defenders) {
+        for (const wr of this.state.receivers) {
+          const minSep = def.radius + wr.radius + DEFENSE.COLLISION_BUFFER_YDS;
+          const dx = def.x - wr.x;
+          const dy = def.y - wr.y;
+          const dist = Math.hypot(dx, dy);
+          const isAdjustment = Boolean(wr.ballTrackTarget || def.ballTrackTarget);
+
+          if (dist < minSep) {
+            const nx = dist > 1e-4 ? dx / dist : 0;
+            const ny = dist > 1e-4 ? dy / dist : 1;
+            const push = minSep - dist;
+
+            if (isAdjustment) {
+              // Receiver cannot push the defender off the optimal spot:
+              // If defender has established leverage on the target spot, WR yields; otherwise 50/50 body battle.
+              let defShare = 0.5;
+              if (def.ballTrackTarget) {
+                const defDistToSpot = Math.hypot(
+                  def.ballTrackTarget.x - def.x,
+                  def.ballTrackTarget.y - def.y
+                );
+                const wrDistToSpot = Math.hypot(
+                  def.ballTrackTarget.x - wr.x,
+                  def.ballTrackTarget.y - wr.y
+                );
+                if (!def.isMoving && defDistToSpot < 0.5) {
+                  defShare = 0.0; // Defender is planted on the optimal spot
+                } else if (defDistToSpot < wrDistToSpot) {
+                  defShare = 0.2; // Defender has inside leverage
+                }
+              }
+              const wrShare = 1.0 - defShare;
+
+              def.x = clamp(def.x + nx * push * defShare, minX, maxX);
+              def.y += ny * push * defShare;
+              wr.x = clamp(wr.x - nx * push * wrShare, minX, maxX);
+              wr.y -= ny * push * wrShare;
+
+              wr.isAdjustingOverlap = true;
+              wr.overlapDefender = def;
+            } else {
+              def.x = clamp(def.x + nx * push, minX, maxX);
+              def.y += ny * push;
+            }
+          } else if (isAdjustment && dist <= minSep + 0.15) {
+            wr.isAdjustingOverlap = true;
+            wr.overlapDefender = def;
+          }
+        }
+      }
+    }
+
+    _triggerBallReactions(ball) {
+      if (
+        ball.reactionTriggered ||
+        ball.throwDist < BALL.REACTION_MIN_THROW_YDS ||
+        ball.distanceTraveled < BALL.REACTION_TRIGGER_AIR_YDS
+      ) {
+        return;
+      }
+
+      ball.reactionTriggered = true;
+      const playableTopY = this._getPlayableTopY();
+      const pred = ball.getPredictedLandingPoint();
+      const landX = clamp(
+        pred.x,
+        FIELD.SIDELINE_INBOUND_PAD,
+        FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD
+      );
+      const landY = clamp(pred.y, 0, playableTopY);
+
+      // Targeted receiver (closest eligible WR/TE to predicted landing spot) reacts to ball
+      let closestWr = null;
+      let closestDist = 18.0;
+      for (const wr of this.state.receivers) {
+        if (!wr.isEligible(playableTopY)) continue;
+        const d = Math.hypot(wr.x - landX, wr.y - landY);
+        if (d < closestDist) {
+          closestDist = d;
+          closestWr = wr;
+        }
+      }
+
+      if (!closestWr) return;
+
+      // If the ball is on the receiver's remaining planned route AND they won't overrun it,
+      // let them stay on their planned route (with normal planned-route turn penalties).
+      // If they would overrun a slightly short deep ball on their route, let them adjust/slow down to meet it!
+      const timeRemaining = Math.max(0.05, ball.flightTimeToTarget - ball.elapsed);
+      const distToLand = Math.hypot(landX - closestWr.x, landY - closestWr.y);
+      const onPlannedRoute = closestWr.isPointOnRemainingRoute(
+        landX,
+        landY,
+        CATCH.ON_TARGET_RADIUS
+      );
+      const wouldOverrun =
+        closestWr.speed * timeRemaining > distToLand + CATCH.ON_TARGET_RADIUS * 0.6;
+
+      if (onPlannedRoute && !wouldOverrun) {
+        return;
+      }
+
+      closestWr.startBallTrack(landX, landY);
+
+      // Assigned defenders have only a 25% chance to notice and adjust to the ball
+      for (const def of this.state.defenders) {
+        if (
+          def.receiver === closestWr &&
+          def.behavior !== 'zone_stay' &&
+          def.isEligible(playableTopY)
+        ) {
+          if (Math.random() < DEFENSE.BALL_TRACK_CHANCE) {
+            def.startBallTrack(landX, landY);
+          }
+        }
+      }
+    }
+
+    _stepBallFlight(dt) {
+      const ball = this.state.ball;
+      if (!ball) return;
+
+      let remaining = dt;
+      const stepSize = GAME.PHYSICS_SUBSTEP;
+
+      while (remaining > 0 && this.state.phase === 'BALL_IN_FLIGHT') {
+        const step = Math.min(stepSize, remaining);
+        remaining -= step;
+
+        this._triggerBallReactions(ball);
+
+        for (const wr of this.state.receivers) {
+          wr.update(step);
+        }
+        for (const def of this.state.defenders) {
+          def.update(step);
+        }
+        this._enforceDefenderSeparation();
+        ball.update(step);
+
+        const resolved = this._evaluateCatchStep(ball);
+        if (resolved) {
+          return;
+        }
+
+        if (ball.grounded || ball.isOutOfPlayBounds()) {
+          const lateResolved = this._flushPendingAttempts();
+          if (lateResolved) {
+            return;
+          }
+          this._resolveTurn({
+            type: 'INCOMPLETE',
+            label: 'INCOMPLETE',
+            points: 0,
+            impactPoint: { x: ball.x, y: ball.y },
+          });
+          return;
+        }
+      }
+    }
+
+    _computeAccuracyScore(dist, z) {
+      if (
+        dist > CATCH.OUTER_RADIUS ||
+        z < CATCH.OUTER_Z_MIN ||
+        z > CATCH.OUTER_Z_MAX
+      ) {
+        return 0;
+      }
+      const latNorm = clamp(dist / CATCH.OUTER_RADIUS, 0, 1);
+      const zNorm = clamp(Math.abs(z - CATCH.IDEAL_Z) / 3.0, 0, 1);
+      const err = clamp(0.65 * latNorm + 0.35 * zNorm, 0, 1);
+      return Math.round(SCORING.MAX_ACCURACY_POINTS * (1 - err));
+    }
+
+    _evaluateCatchStep(ball) {
+      const playableTopY = this._getPlayableTopY();
+      const ballInPlayableField =
+        ball.x >= 0 &&
+        ball.x <= FIELD.WIDTH &&
+        ball.y <= playableTopY;
+
+      for (const def of this.state.defenders) {
+        if (def.attemptedPlay) continue;
+
+        const eligible = def.isEligible(playableTopY) && ballInPlayableField;
+        const dist = Math.hypot(ball.x - def.x, ball.y - def.y);
+        const z = ball.z;
+        const inHalo =
+          eligible &&
+          dist <= CATCH.OUTER_RADIUS &&
+          z >= CATCH.OUTER_Z_MIN &&
+          z <= CATCH.OUTER_Z_MAX;
+
+        if (inHalo) {
+          const latNorm = dist / CATCH.OUTER_RADIUS;
+          const zNorm = Math.abs(z - CATCH.IDEAL_Z) / 3.0;
+          const metric = Math.hypot(latNorm, zNorm * 0.75);
+
+          if (metric < def.prevApproachMetric) {
+            def.prevApproachMetric = metric;
+            def.bestApproach = {
+              dist,
+              z,
+              catchScore: this._computeAccuracyScore(dist, z),
+              ballX: ball.x,
+              ballY: ball.y,
+            };
+          } else if (def.bestApproach) {
+            if (this._attemptDefenderPlay(def, def.bestApproach)) {
+              return true;
+            }
+          }
+        } else if (def.bestApproach) {
+          if (this._attemptDefenderPlay(def, def.bestApproach)) {
+            return true;
+          }
+        }
+      }
+
+      for (const wr of this.state.receivers) {
+        if (wr.attemptedCatch) continue;
+
+        const eligible = wr.isEligible(playableTopY) && ballInPlayableField;
+        const dist = Math.hypot(ball.x - wr.x, ball.y - wr.y);
+        const z = ball.z;
+        const inOuterHalo =
+          eligible &&
+          dist <= CATCH.OUTER_RADIUS &&
+          z >= CATCH.OUTER_Z_MIN &&
+          z <= CATCH.OUTER_Z_MAX;
+
+        if (inOuterHalo) {
+          const latNorm = dist / CATCH.OUTER_RADIUS;
+          const zNorm = Math.abs(z - CATCH.IDEAL_Z) / 3.0;
+          const metric = Math.hypot(latNorm, zNorm * 0.75);
+
+          if (metric < wr.prevApproachMetric) {
+            wr.prevApproachMetric = metric;
+            wr.bestApproach = {
+              dist,
+              z,
+              catchScore: this._computeAccuracyScore(dist, z),
+              catchX: ball.x,
+              catchY: wr.y,
+              ballX: ball.x,
+              ballY: ball.y,
+            };
+          } else if (wr.bestApproach) {
+            if (this._attemptReceiverCatch(wr, wr.bestApproach)) {
+              return true;
+            }
+          }
+        } else if (wr.bestApproach) {
+          if (this._attemptReceiverCatch(wr, wr.bestApproach)) {
+            return true;
+          }
+        }
+      }
+
+      return false;
+    }
+
+    _flushPendingAttempts() {
+      for (const def of this.state.defenders) {
+        if (!def.attemptedPlay && def.bestApproach) {
+          if (this._attemptDefenderPlay(def, def.bestApproach)) return true;
+        }
+      }
+      for (const wr of this.state.receivers) {
+        if (!wr.attemptedCatch && wr.bestApproach) {
+          if (this._attemptReceiverCatch(wr, wr.bestApproach)) return true;
+        }
+      }
+      return false;
+    }
+
+    _bestReceiverScoreAt(ballX, ballY, z) {
+      const playableTopY = this._getPlayableTopY();
+      let best = 0;
+      for (const wr of this.state.receivers) {
+        if (!wr.isEligible(playableTopY)) continue;
+        const d = Math.hypot(ballX - wr.x, ballY - wr.y);
+        const s = this._computeAccuracyScore(d, z);
+        if (s > best) best = s;
+      }
+      return best;
+    }
+
+    _nearestDefenderContest(ballX, ballY, z) {
+      const playableTopY = this._getPlayableTopY();
+      let maxDefScore = 0;
+      let minDefDist = Infinity;
+      let nearestDef = null;
+
+      for (const def of this.state.defenders) {
+        if (!def.isEligible(playableTopY)) continue;
+        const d = Math.hypot(ballX - def.x, ballY - def.y);
+        const s = this._computeAccuracyScore(d, z);
+        if (d < minDefDist) {
+          minDefDist = d;
+          nearestDef = def;
+        }
+        if (s > maxDefScore) {
+          maxDefScore = s;
+        }
+      }
+      return { maxDefScore, minDefDist, nearestDef };
+    }
+
+    _attemptDefenderPlay(def, sample) {
+      def.attemptedPlay = true;
+      def.bestApproach = null;
+
+      const defScore = sample.catchScore;
+      const wrScore = this._bestReceiverScoreAt(sample.ballX, sample.ballY, sample.z);
+
+      if (defScore <= wrScore || defScore <= 0) {
+        return false;
+      }
+
+      const quality = clamp(defScore / SCORING.MAX_ACCURACY_POINTS, 0, 1);
+      const intProb = DEFENSE.MAX_INTERCEPTION_PROB * quality;
+
+      if (Math.random() < intProb) {
+        this._resolveTurn({
+          type: 'INTERCEPTION',
+          label: 'INTERCEPTED!',
+          points: SCORING.INTERCEPTION_PENALTY,
+          defenderId: def.id,
+          impactPoint: { x: sample.ballX, y: sample.ballY },
+        });
+        return true;
+      }
+
+      const knockdownProb = clamp(0.45 + 0.45 * quality, 0, 0.92);
+      if (Math.random() < knockdownProb) {
+        this._resolveTurn({
+          type: 'KNOCKDOWN',
+          label: 'PASS KNOCKED DOWN!',
+          points: 0,
+          defenderId: def.id,
+          impactPoint: { x: sample.ballX, y: sample.ballY },
+        });
+        return true;
+      }
+
+      return false;
+    }
+
+    _attemptReceiverCatch(wr, sample) {
+      wr.attemptedCatch = true;
+      wr.bestApproach = null;
+
+      const { dist, z, catchY, catchScore, ballX, ballY } = sample;
+      const { maxDefScore, minDefDist, nearestDef } = this._nearestDefenderContest(
+        ballX,
+        ballY,
+        z
+      );
+
+      if (maxDefScore > catchScore && nearestDef && !nearestDef.attemptedPlay) {
+        const defResolved = this._attemptDefenderPlay(nearestDef, {
+          dist: minDefDist,
+          z,
+          catchScore: maxDefScore,
+          ballX,
+          ballY,
+        });
+        if (defResolved) return true;
+      }
+
+      // Stricter catch threshold when a defender is overlapping the receiver on a ball adjustment:
+      // Moving requires accuracy score > 400; stopped requires > 475; otherwise pass is knocked down.
+      if (wr.isAdjustingOverlap) {
+        const overlapDef = wr.overlapDefender || nearestDef;
+        const bothStopped = !wr.isMoving && (!overlapDef || !overlapDef.isMoving);
+        const requiredScore = bothStopped
+          ? DEFENSE.ADJUST_OVERLAP_STOPPED_SCORE
+          : DEFENSE.ADJUST_OVERLAP_MOVING_SCORE;
+        if (catchScore <= requiredScore) {
+          this._resolveTurn({
+            type: 'KNOCKDOWN',
+            label: 'PASS KNOCKED DOWN!',
+            points: 0,
+            defenderId: overlapDef ? overlapDef.id : null,
+            impactPoint: { x: ballX, y: ballY },
+          });
+          return true;
+        }
+      }
+
+      const inOnTargetZone =
+        dist <= CATCH.ON_TARGET_RADIUS &&
+        z >= CATCH.ON_TARGET_Z_MIN &&
+        z <= CATCH.ON_TARGET_Z_MAX;
+
+      let probability = 0;
+      if (inOnTargetZone) {
+        const centerFactor = 1.0 - 0.08 * Math.pow(dist / CATCH.ON_TARGET_RADIUS, 2);
+        probability = clamp(centerFactor * wr.catch, 0, 1);
+      } else {
+        const latOverflow = Math.max(
+          0,
+          (dist - CATCH.ON_TARGET_RADIUS) / (CATCH.OUTER_RADIUS - CATCH.ON_TARGET_RADIUS)
+        );
+        const zOverflow = Math.max(
+          0,
+          (Math.abs(z - CATCH.IDEAL_Z) - 1.0) / (CATCH.OUTER_Z_MAX - CATCH.ON_TARGET_Z_MAX)
+        );
+        const combinedErr = Math.min(1, Math.hypot(latOverflow, zOverflow));
+        probability = clamp(Math.pow(1 - combinedErr, 2.2) * 0.65 * wr.catch, 0, 1);
+      }
+
+      let contested = false;
+      if (maxDefScore > 0 || minDefDist < DEFENSE.CONTEST_PROXIMITY_YDS) {
+        contested = true;
+        const scoreCloseness =
+          catchScore > 0 ? clamp(maxDefScore / catchScore, 0, 1) : 0;
+        const proxFactor = clamp(
+          1 - minDefDist / DEFENSE.CONTEST_PROXIMITY_YDS,
+          0,
+          1
+        );
+        const penalty = Math.max(scoreCloseness * 0.58, proxFactor * 0.35);
+        probability = clamp(probability * (1 - penalty), 0.04, 1);
+      }
+
+      if (Math.random() <= probability) {
+        const yardsToGoal = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
+        const isTouchdown =
+          this.state.mode === 'drill' &&
+          (catchY >= yardsToGoal - 0.35 ||
+            this.state.yardLine + Math.round(catchY) >= GAME.DRILL_GOAL_LINE_YARD);
+
+        const scoring = this._computeScore(catchY, dist, z, isTouchdown);
+        const callouts = [];
+        if (isTouchdown) callouts.push('TOUCHDOWN! +2,500');
+        if (scoring.total >= 940 && !isTouchdown) callouts.push('PERFECT DIME!');
+        if (scoring.topLineBonus && !isTouchdown) callouts.push('DEEP BOMB!');
+        if (minDefDist < 2.75) callouts.push('THREADED THE NEEDLE!');
+        if (this.state.isBlitz) callouts.push('BEAT THE BLITZ!');
+        if (wr.pressOutcome === 'beat_press') callouts.push('BEAT THE PRESS!');
+
+        const placementZone =
+          dist <= CATCH.ON_TARGET_RADIUS
+            ? { label: 'GREEN ZONE', color: '#22c55e' }
+            : dist <= CATCH.MID_ZONE_RADIUS
+              ? { label: 'YELLOW ZONE', color: '#eab308' }
+              : { label: 'RED ZONE', color: '#ef4444' };
+
+        this._resolveTurn({
+          type: 'COMPLETE',
+          label: isTouchdown ? 'TOUCHDOWN!!' : 'COMPLETE!',
+          isTouchdown,
+          points: scoring.total,
+          catcherId: wr.id,
+          breakdown: scoring,
+          placementZone,
+          callouts: callouts.slice(0, 2),
+          throwType: this.state.ball ? this.state.ball.throwType : 'BULLET',
+          impactPoint: { x: ballX, y: ballY },
+        });
+        return true;
+      }
+
+      if (contested && maxDefScore > catchScore * 0.55) {
+        this._resolveTurn({
+          type: 'KNOCKDOWN',
+          label: 'PASS KNOCKED DOWN!',
+          points: 0,
+          defenderId: nearestDef ? nearestDef.id : null,
+          impactPoint: { x: ballX, y: ballY },
+        });
+        return true;
+      }
+
+      return false;
+    }
+
+    _computeScore(catchY, dist, z, isTouchdown = false) {
+      const yards = clamp(catchY, 0, FIELD.PLAYABLE_DEPTH);
+      const baseDistPts = Math.round(yards * SCORING.POINTS_PER_YARD);
+      const topLineBonus = catchY >= SCORING.TOP_LINE_THRESHOLD_Y ? SCORING.TOP_LINE_BONUS : 0;
+      const distancePoints = Math.min(
+        SCORING.MAX_DISTANCE_POINTS,
+        baseDistPts + topLineBonus
+      );
+
+      const accuracyPoints = this._computeAccuracyScore(dist, z);
+      const baseTotal = Math.min(GAME.MAX_TURN_SCORE, distancePoints + accuracyPoints);
+      const windMph = this.state.wind ? this.state.wind.mph : 0;
+      const windBonus = windMph * WEATHER.BONUS_PER_MPH;
+      const tdBonus = isTouchdown ? SCORING.TOUCHDOWN_BONUS : 0;
+      const total = baseTotal + windBonus + tdBonus;
+
+      return {
+        yards,
+        distancePoints,
+        topLineBonus: topLineBonus > 0,
+        accuracyPoints,
+        windBonus,
+        tdBonus,
+        total,
+      };
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    global.qbGame = new PassingGame();
+  });
+})(window);

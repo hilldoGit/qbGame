@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Minimalist top-down quarterback passing game with 3D parabolic ball physics, 32 plays across 4 formations, dynamic coverage reads, wind, and 2-Minute Drill." />
+  <meta property="og:title" content="QB Passing Game" />
+  <meta property="og:description" content="Top-down quarterback passing game featuring Classic, 2-Minute Drill, and Practice Lab modes." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000000'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='13' transform='rotate(-30 32 32)' fill='%23ffffff'/%3E%3Cline x1='22' y1='38' x2='42' y2='26' stroke='%23000000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <title>QB Passing Game</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="hud" aria-label="Game HUD">
+      <div class="hud-left">
+        <button id="hud-menu-btn" class="hud-btn hidden" type="button">MENU</button>
+        <button id="hud-sfx-btn" class="hud-btn" type="button" aria-label="Toggle sound effects">SFX: ON</button>
+        <button id="hud-fullscreen-btn" class="hud-btn" type="button" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen">FULLSCREEN</button>
+        <button id="hud-audible-btn" class="hud-btn hidden" type="button" title="Switch play pre-snap (A)">AUDIBLE (2)</button>
+        <button id="hud-pump-btn" class="hud-btn hidden" type="button" title="Pump fake post-snap (Right-Click / Q)">PUMP FAKE</button>
+        <div class="hud-item" id="hud-turn">TURN 1 OF 5</div>
+      </div>
+      <div class="hud-center" id="hud-mode"></div>
+      <div class="hud-right">
+        <div class="hud-clock hidden" id="hud-clock">2:00</div>
+        <div class="hud-item" id="hud-score">SCORE: 0</div>
+      </div>
+    </header>
+
+    <main id="stage">
+      <canvas id="field-canvas" aria-label="Football Field"></canvas>
+
+      <!-- Main Menu Overlay -->
+      <div id="menu-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+        <div class="overlay-card menu-card">
+          <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
+
+          <div class="menu-section">
+            <div class="menu-label">GAME MODE</div>
+            <div class="difficulty-group" role="radiogroup" aria-label="Game Mode">
+              <button type="button" class="mode-btn active" data-mode="classic">CLASSIC</button>
+              <button type="button" class="mode-btn" data-mode="drill">2-MIN DRILL</button>
+              <button type="button" class="mode-btn" data-mode="practice">PRACTICE</button>
+            </div>
+            <p id="mode-desc" class="difficulty-desc">Standard turn-based passing session.</p>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-label">DIFFICULTY</div>
+            <div class="difficulty-group" role="radiogroup" aria-label="Difficulty">
+              <button type="button" class="diff-btn" data-difficulty="no_defense">NO DEFENSE</button>
+              <button type="button" class="diff-btn active" data-difficulty="easy">EASY</button>
+              <button type="button" class="diff-btn" data-difficulty="medium">MEDIUM</button>
+              <button type="button" class="diff-btn" data-difficulty="hard">HARD</button>
+            </div>
+            <p id="difficulty-desc" class="difficulty-desc">Open receivers, 5s pocket timer.</p>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-label">WEATHER</div>
+            <div class="difficulty-group" role="radiogroup" aria-label="Weather">
+              <button type="button" class="weather-btn active" data-weather="off">OFF</button>
+              <button type="button" class="weather-btn" data-weather="wind">WIND</button>
+              <button type="button" class="weather-btn" data-weather="torrential">TORRENTIAL</button>
+            </div>
+            <p id="weather-desc" class="difficulty-desc">Calm conditions. No wind drift.</p>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-label">PLAY LINES</div>
+            <div class="difficulty-group" role="radiogroup" aria-label="Play Lines">
+              <button type="button" class="routelines-btn active" data-routelines="always">ALWAYS ON</button>
+              <button type="button" class="routelines-btn" data-routelines="fade">FADE AFTER 1S</button>
+            </div>
+            <p id="routelines-desc" class="difficulty-desc">Route lines stay visible throughout the play.</p>
+          </div>
+
+          <div id="turns-section" class="menu-section">
+            <label class="menu-label" for="turns-input">NUMBER OF TURNS</label>
+            <div class="turns-control">
+              <button type="button" id="turns-dec" class="step-btn" aria-label="Decrease turns">−</button>
+              <input id="turns-input" type="number" min="1" max="99" value="5" inputmode="numeric" />
+              <button type="button" id="turns-inc" class="step-btn" aria-label="Increase turns">+</button>
+            </div>
+          </div>
+
+          <div id="practice-section" class="menu-section hidden">
+            <div class="menu-label">PRACTICE LAB OPTIONS</div>
+            <div class="practice-grid">
+              <label class="practice-field">
+                <span>PLAY</span>
+                <select id="practice-play-select"></select>
+              </label>
+              <label class="practice-field">
+                <span>COVERAGE</span>
+                <select id="practice-coverage-select">
+                  <option value="auto">AUTO</option>
+                  <option value="green">ALL GREEN</option>
+                  <option value="yellow">ALL YELLOW</option>
+                  <option value="red">ALL RED</option>
+                  <option value="press">ALL PRESS</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <button id="start-game-btn" class="primary-btn" type="button">START GAME</button>
+        </div>
+      </div>
+
+      <!-- End of Session Overlay -->
+      <div id="end-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="end-title">
+        <div class="overlay-card">
+          <h2 id="end-title" class="end-heading">SESSION COMPLETE</h2>
+          <div id="end-meta" class="end-meta">EASY • 5 TURNS</div>
+          <div class="final-score-block">
+            <span id="final-score">0</span>
+            <span id="final-score-max" class="final-score-max">/ 5,000</span>
+          </div>
+          <div id="session-stats" class="session-stats"></div>
+          <div id="turn-breakdown" class="turn-breakdown"></div>
+          <div class="end-actions">
+            <button id="play-again-btn" class="primary-btn" type="button">PLAY AGAIN</button>
+            <button id="end-menu-btn" class="secondary-btn" type="button">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/playbook.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

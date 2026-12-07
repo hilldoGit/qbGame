@@ -1,0 +1,1271 @@
+(function (global) {
+  'use strict';
+
+  const { FIELD, GAME, BALL, CATCH, DEFENSE } = global.QBConfig;
+
+  function hexToRgba(hex, alpha) {
+    const clean = hex.replace('#', '');
+    const r = parseInt(clean.substring(0, 2), 16);
+    const g = parseInt(clean.substring(2, 4), 16);
+    const b = parseInt(clean.substring(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  class FieldRenderer {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+
+      this.totalWorldWidth = FIELD.WIDTH + FIELD.SIDE_MARGIN * 2;
+      this.totalWorldHeight = FIELD.VIEW_MAX_Y - FIELD.VIEW_MIN_Y;
+
+      this.scale = 1; // pixels per yard (CSS pixels)
+      this.dpr = 1;
+      this.cssWidth = 0;
+      this.cssHeight = 0;
+
+      this.resize();
+    }
+
+    resize() {
+      const parent = this.canvas.parentElement;
+      const availW = parent ? parent.clientWidth : window.innerWidth;
+      const availH = parent ? parent.clientHeight : window.innerHeight - 56;
+
+      const pad = 16;
+      const maxW = Math.max(200, availW - pad * 2);
+      const maxH = Math.max(200, availH - pad * 2);
+
+      const scaleX = maxW / this.totalWorldWidth;
+      const scaleY = maxH / this.totalWorldHeight;
+      this.scale = Math.min(scaleX, scaleY);
+
+      this.cssWidth = Math.floor(this.totalWorldWidth * this.scale);
+      this.cssHeight = Math.floor(this.totalWorldHeight * this.scale);
+      this.dpr = window.devicePixelRatio || 1;
+
+      this.canvas.style.width = `${this.cssWidth}px`;
+      this.canvas.style.height = `${this.cssHeight}px`;
+      this.canvas.width = Math.round(this.cssWidth * this.dpr);
+      this.canvas.height = Math.round(this.cssHeight * this.dpr);
+    }
+
+    worldToCanvas(wx, wy) {
+      const cx = (wx + FIELD.SIDE_MARGIN) * this.scale;
+      const cy = (FIELD.VIEW_MAX_Y - wy) * this.scale;
+      return { x: cx, y: cy };
+    }
+
+    canvasToWorld(cx, cy) {
+      const wx = cx / this.scale - FIELD.SIDE_MARGIN;
+      const wy = FIELD.VIEW_MAX_Y - cy / this.scale;
+      return { x: wx, y: wy };
+    }
+
+    render(state) {
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.scale(this.dpr, this.dpr);
+
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+
+      // Compute camera transform and screen shake
+      const cam = state.camera || {
+        x: FIELD.WIDTH / 2,
+        y: (FIELD.VIEW_MIN_Y + FIELD.VIEW_MAX_Y) / 2,
+        zoom: 1.0,
+      };
+      const camCanvasPos = this.worldToCanvas(cam.x, cam.y);
+      let shakeX = 0;
+      let shakeY = 0;
+      if (state.fx && state.fx.shakeTimer > 0 && state.fx.shakeDuration > 0) {
+        const ratio = state.fx.shakeTimer / state.fx.shakeDuration;
+        const mag = state.fx.shakeIntensity * ratio;
+        shakeX = (Math.random() - 0.5) * 2 * mag;
+        shakeY = (Math.random() - 0.5) * 2 * mag;
+      }
+
+      // --- WORLD-SPACE PASS (tracks & zooms with camera) ---
+      ctx.save();
+      ctx.translate(this.cssWidth / 2 + shakeX, this.cssHeight / 2 + shakeY);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-camCanvasPos.x, -camCanvasPos.y);
+
+      this._drawField(ctx, state);
+
+      if (state.phase === 'MENU') {
+        ctx.restore();
+        ctx.restore();
+        return;
+      }
+
+      if (state.wind && state.wind.mph > 0) {
+        this._drawWindStreaks(ctx, state.wind, state.windTime || 0);
+      }
+
+      if (state.phase === 'HURRY_UP' && state.hurryUp) {
+        this._drawHurryUpMarkers(ctx, state.hurryUp);
+      } else {
+        let routeAlpha = 1.0;
+        if (state.routeLinesMode === 'fade' && state.phase !== 'PRE_SNAP') {
+          const elapsed = state.postSnapElapsed || 0;
+          if (elapsed > GAME.ROUTE_FADE_DELAY_SEC) {
+            routeAlpha = Math.max(
+              0,
+              1 - (elapsed - GAME.ROUTE_FADE_DELAY_SEC) / GAME.ROUTE_FADE_DURATION_SEC
+            );
+          }
+        }
+        if (routeAlpha > 0.01) {
+          this._drawRoutes(ctx, state.receivers, routeAlpha);
+        }
+      }
+
+      if (state.phase === 'PLAYING') {
+        if (state.throwCharge) {
+          this._drawThrowCharge(ctx, state.throwCharge);
+        } else if (state.hoverPoint) {
+          this._drawAimPreview(ctx, state.hoverPoint);
+        }
+      }
+
+      if (state.targetPoint && state.phase === 'BALL_IN_FLIGHT') {
+        this._drawTargetReticle(ctx, state.targetPoint);
+      }
+
+      // Fade in receiver & defender effective catch/contest ranges as camera tightens up
+      const rangeAlpha = Math.max(0, Math.min(1, (cam.zoom - 1.06) / 0.34));
+      if (
+        rangeAlpha > 0.01 &&
+        (state.phase === 'BALL_IN_FLIGHT' || state.phase === 'TURN_RESULT')
+      ) {
+        this._drawCatchRanges(ctx, state, rangeAlpha);
+      }
+
+      if (state.phase === 'TURN_RESULT' && state.ball && state.ball.trail) {
+        this._drawReplayGhost(ctx, state.ball, state.lastResult);
+      }
+
+      this._drawDefenders(ctx, state);
+      this._drawPlayers(ctx, state);
+
+      if (state.pumpFakeFx && state.phase === 'PLAYING') {
+        this._drawPumpFakeFx(ctx, state.qb, state.pumpFakeFx);
+      }
+
+      if (state.ball && state.phase === 'BALL_IN_FLIGHT') {
+        this._drawBall(ctx, state.ball);
+      }
+
+      if (state.phase === 'PRE_SNAP') {
+        this._drawPreSnapPrompt(ctx, state);
+      }
+
+      ctx.restore(); // End world-space camera transform
+
+      // --- SCREEN-SPACE UI PASS (crisp & unzoomed) ---
+      if (state.phase === 'PRE_SNAP' && state.mode === 'drill' && state.downDistanceText) {
+        this._drawPreSnapDownDistance(ctx, state);
+      } else if (state.phase === 'PLAYING') {
+        this._drawCountdown(ctx, state.sackTimer, state.isBlitz);
+        if (state.isBlitz) {
+          this._drawBlitzBanner(ctx, state.postSnapElapsed);
+        }
+      } else if (state.phase === 'HURRY_UP') {
+        this._drawHurryUpBanner(ctx);
+      } else if (state.phase === 'TURN_RESULT' && state.lastResult) {
+        this._drawResultBanner(ctx, state);
+      }
+
+      if (state.wind && state.wind.mph > 0) {
+        this._drawWindBadge(ctx, state.wind);
+      }
+
+      // Subtle edge flash on BLITZ!! / INTERCEPTED! / SACKED!
+      if (state.fx && state.fx.flashTimer > 0 && state.fx.flashDuration > 0) {
+        const ratio = state.fx.flashTimer / state.fx.flashDuration;
+        ctx.save();
+        ctx.globalAlpha = ratio;
+        ctx.strokeStyle = state.fx.flashColor;
+        ctx.lineWidth = 18;
+        ctx.strokeRect(0, 0, this.cssWidth, this.cssHeight);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    _getPlayableTopY(state) {
+      if (state && state.mode === 'drill') {
+        const goalLineY = GAME.DRILL_GOAL_LINE_YARD - (state.yardLine || GAME.DRILL_START_YARD);
+        return Math.min(FIELD.PLAYABLE_DEPTH, goalLineY + GAME.DRILL_END_ZONE_DEPTH);
+      }
+      return FIELD.PLAYABLE_DEPTH;
+    }
+
+    _drawField(ctx, state) {
+      const isDrill = state && state.mode === 'drill';
+      const yardLine = isDrill ? (state.yardLine || GAME.DRILL_START_YARD) : 0;
+      const goalLineY = isDrill ? GAME.DRILL_GOAL_LINE_YARD - yardLine : Infinity;
+      const endZoneBackY = isDrill ? goalLineY + GAME.DRILL_END_ZONE_DEPTH : Infinity;
+      const playableTopY = this._getPlayableTopY(state);
+
+      const leftSide = this.worldToCanvas(0, FIELD.VIEW_MAX_Y).x;
+      const rightSide = this.worldToCanvas(FIELD.WIDTH, FIELD.VIEW_MAX_Y).x;
+      const fieldPxW = rightSide - leftSide;
+
+      const topBoundY = this.worldToCanvas(0, playableTopY).y;
+      const losYPos = this.worldToCanvas(0, 0).y;
+      const viewTopY = this.worldToCanvas(0, FIELD.VIEW_MAX_Y).y;
+      const viewBotY = this.worldToCanvas(0, FIELD.VIEW_MIN_Y).y;
+
+      // Subtle out-of-bounds top zone above playable top boundary
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+      ctx.fillRect(leftSide, viewTopY, fieldPxW, topBoundY - viewTopY);
+
+      // In 2-Minute Drill, draw the End Zone when visible
+      if (isDrill && goalLineY <= FIELD.VIEW_MAX_Y) {
+        const ezBottomY = this.worldToCanvas(0, goalLineY).y;
+        const ezTopY = this.worldToCanvas(0, Math.min(endZoneBackY, FIELD.VIEW_MAX_Y)).y;
+        const ezHeight = ezBottomY - ezTopY;
+
+        if (ezHeight > 0) {
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.09)';
+          ctx.fillRect(leftSide, ezTopY, fieldPxW, ezHeight);
+
+          // Subtle END ZONE watermark when there's vertical room
+          if (ezHeight >= 24) {
+            const ezFontSize = Math.max(13, Math.min(30, Math.round(ezHeight * 0.42)));
+            ctx.save();
+            ctx.font = `900 ${ezFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+            ctx.fillStyle = 'rgba(34, 197, 94, 0.24)';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('END ZONE', (leftSide + rightSide) / 2, ezTopY + ezHeight / 2);
+            ctx.restore();
+          }
+        }
+      }
+
+      // In 2-Minute Drill, subtly tint the sideline clock-stop strips (up to goal line / playable top)
+      if (isDrill) {
+        const stopW = GAME.SIDELINE_CLOCK_STOP_YDS * this.scale;
+        const stripTopWorldY = Math.min(playableTopY, goalLineY);
+        const stripTopY = this.worldToCanvas(0, stripTopWorldY).y;
+        if (losYPos > stripTopY) {
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.045)';
+          ctx.fillRect(leftSide, stripTopY, stopW, losYPos - stripTopY);
+          ctx.fillRect(rightSide - stopW, stripTopY, stopW, losYPos - stripTopY);
+        }
+      }
+
+      // Hash marks
+      const hashLeftX = this.worldToCanvas(FIELD.HASH_LEFT, 0).x;
+      const hashRightX = this.worldToCanvas(FIELD.HASH_RIGHT, 0).x;
+      const hashLen = Math.max(4, this.scale * 0.55);
+      const sideTickLen = Math.max(3, this.scale * 0.4);
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (isDrill) {
+        const minAbs = Math.max(1, Math.ceil(yardLine + FIELD.VIEW_MIN_Y + 1));
+        const maxAbs = Math.min(GAME.DRILL_GOAL_LINE_YARD - 1, Math.floor(yardLine + playableTopY));
+        for (let absYd = minAbs; absYd <= maxAbs; absYd += 1) {
+          if (absYd % 5 === 0) continue;
+          const py = this.worldToCanvas(0, absYd - yardLine).y;
+          ctx.moveTo(hashLeftX - hashLen * 0.5, py);
+          ctx.lineTo(hashLeftX + hashLen * 0.5, py);
+          ctx.moveTo(hashRightX - hashLen * 0.5, py);
+          ctx.lineTo(hashRightX + hashLen * 0.5, py);
+          ctx.moveTo(leftSide, py);
+          ctx.lineTo(leftSide + sideTickLen, py);
+          ctx.moveTo(rightSide - sideTickLen, py);
+          ctx.lineTo(rightSide, py);
+        }
+      } else {
+        for (let yd = -5; yd <= FIELD.PLAYABLE_DEPTH; yd += 1) {
+          if (yd % 5 === 0) continue;
+          const py = this.worldToCanvas(0, yd).y;
+          ctx.moveTo(hashLeftX - hashLen * 0.5, py);
+          ctx.lineTo(hashLeftX + hashLen * 0.5, py);
+          ctx.moveTo(hashRightX - hashLen * 0.5, py);
+          ctx.lineTo(hashRightX + hashLen * 0.5, py);
+          ctx.moveTo(leftSide, py);
+          ctx.lineTo(leftSide + sideTickLen, py);
+          ctx.moveTo(rightSide - sideTickLen, py);
+          ctx.lineTo(rightSide, py);
+        }
+      }
+      ctx.stroke();
+
+      // Yard lines every 5 yards
+      if (isDrill) {
+        const minAbs5 = Math.max(0, Math.ceil((yardLine + FIELD.VIEW_MIN_Y) / 5) * 5);
+        const maxAbs5 = Math.min(GAME.DRILL_GOAL_LINE_YARD, Math.floor((yardLine + playableTopY) / 5) * 5);
+        for (let absYd = minAbs5; absYd <= maxAbs5; absYd += 5) {
+          const localY = absYd - yardLine;
+          const py = this.worldToCanvas(0, localY).y;
+          ctx.beginPath();
+          ctx.moveTo(leftSide, py);
+          ctx.lineTo(rightSide, py);
+
+          if (absYd === GAME.DRILL_GOAL_LINE_YARD) {
+            ctx.strokeStyle = 'rgba(34, 197, 94, 0.92)';
+            ctx.lineWidth = 2.6;
+          } else if (absYd === 50) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+            ctx.lineWidth = 1.8;
+          } else if (absYd % 10 === 0) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+            ctx.lineWidth = 1.4;
+          } else {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+            ctx.lineWidth = 1;
+          }
+          ctx.stroke();
+        }
+
+        // Back of end zone or 40-yd playable top boundary
+        ctx.beginPath();
+        ctx.moveTo(leftSide, topBoundY);
+        ctx.lineTo(rightSide, topBoundY);
+        ctx.strokeStyle =
+          endZoneBackY <= FIELD.PLAYABLE_DEPTH
+            ? 'rgba(34, 197, 94, 0.72)'
+            : 'rgba(255, 255, 255, 0.78)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Yellow First Down line (when not Goal-to-Go)
+        const isHurryUp = state.phase === 'HURRY_UP' && state.hurryUp;
+        const fdAbsYd = isHurryUp
+          ? state.hurryUp.targetYardLine + state.hurryUp.adv.nextYardsToGo
+          : yardLine + (state.yardsToGo || 10);
+        const fdLocalY = fdAbsYd - yardLine;
+        const isGoalToGo = fdAbsYd >= GAME.DRILL_GOAL_LINE_YARD;
+        if (!isGoalToGo && fdLocalY > 0 && fdLocalY <= playableTopY) {
+          const fdY = this.worldToCanvas(0, fdLocalY).y;
+          ctx.beginPath();
+          ctx.moveTo(leftSide, fdY);
+          ctx.lineTo(rightSide, fdY);
+          ctx.strokeStyle = 'rgba(234, 179, 8, 0.9)';
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+
+          const fdFontSize = Math.max(9, Math.round(this.scale * 0.9));
+          ctx.font = `800 ${fdFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.fillStyle = 'rgba(234, 179, 8, 0.92)';
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          ctx.fillText('1ST', leftSide + 6, fdY - fdFontSize * 0.85);
+          ctx.textAlign = 'right';
+          ctx.fillText('1ST', rightSide - 6, fdY - fdFontSize * 0.85);
+        }
+
+        // Draw crisp current LOS at y = 0 (hidden during HURRY_UP while NEW LOS glides into y = 0)
+        if (!isHurryUp) {
+          ctx.beginPath();
+          ctx.moveTo(leftSide, losYPos);
+          ctx.lineTo(rightSide, losYPos);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
+      } else {
+        for (let yd = -5; yd <= FIELD.PLAYABLE_DEPTH; yd += 5) {
+          const py = this.worldToCanvas(0, yd).y;
+          ctx.beginPath();
+          ctx.moveTo(leftSide, py);
+          ctx.lineTo(rightSide, py);
+
+          if (yd === 0) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+            ctx.lineWidth = 2.5;
+          } else if (yd === FIELD.PLAYABLE_DEPTH) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.lineWidth = 2.2;
+          } else if (yd % 10 === 0) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+            ctx.lineWidth = 1.4;
+          } else {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+            ctx.lineWidth = 1;
+          }
+          ctx.stroke();
+        }
+      }
+
+      // Sidelines
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(leftSide, viewTopY);
+      ctx.lineTo(leftSide, viewBotY);
+      ctx.moveTo(rightSide, viewTopY);
+      ctx.lineTo(rightSide, viewBotY);
+      ctx.stroke();
+
+      // Yardage numbers
+      const numFontSize = Math.max(11, Math.round(this.scale * 1.45));
+      ctx.font = `700 ${numFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+
+      const leftNumX = this.worldToCanvas(5.5, 0).x;
+      const rightNumX = this.worldToCanvas(FIELD.WIDTH - 5.5, 0).x;
+
+      if (isDrill) {
+        for (let absYd = 10; absYd <= 90; absYd += 10) {
+          const localY = absYd - yardLine;
+          if (localY < FIELD.VIEW_MIN_Y + 2 || localY > playableTopY) continue;
+          const py = this.worldToCanvas(0, localY).y;
+          ctx.fillStyle = absYd === 50
+            ? 'rgba(255, 255, 255, 0.56)'
+            : 'rgba(255, 255, 255, 0.34)';
+          const displayNum = absYd <= 50 ? absYd : 100 - absYd;
+          ctx.fillText(String(displayNum), leftNumX, py - numFontSize * 0.75);
+          ctx.fillText(String(displayNum), rightNumX, py - numFontSize * 0.75);
+        }
+      } else {
+        for (let yd = 10; yd <= FIELD.PLAYABLE_DEPTH; yd += 10) {
+          const py = this.worldToCanvas(0, yd).y;
+          ctx.fillStyle = yd === FIELD.PLAYABLE_DEPTH
+            ? 'rgba(255, 255, 255, 0.72)'
+            : 'rgba(255, 255, 255, 0.34)';
+          const label = String(yd);
+          ctx.fillText(label, leftNumX, py - numFontSize * 0.75);
+          ctx.fillText(label, rightNumX, py - numFontSize * 0.75);
+        }
+      }
+
+      // LOS marker (hidden during HURRY_UP while NEW LOS glides into y = 0)
+      if (!(state && state.phase === 'HURRY_UP')) {
+        const losY = this.worldToCanvas(0, 0).y;
+        const losFontSize = Math.max(9, Math.round(this.scale * 0.95));
+        ctx.font = `700 ${losFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.textAlign = 'left';
+        ctx.fillText('LOS', leftSide + 6, losY + losFontSize * 1.05);
+        ctx.textAlign = 'right';
+        ctx.fillText('LOS', rightSide - 6, losY + losFontSize * 1.05);
+      }
+    }
+
+    _drawRoutes(ctx, receivers, alpha = 1.0) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      for (const wr of receivers) {
+        const { traversed, remaining } = wr.getRouteSplit();
+
+        if (traversed.length >= 2) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+          ctx.lineWidth = Math.max(1.5, this.scale * 0.16);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          traversed.forEach((pt, idx) => {
+            const p = this.worldToCanvas(pt.x, pt.y);
+            if (idx === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (remaining.length >= 2) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+          ctx.lineWidth = Math.max(1.7, this.scale * 0.17);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.setLineDash([Math.max(5, this.scale * 0.55), Math.max(4, this.scale * 0.4)]);
+          ctx.beginPath();
+          remaining.forEach((pt, idx) => {
+            const p = this.worldToCanvas(pt.x, pt.y);
+            if (idx === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const prev = remaining[remaining.length - 2];
+          const end = remaining[remaining.length - 1];
+          const pPrev = this.worldToCanvas(prev.x, prev.y);
+          const pEnd = this.worldToCanvas(end.x, end.y);
+          const angle = Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x);
+          const headLen = Math.max(6, this.scale * 0.65);
+
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
+          ctx.lineWidth = Math.max(1.7, this.scale * 0.17);
+          ctx.beginPath();
+          ctx.moveTo(
+            pEnd.x - headLen * Math.cos(angle - Math.PI / 6),
+            pEnd.y - headLen * Math.sin(angle - Math.PI / 6)
+          );
+          ctx.lineTo(pEnd.x, pEnd.y);
+          ctx.lineTo(
+            pEnd.x - headLen * Math.cos(angle + Math.PI / 6),
+            pEnd.y - headLen * Math.sin(angle + Math.PI / 6)
+          );
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawHurryUpMarkers(ctx, hurryUp) {
+      const leftSide = this.worldToCanvas(0, 0).x;
+      const rightSide = this.worldToCanvas(FIELD.WIDTH, 0).x;
+      const losY = this.worldToCanvas(0, hurryUp.newLosY).y;
+
+      ctx.save();
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = 'rgba(234, 179, 8, 0.85)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(leftSide, losY);
+      ctx.lineTo(rightSide, losY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const fontSize = Math.max(9, Math.round(this.scale * 0.95));
+      ctx.font = `800 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.fillStyle = 'rgba(234, 179, 8, 0.9)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('NEW LOS', leftSide + 6, losY - fontSize * 0.9);
+      ctx.textAlign = 'right';
+      ctx.fillText('NEW LOS', rightSide - 6, losY - fontSize * 0.9);
+
+      // Subtle target spots where QB and receivers are sprinting to get set
+      const spots = [hurryUp.qbTarget, ...hurryUp.wrTargets];
+      ctx.strokeStyle = 'rgba(234, 179, 8, 0.35)';
+      ctx.lineWidth = 1.2;
+      for (const spot of spots) {
+        const p = this.worldToCanvas(spot.x, spot.y);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(4, this.scale * 0.55), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawHurryUpBanner(ctx) {
+      const cx = this.cssWidth / 2;
+      const cy = this.cssHeight * 0.88;
+      const bandW = Math.min(this.cssWidth - 32, 340);
+      const bandH = 44;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
+      ctx.fillRect(cx - bandW / 2, cy - bandH / 2, bandW, bandH);
+      ctx.strokeStyle = 'rgba(234, 179, 8, 0.72)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(cx - bandW / 2, cy - bandH / 2, bandW, bandH);
+
+      ctx.font = '800 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillStyle = '#eab308';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('HURRY UP — GETTING SET AT NEW LOS...', cx, cy);
+      ctx.restore();
+    }
+
+    _drawCatchRanges(ctx, state, alpha) {
+      const playableTopY = this._getPlayableTopY(state);
+      const coreR = CATCH.ON_TARGET_RADIUS * this.scale;
+      const midR = CATCH.MID_ZONE_RADIUS * this.scale;
+      const outerR = CATCH.OUTER_RADIUS * this.scale;
+
+      // 1. Defender contest & interception ranges
+      if (state.defenders && state.defenders.length > 0) {
+        for (const def of state.defenders) {
+          if (!def.isEligible(playableTopY)) continue;
+          const pos = this.worldToCanvas(def.x, def.y);
+
+          ctx.save();
+          // Outer knockdown / contest halo
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, outerR, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(239, 68, 68, ${(0.04 * alpha).toFixed(3)})`;
+          ctx.fill();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = `rgba(239, 68, 68, ${(0.34 * alpha).toFixed(3)})`;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Inner high-INT danger zone
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, coreR, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(239, 68, 68, ${(0.11 * alpha).toFixed(3)})`;
+          ctx.fill();
+          ctx.strokeStyle = `rgba(239, 68, 68, ${(0.55 * alpha).toFixed(3)})`;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 2. Receiver 3-tier concentric placement-quality zones
+      // Green = high catch score (inner sweet spot), Yellow = medium, Red = low / outer halo
+      for (const wr of state.receivers) {
+        if (!wr.isEligible(playableTopY)) continue;
+        const pos = this.worldToCanvas(wr.x, wr.y);
+
+        ctx.save();
+
+        // Outer Red band (midR .. outerR) — low catch score / diving catch
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, outerR, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, midR, 0, Math.PI * 2, true);
+        ctx.fillStyle = hexToRgba('#ef4444', +(0.08 * alpha).toFixed(3));
+        ctx.fill('evenodd');
+
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, outerR, 0, Math.PI * 2);
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = hexToRgba('#ef4444', +(0.48 * alpha).toFixed(3));
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Middle Yellow band (coreR .. midR) — medium catch score
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, midR, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, coreR, 0, Math.PI * 2, true);
+        ctx.fillStyle = hexToRgba('#eab308', +(0.11 * alpha).toFixed(3));
+        ctx.fill('evenodd');
+
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, midR, 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba('#eab308', +(0.54 * alpha).toFixed(3));
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+
+        // Inner Green sweet spot (0 .. coreR) — high catch score
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, coreR, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba('#22c55e', +(0.17 * alpha).toFixed(3));
+        ctx.fill();
+        ctx.strokeStyle = hexToRgba('#22c55e', +(0.72 * alpha).toFixed(3));
+        ctx.lineWidth = 1.35;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+
+    _drawDefenders(ctx, state) {
+      if (!state.defenders || state.defenders.length === 0) return;
+
+      for (const def of state.defenders) {
+        const pos = this.worldToCanvas(def.x, def.y);
+        const arm = Math.max(5.5, def.radius * this.scale * 0.92);
+        const isPlaymaker =
+          state.phase === 'TURN_RESULT' &&
+          state.lastResult &&
+          state.lastResult.defenderId === def.id;
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(2.2, this.scale * 0.24);
+
+        if (isPlaymaker && state.lastResult.type === 'INTERCEPTION') {
+          ctx.strokeStyle = '#ef4444';
+        } else if (isPlaymaker) {
+          ctx.strokeStyle = '#ffffff';
+        } else {
+          ctx.strokeStyle = 'rgba(220, 220, 220, 0.85)';
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(pos.x - arm, pos.y - arm);
+        ctx.lineTo(pos.x + arm, pos.y + arm);
+        ctx.moveTo(pos.x + arm, pos.y - arm);
+        ctx.lineTo(pos.x - arm, pos.y + arm);
+        ctx.stroke();
+
+        if (isPlaymaker) {
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, arm + 5, 0, Math.PI * 2);
+          ctx.strokeStyle =
+            state.lastResult.type === 'INTERCEPTION' ? '#ef4444' : '#ffffff';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        } else if (def.freezeTimer > 0) {
+          // Subtle pulse ring showing defender bit on the pump fake
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, arm + 4, 0, Math.PI * 2);
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        ctx.restore();
+      }
+    }
+
+    _drawPumpFakeFx(ctx, qb, fx) {
+      const pos = this.worldToCanvas(qb.x, qb.y);
+      const progress = 1 - fx.timer / fx.duration;
+      const alpha = Math.max(0, 1 - progress);
+      const ringR = (qb.radius + progress * 3.2) * this.scale;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.75 * alpha).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.font = '800 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.9 * alpha).toFixed(3)})`;
+      ctx.fillText('PUMP FAKE!', pos.x, pos.y - qb.radius * this.scale - 14);
+      ctx.restore();
+    }
+
+    _drawPlayers(ctx, state) {
+      // Draw Quarterback
+      const qb = state.qb;
+      const qbPos = this.worldToCanvas(qb.x, qb.y);
+      const qbR = qb.radius * this.scale;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(qbPos.x, qbPos.y, qbR + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(qbPos.x, qbPos.y, qbR, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+
+      if (!state.ball && (state.phase === 'PRE_SNAP' || state.phase === 'PLAYING')) {
+        const heldX = qbPos.x + qbR * 0.95;
+        const heldY = qbPos.y - qbR * 0.4;
+        ctx.beginPath();
+        ctx.ellipse(heldX, heldY, qbR * 0.42, qbR * 0.26, -Math.PI / 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Draw Receivers (WR & TE)
+      const playableTopY = this._getPlayableTopY(state);
+      for (const wr of state.receivers) {
+        const pos = this.worldToCanvas(wr.x, wr.y);
+        const r = wr.radius * this.scale;
+        const eligible = state.phase === 'HURRY_UP' ? true : wr.isEligible(playableTopY);
+
+        // Color coding reveals on the receiver circle after the read delay
+        let fillColor = '#ffffff';
+        if (state.coverageRevealed && wr.coverage && DEFENSE.COLORS[wr.coverage]) {
+          fillColor = DEFENSE.COLORS[wr.coverage];
+        }
+
+        ctx.save();
+        ctx.globalAlpha = eligible ? 1.0 : 0.26;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = fillColor;
+        ctx.fill();
+
+        // Subtle inner indicator for Tight End (TE)
+        if (wr.role === 'TE') {
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = Math.max(1.4, this.scale * 0.14);
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, r * 0.56, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Highlight catching receiver on completion
+        if (
+          state.phase === 'TURN_RESULT' &&
+          state.lastResult &&
+          state.lastResult.catcherId === wr.id
+        ) {
+          ctx.globalAlpha = 1.0;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, r + 5, 0, Math.PI * 2);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    _drawAimPreview(ctx, pt) {
+      if (pt.x < -1 || pt.x > FIELD.WIDTH + 1 || pt.y < -2 || pt.y > FIELD.VIEW_MAX_Y) {
+        return;
+      }
+      const pos = this.worldToCanvas(pt.x, pt.y);
+      const r = Math.max(7, this.scale * 0.8);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const yds = Math.max(0, Math.min(FIELD.PLAYABLE_DEPTH, Math.round(pt.y)));
+      ctx.font = '700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${yds} YD`, pos.x + r + 5, pos.y);
+      ctx.restore();
+    }
+
+    _drawThrowCharge(ctx, charge) {
+      const pos = this.worldToCanvas(charge.x, charge.y);
+      const baseR = Math.max(10, this.scale * 1.15);
+      const loft = charge.loft;
+
+      ctx.save();
+      // Base target circle
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, baseR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Loft progress arc
+      if (loft > 0.02) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(
+          pos.x,
+          pos.y,
+          baseR + 4,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * loft
+        );
+        ctx.stroke();
+      }
+
+      const tag = loft < 0.25 ? 'BULLET' : loft > 0.65 ? 'LOB' : 'TOUCH';
+      ctx.font = '800 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tag, pos.x + baseR + 8, pos.y);
+      ctx.restore();
+    }
+
+    _drawReplayGhost(ctx, ball, result) {
+      const trail = ball.trail;
+      if (!trail || trail.length < 2) return;
+
+      ctx.save();
+      // Dotted flight arc trail (dot radius subtly reflects ball elevation Z)
+      for (let i = 0; i < trail.length; i += 2) {
+        const pt = trail[i];
+        const p = this.worldToCanvas(pt.x, pt.y);
+        const r = Math.max(1.5, (1.5 + (pt.z / 24) * 2.5));
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Highlight impact/catch point ring
+      if (result && result.impactPoint) {
+        const imp = this.worldToCanvas(result.impactPoint.x, result.impactPoint.y);
+        const ringColor =
+          result.type === 'COMPLETE'
+            ? 'rgba(34, 197, 94, 0.7)'
+            : result.type === 'INTERCEPTION'
+              ? 'rgba(239, 68, 68, 0.75)'
+              : 'rgba(255, 255, 255, 0.45)';
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(imp.x, imp.y, Math.max(10, this.scale * 1.1), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawTargetReticle(ctx, target) {
+      const pos = this.worldToCanvas(target.x, target.y);
+      const outerR = Math.max(9, this.scale * 1.05);
+      const innerR = Math.max(2, this.scale * 0.16);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1.5;
+
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const tick = outerR * 0.35;
+      ctx.beginPath();
+      ctx.moveTo(pos.x - outerR - tick, pos.y);
+      ctx.lineTo(pos.x - outerR + 2, pos.y);
+      ctx.moveTo(pos.x + outerR - 2, pos.y);
+      ctx.lineTo(pos.x + outerR + tick, pos.y);
+      ctx.moveTo(pos.x, pos.y - outerR - tick);
+      ctx.lineTo(pos.x, pos.y - outerR + 2);
+      ctx.moveTo(pos.x, pos.y + outerR - 2);
+      ctx.lineTo(pos.x, pos.y + outerR + tick);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, innerR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _drawBall(ctx, ball) {
+      const pos = this.worldToCanvas(ball.x, ball.y);
+      const baseR = BALL.BASE_RADIUS_YDS * this.scale;
+      const canvasAngle = Math.atan2(-ball.dirY, ball.dirX);
+
+      // Ground shadow at (x, y, z = 0)
+      const shadowScale = Math.max(0.55, 1.0 - (ball.z / 28) * 0.45);
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(canvasAngle);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, baseR * 1.25 * shadowScale, baseR * 0.72 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(155, 155, 155, 0.32)';
+      ctx.fill();
+      ctx.restore();
+
+      // Elevated football scaled by Z-height
+      const zScale = 1.0 + (ball.z / 18.0) * 1.25;
+      const rx = baseR * 1.35 * zScale;
+      const ry = baseR * 0.78 * zScale;
+
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(canvasAngle);
+
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = Math.max(1.2, 1.5 * zScale * 0.65);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-rx * 0.38, 0);
+      ctx.lineTo(rx * 0.38, 0);
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = Math.max(1, 1.1 * zScale * 0.65);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    _drawPreSnapDownDistance(ctx, state) {
+      const cx = this.cssWidth / 2;
+      const cy = this.cssHeight * 0.46;
+      const mainSize = Math.max(36, Math.round(Math.min(this.cssWidth, this.cssHeight) * 0.11));
+      const subSize = Math.max(13, Math.round(mainSize * 0.26));
+      const isFourth = state.down === 4;
+
+      const yd = Math.round(state.yardLine || 20);
+      const spotText = yd === 50 ? 'AT THE 50' : yd < 50 ? `OWN ${yd}` : `OPP ${100 - yd}`;
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.font = `900 ${mainSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.fillStyle = isFourth
+        ? 'rgba(239, 68, 68, 0.36)'
+        : 'rgba(255, 255, 255, 0.28)';
+      ctx.fillText(state.downDistanceText, cx, cy);
+
+      ctx.font = `800 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.fillStyle = isFourth
+        ? 'rgba(239, 68, 68, 0.34)'
+        : 'rgba(255, 255, 255, 0.24)';
+      ctx.fillText(`BALL ON ${spotText}`, cx, cy + mainSize * 0.68);
+      ctx.restore();
+    }
+
+    _drawCountdown(ctx, sackTimer, isBlitz) {
+      const displayNum = Math.max(0, Math.ceil(sackTimer));
+      const cx = this.cssWidth / 2;
+      const cy = this.cssHeight * 0.46;
+      const fontSize = Math.round(Math.min(this.cssWidth, this.cssHeight) * 0.32);
+
+      ctx.save();
+      ctx.font = `800 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (isBlitz) {
+        ctx.fillStyle = displayNum <= 1 ? 'rgba(239, 68, 68, 0.34)' : 'rgba(239, 68, 68, 0.22)';
+      } else {
+        ctx.fillStyle = displayNum <= 1 ? 'rgba(255, 255, 255, 0.26)' : 'rgba(255, 255, 255, 0.16)';
+      }
+      ctx.fillText(String(displayNum), cx, cy);
+      ctx.restore();
+    }
+
+    _drawBlitzBanner(ctx, elapsed) {
+      const cx = this.cssWidth / 2;
+      const cy = this.cssHeight * 0.22;
+      const fontSize = Math.max(26, Math.round(this.cssWidth * 0.082));
+      const alpha = elapsed < 0.9 ? 0.96 : 0.65;
+
+      ctx.save();
+      ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = `rgba(239, 68, 68, ${alpha})`;
+      ctx.fillText('BLITZ!!', cx, cy);
+      ctx.restore();
+    }
+
+    _drawWindStreaks(ctx, wind, windTime) {
+      const count = wind.mode === 'torrential' ? 16 : 9;
+      const dirX = Math.cos(wind.angle);
+      const dirY = -Math.sin(wind.angle); // Canvas Y is inverted relative to world Y
+      const speedPx = (40 + wind.mph * 8.5);
+      const streakLen = 14 + wind.mph * 1.1;
+
+      ctx.save();
+      ctx.strokeStyle =
+        wind.mph >= 20
+          ? 'rgba(186, 230, 253, 0.14)'
+          : 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = wind.mph >= 20 ? 1.4 : 1.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+
+      for (let i = 0; i < count; i++) {
+        // Deterministic pseudo-random base coordinates per streak
+        const seedX = ((i * 197.3) % 1) * this.cssWidth;
+        const seedY = ((i * 311.7) % 1) * this.cssHeight;
+        const phase = (i * 0.37) % 1;
+        const travel = (windTime * speedPx + phase * 500);
+
+        const x = ((seedX + dirX * travel) % this.cssWidth + this.cssWidth) % this.cssWidth;
+        const y = ((seedY + dirY * travel) % this.cssHeight + this.cssHeight) % this.cssHeight;
+
+        ctx.moveTo(x - dirX * streakLen * 0.5, y - dirY * streakLen * 0.5);
+        ctx.lineTo(x + dirX * streakLen * 0.5, y + dirY * streakLen * 0.5);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    _drawWindBadge(ctx, wind) {
+      const pad = 12;
+      const boxW = 92;
+      const boxH = 44;
+      const x = this.cssWidth - boxW - pad;
+      const y = pad;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+      ctx.fillRect(x, y, boxW, boxH);
+      ctx.strokeStyle =
+        wind.mph >= 20
+          ? 'rgba(125, 211, 252, 0.6)'
+          : 'rgba(255, 255, 255, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x, y, boxW, boxH);
+
+      // Rotating directional arrow (left side of badge)
+      const cx = x + 22;
+      const cy = y + boxH / 2;
+      const canvasAngle = -wind.angle;
+      const arrowR = 11;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(canvasAngle);
+      ctx.strokeStyle = wind.mph >= 20 ? '#7dd3fc' : '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-arrowR, 0);
+      ctx.lineTo(arrowR, 0);
+      ctx.moveTo(arrowR - 5, -4.5);
+      ctx.lineTo(arrowR, 0);
+      ctx.lineTo(arrowR - 5, 4.5);
+      ctx.stroke();
+      ctx.restore();
+
+      // Speed readout (right side of badge)
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = '800 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillStyle = wind.mph >= 20 ? '#7dd3fc' : '#ffffff';
+      ctx.fillText(`${wind.mph} MPH`, x + 40, y + 17);
+
+      ctx.font = '700 9px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.fillText(wind.mode === 'torrential' ? 'GUST' : 'WIND', x + 40, y + 31);
+
+      ctx.restore();
+    }
+
+    _drawPreSnapPrompt(ctx, state) {
+      const pos = this.worldToCanvas(FIELD.WIDTH / 2, -2.5);
+      const fontSize = Math.max(11, Math.round(this.scale * 1.05));
+      const audHint = state.audiblesRemaining > 0 ? '  •  [A] AUDIBLE' : '';
+      let prefix = state.playName;
+      if (state.mode === 'drill' && state.downDistanceText) {
+        prefix = `${state.downDistanceText}  •  ${state.playName}`;
+      }
+
+      ctx.save();
+      ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.fillText(`${prefix}  —  CLICK TO SNAP${audHint}`, pos.x, pos.y);
+      ctx.restore();
+    }
+
+    _drawResultBanner(ctx, state) {
+      const result = state.lastResult;
+      const cx = this.cssWidth / 2;
+      const cy = this.cssHeight * 0.77;
+
+      ctx.save();
+      const bandH = Math.max(178, this.cssHeight * 0.28);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
+      ctx.fillRect(0, cy - bandH / 2, this.cssWidth, bandH);
+
+      ctx.strokeStyle =
+        result.type === 'INTERCEPTION'
+          ? 'rgba(239, 68, 68, 0.45)'
+          : result.isTouchdown
+            ? 'rgba(34, 197, 94, 0.65)'
+            : 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, cy - bandH / 2);
+      ctx.lineTo(this.cssWidth, cy - bandH / 2);
+      ctx.moveTo(0, cy + bandH / 2);
+      ctx.lineTo(this.cssWidth, cy + bandH / 2);
+      ctx.stroke();
+
+      const isLongLabel = result.label.length > 13;
+      const titleSize = Math.max(
+        isLongLabel ? 22 : 28,
+        Math.min(Math.round(bandH * 0.22), Math.round(this.cssWidth * (isLongLabel ? 0.058 : 0.078)))
+      );
+      const scoreSize = Math.max(22, Math.min(Math.round(bandH * 0.18), Math.round(this.cssWidth * 0.056)));
+      const subSize = Math.max(10, Math.min(13, Math.round(this.cssWidth * 0.019)));
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      // 1. Callouts (top row)
+      if (result.type === 'COMPLETE' && result.callouts && result.callouts.length > 0) {
+        ctx.font = `800 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.fillStyle = '#22c55e';
+        ctx.fillText(result.callouts.join('  •  '), cx, cy - bandH * 0.39);
+      }
+
+      // 2. Headline
+      ctx.font = `800 ${titleSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.fillStyle =
+        result.type === 'INTERCEPTION'
+          ? '#ef4444'
+          : result.isTouchdown
+            ? '#22c55e'
+            : '#ffffff';
+      ctx.fillText(result.label, cx, cy - bandH * 0.17);
+
+      // 3. Points
+      let ptsText = '0';
+      let ptsColor = 'rgba(255, 255, 255, 0.55)';
+      if (result.points > 0) {
+        ptsText = `+${result.points.toLocaleString()}`;
+        ptsColor = result.isTouchdown ? '#22c55e' : '#ffffff';
+      } else if (result.points < 0) {
+        ptsText = result.points.toLocaleString();
+        ptsColor = '#ef4444';
+      }
+
+      ctx.font = `700 ${scoreSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.fillStyle = ptsColor;
+      ctx.fillText(ptsText, cx, cy + bandH * 0.06);
+
+      // 4 & 5. Breakdown detail + Catch Placement Zone on separate rows
+      if (result.type === 'COMPLETE' && result.breakdown) {
+        const b = result.breakdown;
+        const bonusNote = b.topLineBonus ? ' (+100 40YD)' : '';
+        const tdNote = b.tdBonus > 0 ? `  •  TD +${b.tdBonus.toLocaleString()}` : '';
+        const windNote = b.windBonus > 0 ? `  •  WIND +${b.windBonus}` : '';
+        const typeTag = result.throwType ? `${result.throwType}  •  ` : '';
+        const detail = `${typeTag}${b.yards.toFixed(1)} YDS  •  DIST +${b.distancePoints}${bonusNote}  •  ACC +${b.accuracyPoints}${tdNote}${windNote}`;
+        ctx.font = `600 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+        ctx.fillText(detail, cx, cy + bandH * 0.21);
+
+        if (result.placementZone) {
+          ctx.font = `800 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.fillStyle = result.placementZone.color;
+          ctx.fillText(result.placementZone.label, cx, cy + bandH * 0.31);
+        }
+      }
+
+      if (result.clockNote && result.type !== 'COMPLETE') {
+        ctx.font = `700 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.fillStyle =
+          result.type === 'SACK' || result.endsDrillGame ? '#ef4444' : '#22c55e';
+        ctx.fillText(result.clockNote, cx, cy + bandH * 0.25);
+      }
+
+      // 6. Action / Clock prompt (bottom row)
+      let prompt = 'CLICK FOR NEXT TURN';
+      if (state.mode === 'classic' && state.turn >= state.totalTurns) {
+        prompt = 'CLICK FOR FINAL SUMMARY';
+      } else if (state.mode === 'drill') {
+        if (result.endsDrillGame) {
+          prompt = `${result.endsDrillGame} — CLICK FOR SUMMARY`;
+        } else if (state.drillClock <= 0) {
+          prompt = 'TIME EXPIRED — CLICK FOR SUMMARY';
+        } else if (result.isTouchdown) {
+          prompt = 'TOUCHDOWN! CLICK FOR NEXT DRIVE';
+        } else if (result.needsHurryUp) {
+          prompt = 'CLOCK RUNNING — CLICK TO HURRY UP TO NEW LOS';
+        } else {
+          prompt = 'CLICK FOR NEXT PLAY';
+        }
+      } else if (state.mode === 'practice') {
+        prompt = 'CLICK FOR NEXT REP';
+      }
+      ctx.font = `700 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.fillText(prompt, cx, cy + bandH * 0.42);
+
+      ctx.restore();
+    }
+  }
+
+  global.QBRenderer = {
+    FieldRenderer,
+  };
+})(window);

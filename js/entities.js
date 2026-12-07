@@ -1,0 +1,705 @@
+(function (global) {
+  'use strict';
+
+  const { FIELD, BALL, DEFENSE } = global.QBConfig;
+
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  }
+
+  class Quarterback {
+    constructor(spec) {
+      this.id = spec.id;
+      this.name = spec.name;
+      this.x = spec.x;
+      this.y = spec.y;
+      this.radius = spec.radius || 0.9;
+      this.throwSpeed = spec.throwSpeed;
+    }
+  }
+
+  class Receiver {
+    constructor(spec) {
+      this.id = spec.id;
+      this.role = spec.role || 'WR';
+      this.name = spec.name;
+      this.speed = spec.speed;
+      this.agility = clamp(spec.agility, 0, 1);
+      this.catch = clamp(spec.catch, 0, 1);
+      this.radius = spec.radius || 0.85;
+      this.coverage = 'none'; // 'none' | 'green' | 'yellow' | 'red'
+
+      // Clamp route waypoints to inbound sidelines while allowing top-boundary overrun
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      this.route = spec.route.map((pt) => ({
+        x: clamp(pt.x, minX, maxX),
+        y: pt.y,
+        pause: pt.pause || 0,
+      }));
+
+      this.reset();
+    }
+
+    reset() {
+      this.x = this.route[0].x;
+      this.y = this.route[0].y;
+      this.segmentIndex = 0;
+      this.finishedRoute = false;
+
+      // Movement & agility turn-delay state
+      this.dirX = 0;
+      this.dirY = 1;
+      this.turnTimer = 0;
+      this.turnDuration = 0;
+      this.turnMinSpeedFactor = 1;
+      this.pauseTimer = 0;
+
+      // Press / bump-and-run state
+      this.pressOutcome = 'none'; // 'none' | 'jammed' | 'beat_press'
+      this.jamTimer = 0;
+      this.jamDuration = 0;
+
+      // Per-throw catch resolution & ball-tracking state
+      this.attemptedCatch = false;
+      this.bestApproach = null;
+      this.prevApproachMetric = Infinity;
+      this.ballTrackTarget = null;
+      this.isMoving = false;
+      this.lastSpeedFactor = 0;
+      this.isAdjustingOverlap = false;
+      this.overlapDefender = null;
+
+      // Precompute segment lengths
+      this.segmentLengths = [];
+      this.totalRouteLength = 0;
+      for (let i = 0; i < this.route.length - 1; i++) {
+        const a = this.route[i];
+        const b = this.route[i + 1];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        this.segmentLengths.push(len);
+        this.totalRouteLength += len;
+      }
+      this.distanceTraveled = 0;
+      this.routeGhostDist = 0;
+    }
+
+    _applyTurnPenalty(angle, multiplier = 1.0) {
+      if (angle > 0.05) {
+        const sharpness = angle / (Math.PI / 2);
+        const baseDelayAt90 = 0.52;
+        const agilityFactor = 1.25 - this.agility * 0.75;
+
+        this.turnDuration = baseDelayAt90 * agilityFactor * sharpness * multiplier;
+        this.turnTimer = this.turnDuration;
+        this.turnMinSpeedFactor = clamp(
+          1.0 - 0.62 * sharpness * agilityFactor * multiplier,
+          multiplier > 1 ? 0.04 : 0.20,
+          0.92
+        );
+      }
+    }
+
+    isPointOnRemainingRoute(px, py, tolerance) {
+      if (this.finishedRoute || this.segmentIndex >= this.route.length - 1) {
+        return Math.hypot(px - this.x, py - this.y) <= tolerance;
+      }
+
+      const pts = [{ x: this.x, y: this.y }];
+      for (let i = this.segmentIndex + 1; i < this.route.length; i++) {
+        pts.push(this.route[i]);
+      }
+
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const vx = b.x - a.x;
+        const vy = b.y - a.y;
+        const lenSq = vx * vx + vy * vy;
+        const t =
+          lenSq > 1e-6
+            ? clamp(((px - a.x) * vx + (py - a.y) * vy) / lenSq, 0, 1)
+            : 0;
+        const cx = a.x + vx * t;
+        const cy = a.y + vy * t;
+        if (Math.hypot(px - cx, py - cy) <= tolerance) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    startBallTrack(targetX, targetY) {
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      const tx = clamp(targetX, minX, maxX);
+      const ty = targetY;
+
+      const dx = tx - this.x;
+      const dy = ty - this.y;
+      const dist = Math.hypot(dx, dy);
+      let plantPause = 0;
+      if (dist > 0.15) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const dot = clamp(this.dirX * nx + this.dirY * ny, -1, 1);
+        const angle = Math.acos(dot);
+        // Minimal turn (<= 45 deg): light over-the-shoulder tracking penalty (easy to slow down & adjust).
+        // Sharp turn (> 45 deg) at full speed: heavy 3.5x adjustment penalty + brief braking plant.
+        const isFullSpeed = this.isMoving && this.lastSpeedFactor >= 0.9;
+        if (angle <= Math.PI / 4) {
+          this._applyTurnPenalty(angle, 0.25);
+        } else if (isFullSpeed) {
+          this._applyTurnPenalty(angle, 3.5);
+          plantPause = 0.18 * clamp(angle / (Math.PI / 2), 0.5, 1.5);
+        } else {
+          this._applyTurnPenalty(angle, 1.0);
+        }
+      }
+
+      this.pauseTimer = plantPause;
+      this.ballTrackTarget = { x: tx, y: ty };
+    }
+
+    isEligible(maxPlayableY = FIELD.PLAYABLE_DEPTH) {
+      const inSidelines = this.x >= 0 && this.x <= FIELD.WIDTH;
+      const underTopBoundary = this.y <= maxPlayableY;
+      return inSidelines && underTopBoundary;
+    }
+
+    /**
+     * Sample a point along the receiver's route at a given distance from the route start.
+     */
+    getPointAtDistance(targetDist) {
+      const d = clamp(targetDist, 0, this.totalRouteLength);
+      let acc = 0;
+      for (let i = 0; i < this.segmentLengths.length; i++) {
+        const segLen = this.segmentLengths[i];
+        if (d <= acc + segLen || i === this.segmentLengths.length - 1) {
+          const t = segLen > 1e-6 ? clamp((d - acc) / segLen, 0, 1) : 0;
+          const a = this.route[i];
+          const b = this.route[i + 1];
+          return {
+            x: a.x + (b.x - a.x) * t,
+            y: a.y + (b.y - a.y) * t,
+          };
+        }
+        acc += segLen;
+      }
+      return { x: this.x, y: this.y };
+    }
+
+    update(dt) {
+      // Ball-tracking adjustment on deep passes (overrides normal route)
+      if (this.ballTrackTarget) {
+        this.routeGhostDist = Math.min(this.totalRouteLength, this.routeGhostDist + this.speed * dt);
+
+        if (this.pauseTimer > 0) {
+          this.pauseTimer = Math.max(0, this.pauseTimer - dt);
+          this.isMoving = false;
+          this.lastSpeedFactor = 0;
+          return;
+        }
+
+        let speedFactor = 1.0;
+        if (this.jamTimer > 0 && this.jamDuration > 0) {
+          this.jamTimer = Math.max(0, this.jamTimer - dt);
+          const jamProg = 1 - this.jamTimer / this.jamDuration;
+          const jamEased = jamProg * jamProg;
+          speedFactor *=
+            DEFENSE.PRESS_JAM_SPEED_FACTOR +
+            (1 - DEFENSE.PRESS_JAM_SPEED_FACTOR) * jamEased;
+        }
+        if (this.turnTimer > 0 && this.turnDuration > 0) {
+          this.turnTimer = Math.max(0, this.turnTimer - dt);
+          const progress = 1 - this.turnTimer / this.turnDuration;
+          const eased = progress * progress * (3 - 2 * progress);
+          speedFactor *=
+            this.turnMinSpeedFactor + (1 - this.turnMinSpeedFactor) * eased;
+        }
+
+        const dx = this.ballTrackTarget.x - this.x;
+        const dy = this.ballTrackTarget.y - this.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.12) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          this.dirX = nx;
+          this.dirY = ny;
+          const step = Math.min(dist, this.speed * speedFactor * dt);
+          this.x += nx * step;
+          this.y += ny * step;
+          this.isMoving = step > 1e-4;
+          this.lastSpeedFactor = this.isMoving ? speedFactor : 0;
+        } else {
+          this.isMoving = false;
+          this.lastSpeedFactor = 0;
+        }
+
+        const minX = FIELD.SIDELINE_INBOUND_PAD;
+        const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+        this.x = clamp(this.x, minX, maxX);
+        return;
+      }
+
+      if (this.finishedRoute || this.segmentIndex >= this.route.length - 1) {
+        this.isMoving = false;
+        this.lastSpeedFactor = 0;
+        return;
+      }
+
+      // Pause cleanly at waypoints that specify a pause (e.g., top of end-zone route)
+      if (this.pauseTimer > 0) {
+        this.pauseTimer = Math.max(0, this.pauseTimer - dt);
+        this.isMoving = false;
+        this.lastSpeedFactor = 0;
+        return;
+      }
+
+      this.isMoving = true;
+
+      // Calculate current speed factor from press jam and agility turn delay
+      let speedFactor = 1.0;
+      if (this.jamTimer > 0 && this.jamDuration > 0) {
+        this.jamTimer = Math.max(0, this.jamTimer - dt);
+        const jamProg = 1 - this.jamTimer / this.jamDuration;
+        const jamEased = jamProg * jamProg;
+        const jamFactor =
+          DEFENSE.PRESS_JAM_SPEED_FACTOR +
+          (1 - DEFENSE.PRESS_JAM_SPEED_FACTOR) * jamEased;
+        speedFactor *= jamFactor;
+      }
+      if (this.turnTimer > 0 && this.turnDuration > 0) {
+        this.turnTimer = Math.max(0, this.turnTimer - dt);
+        const progress = 1 - this.turnTimer / this.turnDuration;
+        const eased = progress * progress * (3 - 2 * progress);
+        speedFactor *=
+          this.turnMinSpeedFactor + (1 - this.turnMinSpeedFactor) * eased;
+      }
+
+      this.lastSpeedFactor = speedFactor;
+      let remainingMove = this.speed * speedFactor * dt;
+
+      while (remainingMove > 0 && this.segmentIndex < this.route.length - 1) {
+        const target = this.route[this.segmentIndex + 1];
+        const dx = target.x - this.x;
+        const dy = target.y - this.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist <= 1e-6) {
+          this._advanceSegment();
+          continue;
+        }
+
+        const nx = dx / dist;
+        const ny = dy / dist;
+        this.dirX = nx;
+        this.dirY = ny;
+
+        if (remainingMove >= dist) {
+          this.x = target.x;
+          this.y = target.y;
+          this.distanceTraveled += dist;
+          remainingMove -= dist;
+          this._advanceSegment();
+          if (this.turnTimer > 0 || this.pauseTimer > 0) {
+            break;
+          }
+        } else {
+          this.x += nx * remainingMove;
+          this.y += ny * remainingMove;
+          this.distanceTraveled += remainingMove;
+          remainingMove = 0;
+        }
+      }
+
+      // Enforce inbound sideline stop
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      if (this.x <= minX) {
+        this.x = minX;
+      } else if (this.x >= maxX) {
+        this.x = maxX;
+      }
+      this.routeGhostDist = this.distanceTraveled;
+    }
+
+    _advanceSegment() {
+      const prevIdx = this.segmentIndex;
+      this.segmentIndex += 1;
+
+      if (this.segmentIndex >= this.route.length - 1) {
+        this.finishedRoute = true;
+        return;
+      }
+
+      const p0 = this.route[prevIdx];
+      const p1 = this.route[prevIdx + 1];
+      const p2 = this.route[prevIdx + 2];
+
+      if (p1.pause > 0) {
+        this.pauseTimer = p1.pause;
+      }
+
+      const v1x = p1.x - p0.x;
+      const v1y = p1.y - p0.y;
+      const v2x = p2.x - p1.x;
+      const v2y = p2.y - p1.y;
+      const l1 = Math.hypot(v1x, v1y);
+      const l2 = Math.hypot(v2x, v2y);
+
+      if (l1 > 1e-6 && l2 > 1e-6) {
+        const dot = clamp((v1x * v2x + v1y * v2y) / (l1 * l2), -1, 1);
+        const angle = Math.acos(dot);
+        this._applyTurnPenalty(angle);
+      }
+    }
+
+    getRouteSplit() {
+      const traversed = [];
+      const remaining = [];
+
+      const clampedSeg = Math.min(this.segmentIndex, this.route.length - 1);
+      for (let i = 0; i <= clampedSeg; i++) {
+        traversed.push(this.route[i]);
+      }
+      if (!this.finishedRoute) {
+        traversed.push({ x: this.x, y: this.y });
+        remaining.push({ x: this.x, y: this.y });
+        for (let i = this.segmentIndex + 1; i < this.route.length; i++) {
+          remaining.push(this.route[i]);
+        }
+      }
+
+      return { traversed, remaining };
+    }
+  }
+
+  class Defender {
+    /**
+     * @param {Object} opts
+     * @param {string} opts.id
+     * @param {Receiver} opts.receiver - Assigned receiver
+     * @param {'zone_stay' | 'front' | 'back'} opts.behavior
+     * @param {number} opts.offsetYds - Route offset (+front or -back)
+     * @param {number} opts.startX
+     * @param {number} opts.startY
+     */
+    constructor(opts) {
+      this.id = opts.id;
+      this.receiver = opts.receiver;
+      this.behavior = opts.behavior;
+      this.offsetYds = opts.offsetYds || 0;
+      this.radius = DEFENSE.DEFENDER_RADIUS;
+
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      this.startX = clamp(opts.startX, minX, maxX);
+      this.startY = clamp(opts.startY, 1.5, FIELD.PLAYABLE_DEPTH - 1);
+
+      this.x = this.startX;
+      this.y = this.startY;
+      this.speed = Math.max(8.8, opts.receiver.speed * 1.08);
+
+      // Gentle drift target for 'zone_stay' (green coverage defender who doesn't follow)
+      const driftDirX = this.startX > FIELD.WIDTH / 2 ? -1 : 1;
+      this.zoneTargetX = clamp(this.startX + driftDirX * 2.2, minX, maxX);
+      this.zoneTargetY = clamp(this.startY + 2.5, 2.0, 10.0);
+
+      // Per-throw play & ball-tracking state
+      this.attemptedPlay = false;
+      this.bestApproach = null;
+      this.prevApproachMetric = Infinity;
+      this.ballTrackTarget = null;
+      this.isMoving = false;
+      this.dirX = 0;
+      this.dirY = 1;
+      this.turnTimer = 0;
+      this.turnDuration = 0;
+      this.turnMinSpeedFactor = 1;
+
+      // Pump-fake hesitation freeze timer
+      this.freezeTimer = 0;
+    }
+
+    resetThrowState() {
+      this.attemptedPlay = false;
+      this.bestApproach = null;
+      this.prevApproachMetric = Infinity;
+      this.ballTrackTarget = null;
+      this.turnTimer = 0;
+      this.turnDuration = 0;
+      this.turnMinSpeedFactor = 1;
+    }
+
+    startBallTrack(targetX, targetY) {
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      const tx = clamp(targetX, minX, maxX);
+      const ty = targetY;
+
+      const dx = tx - this.x;
+      const dy = ty - this.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.15) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const dot = clamp(this.dirX * nx + this.dirY * ny, -1, 1);
+        const angle = Math.acos(dot);
+        if (angle > 0.05) {
+          const sharpness = angle / (Math.PI / 2);
+          const baseDelayAt90 = 0.52;
+          const agilityFactor = 1.25 - 0.78 * 0.75;
+          this.turnDuration = baseDelayAt90 * agilityFactor * sharpness;
+          this.turnTimer = this.turnDuration;
+          this.turnMinSpeedFactor = clamp(1.0 - 0.62 * sharpness * agilityFactor, 0.2, 0.92);
+        }
+      }
+
+      this.ballTrackTarget = { x: tx, y: ty };
+    }
+
+    isEligible(maxPlayableY = FIELD.PLAYABLE_DEPTH) {
+      return (
+        this.x >= 0 &&
+        this.x <= FIELD.WIDTH &&
+        this.y <= maxPlayableY
+      );
+    }
+
+    update(dt) {
+      if (this.freezeTimer > 0) {
+        this.freezeTimer = Math.max(0, this.freezeTimer - dt);
+        this.isMoving = false;
+        return;
+      }
+
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+
+      if (this.ballTrackTarget) {
+        let speedFactor = 1.0;
+        if (this.turnTimer > 0 && this.turnDuration > 0) {
+          this.turnTimer = Math.max(0, this.turnTimer - dt);
+          const progress = 1 - this.turnTimer / this.turnDuration;
+          const eased = progress * progress * (3 - 2 * progress);
+          speedFactor *=
+            this.turnMinSpeedFactor + (1 - this.turnMinSpeedFactor) * eased;
+        }
+        const dx = this.ballTrackTarget.x - this.x;
+        const dy = this.ballTrackTarget.y - this.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.12) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          this.dirX = nx;
+          this.dirY = ny;
+          const step = Math.min(dist, this.speed * speedFactor * dt);
+          this.x += nx * step;
+          this.y += ny * step;
+          this.isMoving = step > 1e-4;
+        } else {
+          this.isMoving = false;
+        }
+        this.x = clamp(this.x, minX, maxX);
+        return;
+      }
+
+      if (this.behavior === 'zone_stay') {
+        // Defender starts near the receiver pre-snap but drifts into a flat/shallow zone
+        // instead of following the receiver downfield.
+        const dx = this.zoneTargetX - this.x;
+        const dy = this.zoneTargetY - this.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.05) {
+          const step = Math.min(dist, 1.8 * dt);
+          this.x += (dx / dist) * step;
+          this.y += (dy / dist) * step;
+          this.isMoving = true;
+        } else {
+          this.isMoving = false;
+        }
+        return;
+      }
+
+      const wr = this.receiver;
+      const wrRouteDist = wr.routeGhostDist;
+      let targetPt;
+
+      if (this.behavior === 'front') {
+        const targetDist = wrRouteDist + this.offsetYds;
+        if (targetDist <= wr.totalRouteLength) {
+          targetPt = wr.getPointAtDistance(targetDist);
+        } else {
+          // If receiver reached end of route, hold position just ahead along final direction
+          const endPt = wr.getPointAtDistance(wr.totalRouteLength);
+          targetPt = {
+            x: clamp(endPt.x + wr.dirX * this.offsetYds, minX, maxX),
+            y: clamp(endPt.y + wr.dirY * this.offsetYds, 0, FIELD.PLAYABLE_DEPTH + 2),
+          };
+        }
+      } else {
+        // 'back' — trails behind the receiver along the route
+        const targetDist = Math.max(0, wrRouteDist - this.offsetYds);
+        if (wrRouteDist < this.offsetYds * 0.75) {
+          // Early off the snap: close in from pre-snap cushion toward receiver's hip
+          targetPt = {
+            x: wr.x,
+            y: Math.max(1.2, wr.y + 1.2),
+          };
+        } else {
+          targetPt = wr.getPointAtDistance(targetDist);
+        }
+      }
+
+      const dx = targetPt.x - this.x;
+      const dy = targetPt.y - this.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > 0.02) {
+        this.dirX = dx / dist;
+        this.dirY = dy / dist;
+        // Smooth catch-up speed so defender stays tight on the receiver
+        const moveSpeed = Math.max(this.speed, dist * 6.5);
+        const step = Math.min(dist, moveSpeed * dt);
+        this.x += this.dirX * step;
+        this.y += this.dirY * step;
+        this.isMoving = true;
+      } else {
+        this.isMoving = false;
+      }
+
+      this.x = clamp(this.x, minX, maxX);
+    }
+  }
+
+  class Football {
+    constructor(startX, startY, targetX, targetY, baseThrowSpeed, loftAmount = 0, wind = null) {
+      this.startX = startX;
+      this.startY = startY;
+      this.targetX = targetX;
+      this.targetY = targetY;
+      this.loftAmount = clamp(loftAmount, 0, 1);
+      this.throwType = this.loftAmount < 0.25 ? 'BULLET' : this.loftAmount > 0.65 ? 'LOB' : 'TOUCH';
+
+      this.windAx = wind ? wind.ax : 0;
+      this.windAy = wind ? wind.ay : 0;
+
+      this.x = startX;
+      this.y = startY;
+      this.z = BALL.RELEASE_HEIGHT_FT;
+
+      const dx = targetX - startX;
+      const dy = targetY - startY;
+      const rawDist = Math.hypot(dx, dy);
+      const dist = Math.max(BALL.MIN_THROW_DIST, rawDist);
+      this.throwDist = rawDist;
+      this.distanceTraveled = 0;
+      this.reactionTriggered = false;
+
+      this.dirX = rawDist > 1e-6 ? dx / rawDist : 0;
+      this.dirY = rawDist > 1e-6 ? dy / rawDist : 1;
+      this.angle = Math.atan2(this.dirY, this.dirX);
+
+      // Interpolate speed and arc height between Bullet (loft = 0) and Lob (loft = 1)
+      const speedMult =
+        BALL.BULLET_SPEED_MULT +
+        (BALL.LOB_SPEED_MULT - BALL.BULLET_SPEED_MULT) * this.loftAmount;
+      const apexMult =
+        BALL.BULLET_APEX_MULT +
+        (BALL.LOB_APEX_MULT - BALL.BULLET_APEX_MULT) * this.loftAmount;
+
+      const throwSpeed = baseThrowSpeed * speedMult;
+      this.vx = this.dirX * throwSpeed;
+      this.vy = this.dirY * throwSpeed;
+      this.flightTimeToTarget = dist / throwSpeed;
+      this.elapsed = 0;
+      this.grounded = false;
+
+      // Trail for post-play Throw Arc Replay Ghost
+      this.trail = [{ x: this.x, y: this.y, z: this.z }];
+      this._trailSampleTimer = 0;
+
+      const z0 = BALL.RELEASE_HEIGHT_FT;
+      const zt = BALL.TARGET_HEIGHT_FT;
+      const baseApex = BALL.APEX_BASE_FT + BALL.APEX_PER_YARD_FT * dist;
+      const apex = clamp(
+        z0 + (baseApex - z0) * apexMult,
+        z0 + 0.25,
+        BALL.MAX_APEX_FT
+      );
+
+      const h1 = apex - z0;
+      const h2 = apex - zt;
+      const sumSqrt = Math.sqrt(h1) + Math.sqrt(h2);
+      const T = this.flightTimeToTarget;
+
+      this.gravity = (2 * sumSqrt * sumSqrt) / (T * T);
+      this.vz0 = (2 * Math.sqrt(h1) * sumSqrt) / T;
+      this.apexHeight = apex;
+    }
+
+    update(dt) {
+      if (this.grounded) return;
+
+      this.elapsed += dt;
+      const prevX = this.x;
+      const prevY = this.y;
+      const t = this.elapsed;
+      this.x = this.startX + this.vx * t + 0.5 * this.windAx * t * t;
+      this.y = this.startY + this.vy * t + 0.5 * this.windAy * t * t;
+      this.distanceTraveled += Math.hypot(this.x - prevX, this.y - prevY);
+      this.z =
+        BALL.RELEASE_HEIGHT_FT +
+        this.vz0 * t -
+        0.5 * this.gravity * t * t;
+
+      // Update instantaneous heading for curved wind flights
+      const instVx = this.vx + this.windAx * t;
+      const instVy = this.vy + this.windAy * t;
+      const speed = Math.hypot(instVx, instVy);
+      if (speed > 1e-4) {
+        this.dirX = instVx / speed;
+        this.dirY = instVy / speed;
+        this.angle = Math.atan2(this.dirY, this.dirX);
+      }
+
+      this._trailSampleTimer += dt;
+      if (this._trailSampleTimer >= 0.025) {
+        this._trailSampleTimer = 0;
+        this.trail.push({ x: this.x, y: this.y, z: Math.max(0, this.z) });
+      }
+
+      if (this.z <= 0) {
+        this.z = 0;
+        this.grounded = true;
+        this.trail.push({ x: this.x, y: this.y, z: 0 });
+      }
+    }
+
+    getPredictedLandingPoint() {
+      const T = this.flightTimeToTarget;
+      return {
+        x: this.startX + this.vx * T + 0.5 * this.windAx * T * T,
+        y: this.startY + this.vy * T + 0.5 * this.windAy * T * T,
+      };
+    }
+
+    isOutOfPlayBounds() {
+      return (
+        this.x < -FIELD.SIDE_MARGIN - 5 ||
+        this.x > FIELD.WIDTH + FIELD.SIDE_MARGIN + 5 ||
+        this.y < FIELD.VIEW_MIN_Y - 5 ||
+        this.y > FIELD.VIEW_MAX_Y + 12
+      );
+    }
+  }
+
+  global.QBEntities = {
+    Quarterback,
+    Receiver,
+    Defender,
+    Football,
+    clamp,
+  };
+})(window);

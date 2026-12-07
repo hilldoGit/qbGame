@@ -1,0 +1,238 @@
+(function (global) {
+  'use strict';
+
+  const FIELD = {
+    WIDTH: 53.33,              // Standard football field width in yards
+    PLAYABLE_DEPTH: 40.0,      // Playable depth from LOS (y = 0) to 40-yard top boundary
+    VIEW_MIN_Y: -9.0,          // Visible yards behind LOS (QB pocket area)
+    VIEW_MAX_Y: 43.0,          // Visible yards past LOS (buffer above 40-yard line)
+    SIDE_MARGIN: 2.5,          // Extra visual margin outside each sideline
+    SIDELINE_INBOUND_PAD: 0.9, // Inbound stopping distance from sideline
+    HASH_LEFT: 23.58,          // NFL hash marks (centered at 26.665)
+    HASH_RIGHT: 29.75,
+  };
+
+  const GAME = {
+    DEFAULT_TURNS: 5,
+    MIN_TURNS: 1,
+    MAX_TURNS: 99,
+    MAX_TURN_SCORE: 1000,
+    SACK_DURATION: 5.0,          // Base seconds from snap to sack
+    SNAP_DEBOUNCE_MS: 175,       // Lockout after snap to prevent double-click throws
+    RESULT_DEBOUNCE_MS: 250,     // Brief lockout before clicking to advance from result screen
+    PHYSICS_SUBSTEP: 0.005,      // 5ms physics substep for accurate catch intersection
+    DRILL_DURATION: 120.0,       // 2:00 clock for 2-Minute Drill mode
+    DRILL_SACK_TIME_PENALTY: 10, // Extra seconds burned on a sack in 2-Min Drill
+    DRILL_SACK_YARD_LOSS: 5,     // Yards lost on a sack in 2-Min Drill
+    DRILL_START_YARD: 20,        // Starting yard line for each 2-Min Drill drive
+    DRILL_GOAL_LINE_YARD: 100,   // Goal line yardage (100 = opponent's 0)
+    DRILL_END_ZONE_DEPTH: 10,    // Standard 10-yard end zone depth
+    DRILL_HURRY_UP_SPEED: 7.5,   // Yards/sec players hustle to the new LOS in bounds
+    DRILL_HURRY_UP_TIME_SCALE: 2.4, // Fast-forward multiplier for both hurry-up movement & clock
+    ROUTE_FADE_DELAY_SEC: 1.0,   // Seconds after snap before fading play lines disappear
+    ROUTE_FADE_DURATION_SEC: 0.45, // Smooth fade-out duration in seconds
+    SIDELINE_CLOCK_STOP_YDS: 4.5,// Distance from sideline that stops the clock on a catch
+    PUMP_FAKE_FREEZE_SEC: 0.42,  // How long defenders freeze on a pump fake
+    PUMP_FAKE_RECOVERY_SEC: 0.22,// Short QB throw recovery delay after pump fake
+  };
+
+  const MODES = {
+    classic: {
+      id: 'classic',
+      label: 'CLASSIC',
+      description: 'Standard turn-based passing session with custom turn count.',
+    },
+    drill: {
+      id: 'drill',
+      label: '2-MIN DRILL',
+      description: '4 downs, 10 yds from the 20. TDs score +2,500 pts; in-bounds catches burn hurry-up clock. INTs or 4th-down fails end the game.',
+    },
+    practice: {
+      id: 'practice',
+      label: 'PRACTICE',
+      description: 'Unlimited reps. Pick any play and lock coverage to drill timing & reads.',
+    },
+  };
+
+  const BALL = {
+    RELEASE_HEIGHT_FT: 7.0,
+    TARGET_HEIGHT_FT: 5.0,
+    MIN_THROW_DIST: 1.0,         // Yards
+    APEX_BASE_FT: 7.3,
+    APEX_PER_YARD_FT: 0.30,      // Peak height scales proportionally with throw distance
+    MAX_APEX_FT: 30.0,
+    BASE_RADIUS_YDS: 0.42,
+    CHARGE_MIN_MS: 160,          // Hold < 160ms => Bullet pass
+    CHARGE_MAX_MS: 650,          // Hold >= 650ms => Max Lob pass
+    BULLET_SPEED_MULT: 1.18,     // Faster horizontal velocity on Bullet
+    LOB_SPEED_MULT: 0.78,        // Slower horizontal velocity on Lob
+    BULLET_APEX_MULT: 0.72,      // Flatter arc on Bullet
+    LOB_APEX_MULT: 1.65,         // Higher arc on Lob to clear front defenders
+    REACTION_MIN_THROW_YDS: 15.0,// Throws shorter than 15 yds: players run normal routes
+    REACTION_TRIGGER_AIR_YDS: 10.0, // Ball travels 10 yds in the air before players react
+  };
+
+  const CATCH = {
+    ON_TARGET_RADIUS: 1.15,      // Yards from receiver center (Green sweet spot)
+    MID_ZONE_RADIUS: 1.75,       // Yards from receiver center (Yellow medium catch zone)
+    ON_TARGET_Z_MIN: 4.0,        // Feet
+    ON_TARGET_Z_MAX: 6.0,        // Feet
+    OUTER_RADIUS: 2.35,          // Off-target tolerance lateral halo (Red outer zone, yards)
+    OUTER_Z_MIN: 2.0,            // Off-target tolerance height min (feet)
+    OUTER_Z_MAX: 8.0,            // Off-target tolerance height max (feet)
+    IDEAL_Z: 5.0,                // Feet
+  };
+
+  const SCORING = {
+    POINTS_PER_YARD: 10,         // 100 pts per 10 yards
+    MAX_DISTANCE_BASE: 400,      // Up to 40 yards
+    TOP_LINE_BONUS: 100,         // +100 pts for reaching 40-yard line
+    TOP_LINE_THRESHOLD_Y: 39.25, // Fair threshold for touching the 40-yard line
+    MAX_DISTANCE_POINTS: 500,
+    MAX_ACCURACY_POINTS: 500,
+    TOUCHDOWN_BONUS: 2500,       // +2,500 pts for scoring a TD in 2-Minute Drill
+    INTERCEPTION_PENALTY: -250,
+  };
+
+  const DEFENSE = {
+    READ_DELAY_NORMAL: 1.0,      // Seconds after snap to reveal coverage color
+    READ_DELAY_BLITZ: 0.5,       // Faster read reveal during a blitz
+    BLITZ_TIME_REDUCTION: 2.0,   // Seconds removed from sack timer on blitz
+    YELLOW_OFFSET_YDS: 2.35,     // Distance ahead or behind receiver for yellow defender
+    RED_FRONT_OFFSET_YDS: 2.25,  // Distance ahead for red bracket defender
+    RED_BACK_OFFSET_YDS: 2.25,   // Distance behind for red bracket defender
+    PRESS_CHANCE: 0.45,          // Chance a Yellow/Red line defender attempts a press bump
+    PRESS_SUCCESS_CHANCE: 0.50,  // 50% bump success (slows WR), 50% missed bump (extra separation)
+    PRESS_JAM_DURATION: 0.55,    // Seconds WR is delayed off the LOS on a successful bump
+    PRESS_JAM_SPEED_FACTOR: 0.25,// WR speed multiplier during jam
+    PRESS_MISS_OFFSET_YDS: 3.85, // Extra trailing cushion when defender whiffs the bump
+    MAX_INTERCEPTION_PROB: 0.50, // Up to 50% INT chance when defender is closer
+    CONTEST_PROXIMITY_YDS: 3.3,  // Distance where a nearby defender penalizes WR catch
+    DEFENDER_RADIUS: 0.85,
+    BALL_TRACK_CHANCE: 0.25,     // 25% chance defender notices deep ball adjustment
+    COLLISION_BUFFER_YDS: 0.25,  // Minimum physical buffer beyond sum of radii
+    ADJUST_OVERLAP_MOVING_SCORE: 400,  // Min catch score (>400) when defender overlaps WR while moving on adjustment
+    ADJUST_OVERLAP_STOPPED_SCORE: 475, // Min catch score (>475) when defender overlaps WR while stopped on adjustment
+    COLORS: {
+      none: '#ffffff',
+      green: '#22c55e',
+      yellow: '#eab308',
+      red: '#ef4444',
+    },
+  };
+
+  const DIFFICULTIES = {
+    no_defense: {
+      id: 'no_defense',
+      label: 'NO DEFENSE',
+      description: 'No defenders. Open routes with a full 5-second pocket timer.',
+      hasCoverage: false,
+      coverageProbs: null,
+      maxRedPerPlay: 0,
+      blitzChance: 0,
+      blitzGuaranteesGreen: false,
+    },
+    easy: {
+      id: 'easy',
+      label: 'EASY',
+      description: 'Defenders, press jams & coverage reads (50% Green, 30% Yellow, 20% Red) reveal 1s after snap.',
+      hasCoverage: true,
+      coverageProbs: { green: 0.50, yellow: 0.30, red: 0.20 },
+      maxRedPerPlay: 1,
+      blitzChance: 0,
+      blitzGuaranteesGreen: false,
+    },
+    medium: {
+      id: 'medium',
+      label: 'MEDIUM',
+      description: 'Tighter coverage (40% Green, 40% Yellow, 20% Red) + 40% BLITZ!! chance (3s timer, 1 guaranteed Green).',
+      hasCoverage: true,
+      coverageProbs: { green: 0.40, yellow: 0.40, red: 0.20 },
+      maxRedPerPlay: 2,
+      blitzChance: 0.40,
+      blitzGuaranteesGreen: true,
+    },
+    hard: {
+      id: 'hard',
+      label: 'HARD',
+      description: 'Lockdown defense (~5% Green, 55% Yellow, 40% Red), 4s timer + 50% BLITZ!! (2.5s timer, no guaranteed Green).',
+      hasCoverage: true,
+      coverageProbs: { green: 0.05, yellow: 0.55, red: 0.40 },
+      maxRedPerPlay: 3,
+      blitzChance: 0.50,
+      blitzGuaranteesGreen: false,
+      sackDuration: 4.0,
+      blitzSackDuration: 2.5,
+    },
+  };
+
+  const WEATHER = {
+    ACCEL_PER_MPH: 0.14,  // Yards/sec^2 drift per mph of wind
+    BONUS_PER_MPH: 10,    // +10 bonus points per mph on completed catches
+    MODES: {
+      off: {
+        id: 'off',
+        label: 'OFF',
+        description: 'Calm conditions. No wind drift.',
+      },
+      wind: {
+        id: 'wind',
+        label: 'WIND',
+        description: 'Consistent direction with slight play-to-play variation. +10 pts/mph on completions.',
+        baseMinMph: 6,
+        baseMaxMph: 14,
+        varianceMph: 2,
+        minMph: 3,
+        maxMph: 18,
+      },
+      torrential: {
+        id: 'torrential',
+        label: 'TORRENTIAL',
+        description: 'Consistent direction with wild gusts varying up to 20 mph each play. +10 pts/mph on completions.',
+        baseMinMph: 12,
+        baseMaxMph: 20,
+        varianceMph: 20,
+        minMph: 4,
+        maxMph: 34,
+      },
+    },
+  };
+
+  const ROUTE_LINES = {
+    always: {
+      id: 'always',
+      label: 'ALWAYS ON',
+      description: 'Route lines stay visible throughout the play.',
+    },
+    fade: {
+      id: 'fade',
+      label: 'FADE AFTER 1S',
+      description: 'Route lines fade away 1 second after the snap — memorize the play!',
+    },
+  };
+
+  const DEFAULT_QB = {
+    id: 'qb1',
+    name: 'QB',
+    x: FIELD.WIDTH / 2,
+    y: -5.5,
+    radius: 0.9,
+    throwSpeed: 24.0, // yards/sec
+  };
+
+  global.QBConfig = {
+    FIELD,
+    GAME,
+    MODES,
+    BALL,
+    CATCH,
+    SCORING,
+    DEFENSE,
+    DIFFICULTIES,
+    WEATHER,
+    ROUTE_LINES,
+    DEFAULT_QB,
+    FORMATIONS: [],
+    PLAYBOOK: [], // Populated by js/playbook.js
+  };
+})(window);
