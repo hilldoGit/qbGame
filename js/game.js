@@ -334,19 +334,11 @@
       });
 
       this.endMenuBtn.addEventListener('click', () => {
-        if (this.menuVersionEl && GAME.VERSION) {
-        this.menuVersionEl.textContent = `v${GAME.VERSION}`;
-      }
-
-      this._showMenu();
+        this._showMenu();
       });
 
       this.hudMenuBtn.addEventListener('click', () => {
-        if (this.menuVersionEl && GAME.VERSION) {
-        this.menuVersionEl.textContent = `v${GAME.VERSION}`;
-      }
-
-      this._showMenu();
+        this._showMenu();
       });
 
       this.hudSfxBtn.addEventListener('click', () => {
@@ -371,6 +363,8 @@
             );
             this.hudFullscreenBtn.textContent = isFs ? 'EXIT FULL' : 'FULLSCREEN';
             this.renderer.resize();
+            requestAnimationFrame(() => this.renderer.resize());
+            setTimeout(() => this.renderer.resize(), 150);
           };
           document.addEventListener('fullscreenchange', syncFs);
           document.addEventListener('webkitfullscreenchange', syncFs);
@@ -389,11 +383,7 @@
 
       if (e.code === 'Escape' && phase !== 'MENU') {
         e.preventDefault();
-        if (this.menuVersionEl && GAME.VERSION) {
-        this.menuVersionEl.textContent = `v${GAME.VERSION}`;
-      }
-
-      this._showMenu();
+        this._showMenu();
         return;
       }
 
