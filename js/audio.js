@@ -245,6 +245,70 @@
         osc.stop(t + 0.19);
       });
     }
+
+    playLaserExplosion() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      // 1. Sharp sci-fi laser zap (high-to-low sawtooth sweep)
+      const zapOsc = ctx.createOscillator();
+      const zapGain = ctx.createGain();
+      zapOsc.type = 'sawtooth';
+      zapOsc.frequency.setValueAtTime(1650, now);
+      zapOsc.frequency.exponentialRampToValueAtTime(210, now + 0.16);
+
+      zapGain.gain.setValueAtTime(0.18, now);
+      zapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+      zapOsc.connect(zapGain);
+      zapGain.connect(ctx.destination);
+      zapOsc.start(now);
+      zapOsc.stop(now + 0.18);
+
+      // 2. Ball explosion: filtered white noise burst
+      const expStart = now + 0.03;
+      const expDur = 0.52;
+      const sampleCount = Math.floor(ctx.sampleRate * expDur);
+      const noiseBuf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / sampleCount, 1.35);
+      }
+
+      const noiseSrc = ctx.createBufferSource();
+      noiseSrc.buffer = noiseBuf;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2200, expStart);
+      filter.frequency.exponentialRampToValueAtTime(140, expStart + expDur);
+
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.32, expStart);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, expStart + expDur);
+
+      noiseSrc.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(ctx.destination);
+      noiseSrc.start(expStart);
+      noiseSrc.stop(expStart + expDur + 0.02);
+
+      // 3. Sub-bass boom punch
+      const boomOsc = ctx.createOscillator();
+      const boomGain = ctx.createGain();
+      boomOsc.type = 'sine';
+      boomOsc.frequency.setValueAtTime(120, expStart);
+      boomOsc.frequency.exponentialRampToValueAtTime(28, expStart + 0.38);
+
+      boomGain.gain.setValueAtTime(0.32, expStart);
+      boomGain.gain.exponentialRampToValueAtTime(0.001, expStart + 0.40);
+
+      boomOsc.connect(boomGain);
+      boomGain.connect(ctx.destination);
+      boomOsc.start(expStart);
+      boomOsc.stop(expStart + 0.42);
+    }
   }
 
   global.QBAudio = {

@@ -239,7 +239,8 @@ body {
 .diff-btn,
 .weather-btn,
 .mode-btn,
-.routelines-btn {
+.routelines-btn,
+.superdef-btn {
   flex: 1 1 0;
   padding: 11px 8px;
   background: transparent;
@@ -256,7 +257,8 @@ body {
 .diff-btn:hover,
 .weather-btn:hover,
 .mode-btn:hover,
-.routelines-btn:hover {
+.routelines-btn:hover,
+.superdef-btn:hover {
   border-color: rgba(255, 255, 255, 0.65);
   color: #ffffff;
 }
@@ -264,7 +266,8 @@ body {
 .diff-btn.active,
 .weather-btn.active,
 .mode-btn.active,
-.routelines-btn.active {
+.routelines-btn.active,
+.superdef-btn.active {
   background: #ffffff;
   color: #000000;
   border-color: #ffffff;
@@ -676,7 +679,8 @@ body {
   .diff-btn,
   .weather-btn,
   .mode-btn,
-  .routelines-btn {
+  .routelines-btn,
+  .superdef-btn {
     padding: 10px 6px;
     font-size: 11px;
     letter-spacing: 0.06em;

@@ -12,6 +12,7 @@
     DIFFICULTIES,
     WEATHER,
     ROUTE_LINES,
+    SUPER_DEFENDERS,
     DEFAULT_QB,
     FORMATIONS,
     PLAYBOOK,
@@ -37,7 +38,7 @@
     const dist = isGoal ? 'GOAL' : String(Math.max(1, Math.round(yardsToGo)));
     return `${ord} & ${dist}`;
   }
-  const { Quarterback, Receiver, Defender, Football, clamp } = global.QBEntities;
+  const { Quarterback, Receiver, Defender, Football, LaserRobot, clamp } = global.QBEntities;
   const { FieldRenderer } = global.QBRenderer;
   const { SoundEngine } = global.QBAudio;
 
@@ -83,6 +84,8 @@
       this.weatherDescEl = document.getElementById('weather-desc');
       this.routeLinesButtons = Array.from(document.querySelectorAll('.routelines-btn'));
       this.routeLinesDescEl = document.getElementById('routelines-desc');
+      this.superDefButtons = Array.from(document.querySelectorAll('.superdef-btn'));
+      this.superDefDescEl = document.getElementById('superdef-desc');
       this.practiceSectionEl = document.getElementById('practice-section');
       this.practicePlaySelect = document.getElementById('practice-play-select');
       this.practiceCoverageSelect = document.getElementById('practice-coverage-select');
@@ -107,6 +110,7 @@
       this.selectedDifficulty = 'easy';
       this.selectedWeather = 'off';
       this.selectedRouteLines = 'always';
+      this.selectedSuperDef = 'off';
       this.selectedTurns = GAME.DEFAULT_TURNS;
       this.selectedPracticePlay = 'random';
       this.selectedPracticeCoverage = 'auto';
@@ -123,6 +127,7 @@
         difficulty: 'easy',
         weatherMode: 'off',
         routeLinesMode: 'always',
+        superDefender: 'off',
         practicePlay: 'random',
         practiceCoverage: 'auto',
         turn: 1,
@@ -185,6 +190,8 @@
         qb: this.qb,
         receivers: [],
         defenders: [],
+        laserRobot: null,
+        laserFx: null,
       };
 
       this._lastFrameTime = 0;
@@ -194,6 +201,7 @@
       this._selectDifficulty('easy');
       this._selectWeather('off');
       this._selectRouteLines('always');
+      this._selectSuperDef('off');
       if (this.menuVersionEl && GAME.VERSION) {
         this.menuVersionEl.textContent = `v${GAME.VERSION}`;
       }
@@ -299,6 +307,12 @@
       this.routeLinesButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
           this._selectRouteLines(btn.dataset.routelines);
+        });
+      });
+
+      this.superDefButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectSuperDef(btn.dataset.superdef);
         });
       });
 
@@ -479,6 +493,17 @@
       this.routeLinesDescEl.textContent = ROUTE_LINES[modeId].description;
     }
 
+    _selectSuperDef(modeId) {
+      if (!SUPER_DEFENDERS.MODES[modeId]) return;
+      this.selectedSuperDef = modeId;
+      this.superDefButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.superdef === modeId);
+      });
+      if (this.superDefDescEl) {
+        this.superDefDescEl.textContent = SUPER_DEFENDERS.MODES[modeId].description;
+      }
+    }
+
     _triggerFx({ shake = 0, flashColor = null } = {}) {
       if (shake > 0) {
         this.state.fx.shakeIntensity = shake;
@@ -582,6 +607,8 @@
       this.state.pendingDrillAdvance = null;
       this.state.receivers = [];
       this.state.defenders = [];
+      this.state.laserRobot = null;
+      this.state.laserFx = null;
       this.state.isBlitz = false;
       this.endOverlayEl.classList.add('hidden');
       this.menuOverlayEl.classList.remove('hidden');
@@ -654,6 +681,7 @@
       this.state.difficulty = this.selectedDifficulty;
       this.state.weatherMode = this.selectedWeather;
       this.state.routeLinesMode = this.selectedRouteLines;
+      this.state.superDefender = this.selectedSuperDef;
       this.state.practicePlay = this.selectedPracticePlay;
       this.state.practiceCoverage = this.selectedPracticeCoverage;
       this.state.totalTurns = this.selectedTurns;
@@ -976,7 +1004,20 @@
         });
       }
 
-      return { playSpec, isBlitz, sackTimer, readDelay, receivers, defenders };
+      let laserRobot = null;
+      if (this.state.superDefender === 'laser_robot') {
+        const cfg = SUPER_DEFENDERS.LASER_ROBOT;
+        const isStrongSide = Math.random() < 0.5;
+        const xMin = isStrongSide ? cfg.STRONG_X_MIN : cfg.WEAK_X_MIN;
+        const xMax = isStrongSide ? cfg.STRONG_X_MAX : cfg.WEAK_X_MAX;
+        const rx = xMin + Math.random() * (xMax - xMin);
+        const maxSafeY = Math.max(8, Math.min(cfg.SAFETY_MAX_Y, playableTopY - 2));
+        const minSafeY = Math.min(cfg.SAFETY_MIN_Y, maxSafeY);
+        const ry = minSafeY + Math.random() * (maxSafeY - minSafeY);
+        laserRobot = new LaserRobot(rx, ry);
+      }
+
+      return { playSpec, isBlitz, sackTimer, readDelay, receivers, defenders, laserRobot };
     }
 
     _applyTurnPlay(playData) {
@@ -1001,6 +1042,8 @@
       this.state.readDelay = playData.readDelay;
       this.state.receivers = playData.receivers;
       this.state.defenders = playData.defenders;
+      this.state.laserRobot = playData.laserRobot || null;
+      this.state.laserFx = null;
       this._updateHUD();
     }
 
@@ -1555,6 +1598,7 @@
         } else if (
           result.type === 'INCOMPLETE' ||
           result.type === 'KNOCKDOWN' ||
+          result.type === 'LASER_DESTROYED' ||
           result.type === 'SACK'
         ) {
           if (result.type === 'SACK') {
@@ -1621,6 +1665,9 @@
       } else if (result.type === 'SACK') {
         this.audio.playNegative(false);
         this._triggerFx({ shake: 8, flashColor: 'rgba(239, 68, 68, 0.22)' });
+      } else if (result.type === 'LASER_DESTROYED') {
+        this.audio.playLaserExplosion();
+        this._triggerFx({ shake: 12, flashColor: 'rgba(255, 77, 46, 0.36)' });
       } else if (result.type === 'KNOCKDOWN') {
         this.audio.playIncomplete();
         this._triggerFx({ shake: 4 });
@@ -1771,6 +1818,19 @@
           this.state.pumpFakeFx = null;
         }
       }
+      if (this.state.laserFx) {
+        const fx = this.state.laserFx;
+        fx.elapsed += dt;
+        for (const p of fx.particles) {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= Math.pow(0.18, dt);
+          p.vy *= Math.pow(0.18, dt);
+        }
+        if (fx.elapsed >= fx.explosionDuration) {
+          this.state.laserFx = null;
+        }
+      }
 
       // 2-Minute Drill live clock (fast-forwards at 1.5x during HURRY_UP)
       if (
@@ -1801,6 +1861,14 @@
 
       if (this.state.phase === 'HURRY_UP') {
         this._updateHurryUp(dt * GAME.DRILL_HURRY_UP_TIME_SCALE);
+        this._updateCamera(dt);
+        return;
+      }
+
+      if (this.state.phase === 'PRE_SNAP') {
+        if (this.state.laserRobot) {
+          this.state.laserRobot.update(dt);
+        }
         this._updateCamera(dt);
         return;
       }
@@ -1839,6 +1907,9 @@
         }
         for (const def of this.state.defenders) {
           def.update(dt);
+        }
+        if (this.state.laserRobot) {
+          this.state.laserRobot.update(dt);
         }
         this._enforceDefenderSeparation();
 
@@ -2015,8 +2086,20 @@
         for (const def of this.state.defenders) {
           def.update(step);
         }
+        if (this.state.laserRobot) {
+          this.state.laserRobot.update(step);
+        }
         this._enforceDefenderSeparation();
         ball.update(step);
+
+        if (
+          this.state.laserRobot &&
+          ball.elapsed > 0.04 &&
+          this.state.laserRobot.containsPoint(ball.x, ball.y)
+        ) {
+          this._triggerLaserDestroy(ball);
+          return;
+        }
 
         const resolved = this._evaluateCatchStep(ball);
         if (resolved) {
@@ -2037,6 +2120,46 @@
           return;
         }
       }
+    }
+
+    _triggerLaserDestroy(ball) {
+      const robot = this.state.laserRobot;
+      if (robot) {
+        robot.angle = Math.atan2(ball.y - robot.y, ball.x - robot.x);
+      }
+
+      const particles = [];
+      const colors = ['#ffffff', '#fde047', '#fb923c', '#ef4444', '#ff2e63'];
+      for (let i = 0; i < 24; i++) {
+        const ang = (Math.PI * 2 * i) / 24 + (Math.random() - 0.5) * 0.25;
+        const spd = 4 + Math.random() * 14;
+        particles.push({
+          x: ball.x,
+          y: ball.y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          size: 0.16 + Math.random() * 0.28,
+          color: colors[i % colors.length],
+        });
+      }
+
+      this.state.laserFx = {
+        fromX: robot ? robot.x : ball.x,
+        fromY: robot ? robot.y : ball.y,
+        toX: ball.x,
+        toY: ball.y,
+        elapsed: 0,
+        beamDuration: 0.42,
+        explosionDuration: 0.95,
+        particles,
+      };
+
+      this._resolveTurn({
+        type: 'LASER_DESTROYED',
+        label: 'INCOMPLETE - DESTROYED BY LASER!',
+        points: 0,
+        impactPoint: { x: ball.x, y: ball.y },
+      });
     }
 
     _computeAccuracyScore(dist, z) {
@@ -2371,8 +2494,12 @@
       const baseTotal = Math.min(GAME.MAX_TURN_SCORE, distancePoints + accuracyPoints);
       const windMph = this.state.wind ? this.state.wind.mph : 0;
       const windBonus = windMph * WEATHER.BONUS_PER_MPH;
+      const superDefenderBonus =
+        this.state.superDefender && this.state.superDefender !== 'off'
+          ? SUPER_DEFENDERS.BONUS_PER_COMPLETION
+          : 0;
       const tdBonus = isTouchdown ? SCORING.TOUCHDOWN_BONUS : 0;
-      const total = baseTotal + windBonus + tdBonus;
+      const total = baseTotal + windBonus + superDefenderBonus + tdBonus;
 
       return {
         yards,
@@ -2380,6 +2507,7 @@
         topLineBonus: topLineBonus > 0,
         accuracyPoints,
         windBonus,
+        superDefenderBonus,
         tdBonus,
         total,
       };

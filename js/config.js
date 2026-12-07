@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '1.05',
+    VERSION: '1.06',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -213,6 +213,36 @@
     },
   };
 
+  const SUPER_DEFENDERS = {
+    BONUS_PER_COMPLETION: 500,
+    LASER_ROBOT: {
+      FOV_DEG: 30,
+      RANGE_YDS: 72,
+      TURN_SPEED_RAD: 1.15,
+      PAUSE_MIN_SEC: 0.2,
+      PAUSE_MAX_SEC: 0.55,
+      SAFETY_MIN_Y: 20,
+      SAFETY_MAX_Y: 28,
+      STRONG_X_MIN: 31,
+      STRONG_X_MAX: 38,
+      WEAK_X_MIN: 15,
+      WEAK_X_MAX: 22,
+      RADIUS: 1.05,
+    },
+    MODES: {
+      off: {
+        id: 'off',
+        label: 'OFF',
+        description: 'Standard defense only.',
+      },
+      laser_robot: {
+        id: 'laser_robot',
+        label: 'LASER ROBOT',
+        description: 'Adds a Laser Robot safety (30° vision cone zaps passes). +500 pts per completion!',
+      },
+    },
+  };
+
   const DEFAULT_QB = {
     id: 'qb1',
     name: 'QB',
@@ -233,6 +263,7 @@
     DIFFICULTIES,
     WEATHER,
     ROUTE_LINES,
+    SUPER_DEFENDERS,
     DEFAULT_QB,
     FORMATIONS: [],
     PLAYBOOK: [], // Populated by js/playbook.js

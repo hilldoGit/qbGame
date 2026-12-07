@@ -153,6 +153,10 @@
         this._drawReplayGhost(ctx, state.ball, state.lastResult);
       }
 
+      if (state.laserRobot) {
+        this._drawLaserRobot(ctx, state.laserRobot);
+      }
+
       this._drawDefenders(ctx, state);
       this._drawPlayers(ctx, state);
 
@@ -162,6 +166,10 @@
 
       if (state.ball && state.phase === 'BALL_IN_FLIGHT') {
         this._drawBall(ctx, state.ball);
+      }
+
+      if (state.laserFx) {
+        this._drawLaserFx(ctx, state.laserFx);
       }
 
       if (state.phase === 'PRE_SNAP') {
@@ -1174,9 +1182,11 @@
       ctx.strokeStyle =
         result.type === 'INTERCEPTION'
           ? 'rgba(239, 68, 68, 0.45)'
-          : result.isTouchdown
-            ? 'rgba(34, 197, 94, 0.65)'
-            : 'rgba(255, 255, 255, 0.18)';
+          : result.type === 'LASER_DESTROYED'
+            ? 'rgba(255, 77, 46, 0.7)'
+            : result.isTouchdown
+              ? 'rgba(34, 197, 94, 0.65)'
+              : 'rgba(255, 255, 255, 0.18)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, cy - bandH / 2);
@@ -1208,9 +1218,11 @@
       ctx.fillStyle =
         result.type === 'INTERCEPTION'
           ? '#ef4444'
-          : result.isTouchdown
-            ? '#22c55e'
-            : '#ffffff';
+          : result.type === 'LASER_DESTROYED'
+            ? '#ff4d2e'
+            : result.isTouchdown
+              ? '#22c55e'
+              : '#ffffff';
       ctx.fillText(result.label, cx, cy - bandH * 0.17, maxTextW);
 
       // 3. Points
@@ -1234,8 +1246,9 @@
         const bonusNote = b.topLineBonus ? ' (50YD MAX)' : '';
         const tdNote = b.tdBonus > 0 ? `  •  TD +${b.tdBonus.toLocaleString()}` : '';
         const windNote = b.windBonus > 0 ? `  •  WIND +${b.windBonus}` : '';
+        const laserNote = b.superDefenderBonus > 0 ? `  •  LASER +${b.superDefenderBonus}` : '';
         const typeTag = result.throwType ? `${result.throwType}  •  ` : '';
-        const detail = `${typeTag}${b.yards.toFixed(1)} YDS  •  DIST +${b.distancePoints}${bonusNote}  •  ACC +${b.accuracyPoints}${tdNote}${windNote}`;
+        const detail = `${typeTag}${b.yards.toFixed(1)} YDS  •  DIST +${b.distancePoints}${bonusNote}  •  ACC +${b.accuracyPoints}${laserNote}${tdNote}${windNote}`;
         ctx.font = `600 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
         ctx.fillText(detail, cx, cy + bandH * 0.21, maxTextW);
@@ -1277,6 +1290,160 @@
       ctx.font = `700 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.fillText(prompt, cx, cy + bandH * 0.42, maxTextW);
+
+      ctx.restore();
+    }
+
+    _drawLaserRobot(ctx, robot) {
+      const pos = this.worldToCanvas(robot.x, robot.y);
+      const canvasAngle = -robot.angle;
+      const rangePx = robot.range * this.scale;
+      const rPx = Math.max(8, robot.radius * this.scale);
+
+      ctx.save();
+
+      // 1. 30-degree Laser Vision Cone (clipped to playable field bounds)
+      const leftX = this.worldToCanvas(0, 0).x;
+      const rightX = this.worldToCanvas(FIELD.WIDTH, 0).x;
+      const topY = this.worldToCanvas(0, FIELD.VIEW_MAX_Y).y;
+      const botY = this.worldToCanvas(0, FIELD.VIEW_MIN_Y).y;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(leftX, topY, rightX - leftX, botY - topY);
+      ctx.clip();
+
+      const grad = ctx.createRadialGradient(pos.x, pos.y, rPx * 0.5, pos.x, pos.y, rangePx * 0.72);
+      const pulse = 0.14 + 0.04 * Math.sin(robot.scanPhase);
+      grad.addColorStop(0, `rgba(255, 59, 48, ${pulse + 0.12})`);
+      grad.addColorStop(0.55, `rgba(255, 59, 48, ${pulse})`);
+      grad.addColorStop(1, 'rgba(255, 59, 48, 0.02)');
+
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+      ctx.arc(pos.x, pos.y, rangePx, canvasAngle - robot.halfFov, canvasAngle + robot.halfFov);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Crisp edge scanner beams
+      ctx.strokeStyle = 'rgba(255, 82, 66, 0.55)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+      ctx.lineTo(
+        pos.x + Math.cos(canvasAngle - robot.halfFov) * rangePx,
+        pos.y + Math.sin(canvasAngle - robot.halfFov) * rangePx
+      );
+      ctx.moveTo(pos.x, pos.y);
+      ctx.lineTo(
+        pos.x + Math.cos(canvasAngle + robot.halfFov) * rangePx,
+        pos.y + Math.sin(canvasAngle + robot.halfFov) * rangePx
+      );
+      ctx.stroke();
+      ctx.restore();
+
+      // 2. Robot Chassis (octagonal metallic body + glowing crimson visor)
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(canvasAngle);
+
+      ctx.fillStyle = '#18181b';
+      ctx.strokeStyle = '#ff4d2e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const s = rPx * 0.95;
+      const c = s * 0.45;
+      ctx.moveTo(-s, -c);
+      ctx.lineTo(-c, -s);
+      ctx.lineTo(c, -s);
+      ctx.lineTo(s, -c);
+      ctx.lineTo(s, c);
+      ctx.lineTo(c, s);
+      ctx.lineTo(-c, s);
+      ctx.lineTo(-s, c);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing red visor eye facing forward (+X in rotated frame)
+      ctx.fillStyle = '#ff3b30';
+      ctx.fillRect(s * 0.15, -s * 0.48, s * 0.65, s * 0.96);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(s * 0.42, -s * 0.24, s * 0.25, s * 0.48);
+
+      ctx.restore();
+    }
+
+    _drawLaserFx(ctx, fx) {
+      const from = this.worldToCanvas(fx.fromX, fx.fromY);
+      const to = this.worldToCanvas(fx.toX, fx.toY);
+
+      ctx.save();
+
+      // 1. High-energy Laser Beam (fades quickly after impact)
+      if (fx.elapsed < fx.beamDuration) {
+        const beamAlpha = Math.max(0, 1 - fx.elapsed / fx.beamDuration);
+        ctx.lineCap = 'round';
+
+        // Outer red glow
+        ctx.strokeStyle = `rgba(255, 59, 48, ${0.55 * beamAlpha})`;
+        ctx.lineWidth = 10 * beamAlpha + 2;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+
+        // Mid orange-red beam
+        ctx.strokeStyle = `rgba(255, 110, 64, ${0.9 * beamAlpha})`;
+        ctx.lineWidth = 4.5 * beamAlpha + 1;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+
+        // White-hot core
+        ctx.strokeStyle = `rgba(255, 255, 255, ${beamAlpha})`;
+        ctx.lineWidth = 2 * beamAlpha + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+      }
+
+      // 2. Explosion Flash + Expanding Shockwave Rings
+      const t = Math.min(1, fx.elapsed / fx.explosionDuration);
+      const inv = 1 - t;
+
+      if (t < 0.35) {
+        const flashAlpha = (1 - t / 0.35) * 0.95;
+        const flashR = (1.2 + t * 5.0) * this.scale;
+        const g = ctx.createRadialGradient(to.x, to.y, 0, to.x, to.y, flashR);
+        g.addColorStop(0, `rgba(255, 255, 255, ${flashAlpha})`);
+        g.addColorStop(0.45, `rgba(253, 224, 71, ${flashAlpha * 0.85})`);
+        g.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(to.x, to.y, flashR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const ringR = (0.6 + t * 5.8) * this.scale;
+      ctx.strokeStyle = `rgba(251, 146, 60, ${0.85 * inv})`;
+      ctx.lineWidth = Math.max(1, 3.2 * inv);
+      ctx.beginPath();
+      ctx.arc(to.x, to.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 3. Fiery Explosion Particles
+      for (const p of fx.particles) {
+        const pp = this.worldToCanvas(p.x, p.y);
+        const pr = Math.max(1.2, p.size * this.scale * (0.35 + 0.65 * inv));
+        ctx.globalAlpha = inv;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(pp.x, pp.y, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.restore();
     }

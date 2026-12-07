@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  const { FIELD, BALL, DEFENSE } = global.QBConfig;
+  const { FIELD, BALL, DEFENSE, SUPER_DEFENDERS } = global.QBConfig;
 
   function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
@@ -695,11 +695,82 @@
     }
   }
 
+  class LaserRobot {
+    constructor(x, y) {
+      const cfg = SUPER_DEFENDERS.LASER_ROBOT;
+      this.x = x;
+      this.y = y;
+      this.radius = cfg.RADIUS;
+      this.fovRad = (cfg.FOV_DEG * Math.PI) / 180;
+      this.halfFov = this.fovRad / 2;
+      this.range = cfg.RANGE_YDS;
+      this.turnSpeed = cfg.TURN_SPEED_RAD;
+      this.pauseMin = cfg.PAUSE_MIN_SEC;
+      this.pauseMax = cfg.PAUSE_MAX_SEC;
+
+      this.angle = this._pickRandomLookAngle();
+      this.targetAngle = this._pickRandomLookAngle();
+      this.pauseTimer = 0;
+      this.scanPhase = Math.random() * Math.PI * 2;
+    }
+
+    _pickRandomLookAngle() {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const tx = 3 + Math.random() * (FIELD.WIDTH - 6);
+        const ty = -4 + Math.random() * (FIELD.PLAYABLE_DEPTH + 2);
+        const dx = tx - this.x;
+        const dy = ty - this.y;
+        if (Math.hypot(dx, dy) > 4) {
+          return Math.atan2(dy, dx);
+        }
+      }
+      return -Math.PI / 2 + (Math.random() * 2 - 1) * 1.4;
+    }
+
+    update(dt) {
+      this.scanPhase += dt * 4.2;
+      if (this.pauseTimer > 0) {
+        this.pauseTimer -= dt;
+        if (this.pauseTimer <= 0) {
+          this.targetAngle = this._pickRandomLookAngle();
+        }
+        return;
+      }
+
+      const diff = Math.atan2(
+        Math.sin(this.targetAngle - this.angle),
+        Math.cos(this.targetAngle - this.angle)
+      );
+      const maxStep = this.turnSpeed * dt;
+      if (Math.abs(diff) <= maxStep) {
+        this.angle = this.targetAngle;
+        this.pauseTimer =
+          this.pauseMin + Math.random() * (this.pauseMax - this.pauseMin);
+      } else {
+        this.angle += Math.sign(diff) * maxStep;
+      }
+    }
+
+    containsPoint(px, py) {
+      const dx = px - this.x;
+      const dy = py - this.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > this.range || dist < 0.01) return false;
+      const ptAngle = Math.atan2(dy, dx);
+      const diff = Math.atan2(
+        Math.sin(ptAngle - this.angle),
+        Math.cos(ptAngle - this.angle)
+      );
+      return Math.abs(diff) <= this.halfFov;
+    }
+  }
+
   global.QBEntities = {
     Quarterback,
     Receiver,
     Defender,
     Football,
+    LaserRobot,
     clamp,
   };
 })(window);

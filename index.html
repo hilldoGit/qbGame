@@ -10,12 +10,12 @@
   <meta name="description" content="Minimalist top-down quarterback passing game with 3D parabolic ball physics, 48 plays across 4 formations, dynamic coverage reads, wind, and 2-Minute Drill." />
   <meta property="og:title" content="QB Passing Game" />
   <meta property="og:description" content="Top-down quarterback passing game featuring Classic, 2-Minute Drill, and Practice Lab modes." />
-  <link rel="manifest" href="manifest.webmanifest?v=1.05" />
+  <link rel="manifest" href="manifest.webmanifest?v=1.06" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000000'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='13' transform='rotate(-30 32 32)' fill='%23ffffff'/%3E%3Cline x1='22' y1='38' x2='42' y2='26' stroke='%23000000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <title>QB Passing Game</title>
-  <link rel="stylesheet" href="styles.css?v=1.05" />
+  <link rel="stylesheet" href="styles.css?v=1.06" />
 </head>
 <body>
   <div id="app">
@@ -43,7 +43,7 @@
         <div class="overlay-card menu-card">
           <div class="menu-header">
             <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
-            <span id="menu-version" class="menu-version">v1.05</span>
+            <span id="menu-version" class="menu-version">v1.06</span>
           </div>
 
           <div class="menu-section">
@@ -84,6 +84,15 @@
               <button type="button" class="routelines-btn" data-routelines="fade">FADE AFTER 1S</button>
             </div>
             <p id="routelines-desc" class="difficulty-desc">Route lines stay visible throughout the play.</p>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-label">SUPER DEFENDER</div>
+            <div class="difficulty-group" role="radiogroup" aria-label="Super Defender">
+              <button type="button" class="superdef-btn active" data-superdef="off">OFF</button>
+              <button type="button" class="superdef-btn" data-superdef="laser_robot">LASER ROBOT</button>
+            </div>
+            <p id="superdef-desc" class="difficulty-desc">Standard defense only.</p>
           </div>
 
           <div id="practice-section" class="menu-section hidden">
@@ -135,12 +144,12 @@
     </footer>
   </div>
 
-  <script src="js/config.js?v=1.05"></script>
-  <script src="js/playbook.js?v=1.05"></script>
-  <script src="js/audio.js?v=1.05"></script>
-  <script src="js/entities.js?v=1.05"></script>
-  <script src="js/renderer.js?v=1.05"></script>
-  <script src="js/game.js?v=1.05"></script>
+  <script src="js/config.js?v=1.06"></script>
+  <script src="js/playbook.js?v=1.06"></script>
+  <script src="js/audio.js?v=1.06"></script>
+  <script src="js/entities.js?v=1.06"></script>
+  <script src="js/renderer.js?v=1.06"></script>
+  <script src="js/game.js?v=1.06"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       window.addEventListener('load', () => {
