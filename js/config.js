@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '1.09',
+    VERSION: '1.10',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -39,11 +39,6 @@
   };
 
   const MODES = {
-    classic: {
-      id: 'classic',
-      label: 'CLASSIC',
-      description: 'Standard 5-turn passing session.',
-    },
     drill: {
       id: 'drill',
       label: '2-MIN DRILL',

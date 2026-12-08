@@ -113,7 +113,7 @@
       this.audio = new SoundEngine();
       this.qb = new Quarterback(DEFAULT_QB);
 
-      this.selectedMode = 'classic';
+      this.selectedMode = 'drill';
       this.selectedDifficulty = 'easy';
       this.selectedWeather = 'off';
       this.selectedRouteLines = 'always';
@@ -131,7 +131,7 @@
       this.state = {
         phase: 'MENU', // MENU | PRE_SNAP | PLAYING | BALL_IN_FLIGHT | TURN_RESULT | GAME_OVER
         paused: false,
-        mode: 'classic', // classic | drill | practice
+        mode: 'drill', // drill | practice
         difficulty: 'easy',
         weatherMode: 'off',
         routeLinesMode: 'always',
@@ -205,7 +205,7 @@
       this._lastFrameTime = 0;
       this._populatePracticePlays();
       this._bindEvents();
-      this._selectMode('classic');
+      this._selectMode('drill');
       this._selectDifficulty('easy');
       this._selectWeather('off');
       this._selectRouteLines('always');
@@ -650,7 +650,7 @@
       if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
       this.hudClockEl.classList.add('hidden');
       this.hudModeEl.textContent = '';
-      this.hudTurnEl.textContent = `TURN 1 OF ${this.selectedTurns}`;
+      this.hudTurnEl.textContent = '1ST & 10';
       this.hudScoreEl.textContent = 'SCORE: 0';
       this.renderer.resize();
     }

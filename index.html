@@ -9,13 +9,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="description" content="Minimalist top-down quarterback passing game with 3D parabolic ball physics, 48 plays across 4 formations, dynamic coverage reads, wind, and 2-Minute Drill." />
   <meta property="og:title" content="QB Passing Game" />
-  <meta property="og:description" content="Top-down quarterback passing game featuring Classic, 2-Minute Drill, and Practice Lab modes." />
-  <link rel="manifest" href="manifest.webmanifest?v=1.09" />
+  <meta property="og:description" content="Top-down quarterback passing game featuring 2-Minute Drill and Practice Lab modes." />
+  <link rel="manifest" href="manifest.webmanifest?v=1.10" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000000'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='13' transform='rotate(-30 32 32)' fill='%23ffffff'/%3E%3Cline x1='22' y1='38' x2='42' y2='26' stroke='%23000000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <title>QB Passing Game</title>
-  <link rel="stylesheet" href="styles.css?v=1.09" />
+  <link rel="stylesheet" href="styles.css?v=1.10" />
 </head>
 <body>
   <div id="app">
@@ -26,7 +26,7 @@
         <button id="hud-fullscreen-btn" class="hud-btn" type="button" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen">FULLSCREEN</button>
         <button id="hud-audible-btn" class="hud-btn hidden" type="button" title="Switch play pre-snap (A)">AUDIBLE (2)</button>
         <button id="hud-pump-btn" class="hud-btn hidden" type="button" title="Pump fake post-snap (Right-Click / Q)">PUMP FAKE</button>
-        <div class="hud-item" id="hud-turn">TURN 1 OF 5</div>
+        <div class="hud-item" id="hud-turn">1ST &amp; 10</div>
       </div>
       <div class="hud-center" id="hud-mode"></div>
       <div class="hud-right">
@@ -43,17 +43,16 @@
         <div class="overlay-card menu-card">
           <div class="menu-header">
             <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
-            <span id="menu-version" class="menu-version">v1.09</span>
+            <span id="menu-version" class="menu-version">v1.10</span>
           </div>
 
           <div class="menu-section">
             <div class="menu-label">GAME MODE</div>
             <div class="difficulty-group" role="radiogroup" aria-label="Game Mode">
-              <button type="button" class="mode-btn active" data-mode="classic">CLASSIC</button>
-              <button type="button" class="mode-btn" data-mode="drill">2-MIN DRILL</button>
+              <button type="button" class="mode-btn active" data-mode="drill">2-MIN DRILL</button>
               <button type="button" class="mode-btn" data-mode="practice">PRACTICE</button>
             </div>
-            <p id="mode-desc" class="difficulty-desc">Standard 5-turn passing session.</p>
+            <p id="mode-desc" class="difficulty-desc">4 downs, 10 yds from the 20. TDs score +2,500 pts; in-bounds catches burn hurry-up clock. INTs or 4th-down fails end the game.</p>
           </div>
 
           <div class="menu-section">
@@ -123,7 +122,7 @@
       <div id="pause-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="overlay-card pause-card">
           <h2 id="pause-title" class="pause-heading">PAUSED</h2>
-          <div id="pause-meta" class="end-meta">CLASSIC • EASY</div>
+          <div id="pause-meta" class="end-meta">2-MIN DRILL • EASY</div>
           <div id="pause-stats" class="session-stats pause-stats"></div>
           <div class="end-actions">
             <button id="pause-resume-btn" class="primary-btn" type="button">BACK TO THE GAME</button>
@@ -157,12 +156,12 @@
     </footer>
   </div>
 
-  <script src="js/config.js?v=1.09"></script>
-  <script src="js/playbook.js?v=1.09"></script>
-  <script src="js/audio.js?v=1.09"></script>
-  <script src="js/entities.js?v=1.09"></script>
-  <script src="js/renderer.js?v=1.09"></script>
-  <script src="js/game.js?v=1.09"></script>
+  <script src="js/config.js?v=1.10"></script>
+  <script src="js/playbook.js?v=1.10"></script>
+  <script src="js/audio.js?v=1.10"></script>
+  <script src="js/entities.js?v=1.10"></script>
+  <script src="js/renderer.js?v=1.10"></script>
+  <script src="js/game.js?v=1.10"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       window.addEventListener('load', () => {
