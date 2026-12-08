@@ -10,12 +10,12 @@
   <meta name="description" content="Minimalist top-down quarterback passing game with 3D parabolic ball physics, 48 plays across 4 formations, dynamic coverage reads, wind, and 2-Minute Drill." />
   <meta property="og:title" content="QB Passing Game" />
   <meta property="og:description" content="Top-down quarterback passing game featuring 2-Minute Drill and Practice Lab modes." />
-  <link rel="manifest" href="manifest.webmanifest?v=1.10" />
+  <link rel="manifest" href="manifest.webmanifest?v=1.11" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000000'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='13' transform='rotate(-30 32 32)' fill='%23ffffff'/%3E%3Cline x1='22' y1='38' x2='42' y2='26' stroke='%23000000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <title>QB Passing Game</title>
-  <link rel="stylesheet" href="styles.css?v=1.10" />
+  <link rel="stylesheet" href="styles.css?v=1.11" />
 </head>
 <body>
   <div id="app">
@@ -115,6 +115,62 @@
           </div>
 
           <button id="start-game-btn" class="primary-btn" type="button">START GAME</button>
+
+          <div class="menu-minigame-divider">
+            <div class="menu-label">MINIGAME</div>
+            <button id="open-cheer-btn" class="secondary-btn menu-minigame-btn" type="button">CHEER SQUAD</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cheer Squad Minigame Overlay -->
+      <div id="cheer-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="cheer-title">
+        <div class="overlay-card cheer-card">
+          <div class="cheer-top-bar">
+            <div class="cheer-title-group">
+              <h2 id="cheer-title" class="cheer-heading">CHEER SQUAD</h2>
+              <span class="cheer-subtitle">WATCH THE SIGNS &amp; REPEAT THE PATTERN</span>
+            </div>
+            <div class="cheer-metrics">
+              <div class="cheer-metric">
+                <span class="cheer-metric-label">ROUND</span>
+                <span id="cheer-round" class="cheer-metric-value">1</span>
+              </div>
+              <div class="cheer-metric">
+                <span class="cheer-metric-label">SPEED</span>
+                <span id="cheer-speed" class="cheer-metric-value">1.0×</span>
+              </div>
+              <div class="cheer-metric">
+                <span class="cheer-metric-label">BEST</span>
+                <span id="cheer-best" class="cheer-metric-value">0</span>
+              </div>
+              <button id="cheer-close-btn" class="hud-btn" type="button">MENU</button>
+            </div>
+          </div>
+
+          <div class="cheer-banner">
+            <div id="cheer-status" class="cheer-status" data-tone="neutral">GET READY...</div>
+            <div id="cheer-progress" class="cheer-progress"></div>
+            <div id="cheer-timer-wrap" class="cheer-timer-wrap" aria-label="Selection timer">
+              <div class="cheer-timer-track">
+                <div id="cheer-timer-fill" class="cheer-timer-fill"></div>
+              </div>
+              <span id="cheer-timer-value" class="cheer-timer-value">3.0s</span>
+            </div>
+          </div>
+
+          <div class="cheer-stage">
+            <div id="cheer-squad" class="cheer-squad" aria-label="Cheerleading Squad"></div>
+            <div class="cheer-turf-line" aria-hidden="true"></div>
+          </div>
+
+          <div id="cheer-result-bar" class="cheer-result-bar hidden">
+            <div id="cheer-result-text" class="cheer-result-text"></div>
+            <div class="end-actions">
+              <button id="cheer-play-again-btn" class="primary-btn" type="button">PLAY AGAIN</button>
+              <button id="cheer-menu-btn" class="secondary-btn" type="button">MAIN MENU</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -156,12 +212,13 @@
     </footer>
   </div>
 
-  <script src="js/config.js?v=1.10"></script>
-  <script src="js/playbook.js?v=1.10"></script>
-  <script src="js/audio.js?v=1.10"></script>
-  <script src="js/entities.js?v=1.10"></script>
-  <script src="js/renderer.js?v=1.10"></script>
-  <script src="js/game.js?v=1.10"></script>
+  <script src="js/config.js?v=1.11"></script>
+  <script src="js/playbook.js?v=1.11"></script>
+  <script src="js/audio.js?v=1.11"></script>
+  <script src="js/entities.js?v=1.11"></script>
+  <script src="js/renderer.js?v=1.11"></script>
+  <script src="js/cheer.js?v=1.11"></script>
+  <script src="js/game.js?v=1.11"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       window.addEventListener('load', () => {

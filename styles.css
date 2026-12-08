@@ -794,3 +794,570 @@ body {
     font-size: 12px;
   }
 }
+
+/* ==========================================================================
+   Cheer Squad Minigame
+   ========================================================================== */
+
+.menu-minigame-divider {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.menu-minigame-btn {
+  width: 100%;
+  padding: 11px 20px;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+}
+
+.cheer-card {
+  width: min(860px, 94vw);
+  min-width: 0;
+  padding: 26px 30px 28px;
+  gap: 18px;
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.cheer-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  text-align: left;
+}
+
+.cheer-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cheer-heading {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.cheer-subtitle {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: rgba(255, 255, 255, 0.48);
+  text-transform: uppercase;
+}
+
+.cheer-metrics {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.cheer-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cheer-metric-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.cheer-metric-value {
+  font-size: 20px;
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1.15;
+}
+
+.cheer-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+}
+
+.cheer-status {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffffff;
+  transition: color 0.15s ease;
+}
+
+.cheer-status[data-tone="watch"] {
+  color: #eab308;
+}
+
+.cheer-status[data-tone="input"] {
+  color: #38bdf8;
+}
+
+.cheer-status[data-tone="success"] {
+  color: #22c55e;
+}
+
+.cheer-status[data-tone="error"] {
+  color: #ef4444;
+}
+
+.cheer-progress {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.52);
+  text-transform: uppercase;
+  min-height: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3-second per-selection urgency timer */
+.cheer-timer-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(360px, 92%);
+  margin-top: 4px;
+  opacity: 0.28;
+  transition: opacity 0.16s ease;
+}
+
+.cheer-timer-wrap.is-running {
+  opacity: 1;
+}
+
+.cheer-timer-track {
+  flex: 1 1 auto;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.cheer-timer-fill {
+  height: 100%;
+  width: 100%;
+  background: #38bdf8;
+  transform-origin: left center;
+  transition: background-color 0.12s ease;
+}
+
+.cheer-timer-value {
+  min-width: 42px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.cheer-timer-wrap.is-warn .cheer-timer-fill {
+  background: #eab308;
+}
+
+.cheer-timer-wrap.is-warn .cheer-timer-value {
+  color: #eab308;
+}
+
+.cheer-timer-wrap.is-urgent .cheer-timer-fill {
+  background: #ef4444;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.85);
+}
+
+.cheer-timer-wrap.is-urgent .cheer-timer-value {
+  color: #ef4444;
+  animation: cheerTimerPulse 0.35s ease-in-out infinite;
+}
+
+.cheer-timer-wrap.is-urgent .cheer-timer-track {
+  border-color: rgba(239, 68, 68, 0.75);
+}
+
+@keyframes cheerTimerPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.12); opacity: 0.75; }
+}
+
+.cheer-stage {
+  position: relative;
+  width: 100%;
+  padding: 14px 12px 18px;
+  background: radial-gradient(ellipse at 50% 85%, rgba(255, 255, 255, 0.06) 0%, rgba(0, 0, 0, 0) 70%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.cheer-turf-line {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 50px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+.cheer-squad {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 12px;
+  width: 100%;
+}
+
+.cheer-member {
+  flex: 1 1 0;
+  max-width: 148px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 8px 6px 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.16s ease;
+}
+
+.cheer-squad:not(.is-locked) .cheer-member:hover {
+  border-color: var(--cheer-color);
+  background: rgba(255, 255, 255, 0.06);
+  transform: translateY(-2px);
+}
+
+.cheer-squad.is-locked .cheer-member {
+  cursor: default;
+}
+
+.cheer-member:disabled {
+  opacity: 1;
+}
+
+/* Sign above the cheerleader's head */
+.cheer-sign-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 58px;
+  justify-content: flex-end;
+  margin-bottom: -4px;
+  opacity: 0;
+  transform: translateY(24px) scale(0.72);
+  transition: opacity 0.13s ease, transform 0.16s cubic-bezier(0.22, 1.3, 0.36, 1);
+  pointer-events: none;
+}
+
+.cheer-sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 106px;
+  padding: 8px 10px;
+  background: var(--cheer-color);
+  color: #000000;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 22px color-mix(in srgb, var(--cheer-color) 65%, transparent);
+}
+
+.cheer-sign-text {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  line-height: 1;
+}
+
+.cheer-sign-posts {
+  display: flex;
+  justify-content: space-between;
+  width: 34px;
+  height: 10px;
+}
+
+.cheer-sign-posts span {
+  width: 3px;
+  height: 100%;
+  background: #ffffff;
+}
+
+/* SVG character & arm swap */
+.cheer-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 90px;
+  height: 118px;
+}
+
+.cheer-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.cheer-figure {
+  transition: transform 0.15s cubic-bezier(0.22, 1.3, 0.36, 1);
+  transform-origin: 45px 108px;
+}
+
+.cheer-arms-up,
+.cheer-arms-sad,
+.cheer-face-sad {
+  opacity: 0;
+}
+
+.cheer-arms-down,
+.cheer-face-happy {
+  opacity: 1;
+}
+
+.cheer-sad-bubble {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%) translateY(6px);
+  padding: 3px 8px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.48);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.24s ease;
+}
+
+.cheer-member {
+  position: relative;
+}
+
+/* Disappointed squad state on wrong pick or timeout */
+.cheer-squad.is-disappointed .cheer-member:not(.is-expected) {
+  opacity: 0.76;
+}
+
+.cheer-squad.is-disappointed .cheer-member .cheer-face-happy {
+  opacity: 0;
+}
+
+.cheer-squad.is-disappointed .cheer-member .cheer-face-sad {
+  opacity: 1;
+}
+
+.cheer-squad.is-disappointed .cheer-member:not(.is-expected) .cheer-arms-down,
+.cheer-squad.is-disappointed .cheer-member:not(.is-expected) .cheer-arms-up {
+  opacity: 0;
+}
+
+.cheer-squad.is-disappointed .cheer-member:not(.is-expected) .cheer-arms-sad {
+  opacity: 1;
+}
+
+.cheer-squad.is-disappointed .cheer-member:not(.is-expected) .cheer-figure {
+  transform: translateY(5px) rotate(-4deg);
+  animation: cheerSlumpSigh 1.8s ease-in-out infinite;
+}
+
+.cheer-squad.is-disappointed .cheer-member:nth-child(even):not(.is-expected) .cheer-figure {
+  transform: translateY(5px) rotate(4deg);
+  animation-delay: 0.22s;
+}
+
+.cheer-squad.is-disappointed .cheer-member:not(.is-expected) .cheer-sad-bubble {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+@keyframes cheerSlumpSigh {
+  0%, 100% { transform: translateY(5px) rotate(-3deg); }
+  50% { transform: translateY(8px) rotate(-5deg); }
+}
+
+/* Active / selected state: sign held high, arms up, joyful jump, bright spotlight */
+.cheer-member.is-active,
+.cheer-member.is-expected {
+  border-color: var(--cheer-color);
+  background: color-mix(in srgb, var(--cheer-color) 16%, #050505);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--cheer-color) 42%, transparent);
+}
+
+.cheer-member.is-active .cheer-sign-wrap,
+.cheer-member.is-expected .cheer-sign-wrap {
+  opacity: 1;
+  transform: translateY(0) scale(1.04);
+}
+
+.cheer-member.is-active .cheer-figure,
+.cheer-member.is-expected .cheer-figure {
+  transform: translateY(-7px);
+}
+
+.cheer-member.is-active .cheer-arms-down,
+.cheer-member.is-expected .cheer-arms-down {
+  opacity: 0;
+}
+
+.cheer-member.is-active .cheer-arms-up,
+.cheer-member.is-expected .cheer-arms-up {
+  opacity: 1;
+}
+
+.cheer-member.is-expected {
+  animation: cheerExpectedPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes cheerExpectedPulse {
+  0%, 100% {
+    box-shadow: 0 0 18px color-mix(in srgb, var(--cheer-color) 50%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 32px color-mix(in srgb, var(--cheer-color) 90%, transparent);
+  }
+}
+
+/* Wrong click feedback */
+.cheer-member.is-wrong {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.22);
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.55);
+  animation: cheerShake 0.36s ease;
+}
+
+@keyframes cheerShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+/* Nameplate tag below each cheerleader */
+.cheer-tag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 6px;
+  border-top: 2px solid var(--cheer-color);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.cheer-tag-word {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #ffffff;
+}
+
+.cheer-tag-key {
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  padding: 1px 4px;
+  line-height: 1.1;
+}
+
+.cheer-result-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.cheer-result-bar.hidden {
+  display: none;
+}
+
+.cheer-result-text {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.85);
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .cheer-card {
+    padding: 16px 12px 18px;
+    gap: 12px;
+  }
+
+  .cheer-top-bar {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-bottom: 10px;
+  }
+
+  .cheer-heading {
+    font-size: 19px;
+  }
+
+  .cheer-squad {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cheer-member {
+    flex: 0 1 calc(33.33% - 8px);
+    max-width: 132px;
+    padding: 6px 4px 8px;
+  }
+
+  .cheer-sign-wrap {
+    height: 46px;
+  }
+
+  .cheer-sign {
+    min-width: 82px;
+    padding: 6px 7px;
+  }
+
+  .cheer-sign-text {
+    font-size: 13px;
+  }
+
+  .cheer-body {
+    width: 72px;
+    height: 94px;
+  }
+
+  .cheer-turf-line {
+    display: none;
+  }
+
+  .cheer-tag-key {
+    display: none;
+  }
+}
