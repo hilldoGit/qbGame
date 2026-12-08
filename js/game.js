@@ -2669,10 +2669,10 @@
         return true;
       }
 
-      if (contested && maxDefScore > catchScore * 0.55) {
+      if (contested) {
         this._resolveTurn({
           type: 'KNOCKDOWN',
-          label: 'PASS KNOCKED DOWN!',
+          label: 'PASS BROKEN UP - INCOMPLETE',
           points: 0,
           defenderId: nearestDef ? nearestDef.id : null,
           impactPoint: { x: ballX, y: ballY },
