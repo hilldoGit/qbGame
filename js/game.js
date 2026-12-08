@@ -91,6 +91,13 @@
       this.practiceCoverageSelect = document.getElementById('practice-coverage-select');
       this.startGameBtn = document.getElementById('start-game-btn');
 
+      // Pause screen elements
+      this.pauseOverlayEl = document.getElementById('pause-overlay');
+      this.pauseMetaEl = document.getElementById('pause-meta');
+      this.pauseStatsEl = document.getElementById('pause-stats');
+      this.pauseResumeBtn = document.getElementById('pause-resume-btn');
+      this.pauseMenuBtn = document.getElementById('pause-menu-btn');
+
       // End screen elements
       this.endOverlayEl = document.getElementById('end-overlay');
       this.endTitleEl = document.getElementById('end-title');
@@ -123,6 +130,7 @@
 
       this.state = {
         phase: 'MENU', // MENU | PRE_SNAP | PLAYING | BALL_IN_FLIGHT | TURN_RESULT | GAME_OVER
+        paused: false,
         mode: 'classic', // classic | drill | practice
         difficulty: 'easy',
         weatherMode: 'off',
@@ -352,8 +360,24 @@
       });
 
       this.hudMenuBtn.addEventListener('click', () => {
-        this._showMenu();
+        if (this.state.phase === 'MENU' || this.state.phase === 'GAME_OVER') {
+          this._showMenu();
+        } else {
+          this._togglePause();
+        }
       });
+
+      if (this.pauseResumeBtn) {
+        this.pauseResumeBtn.addEventListener('click', () => {
+          this._resumeGame();
+        });
+      }
+
+      if (this.pauseMenuBtn) {
+        this.pauseMenuBtn.addEventListener('click', () => {
+          this._showMenu();
+        });
+      }
 
       this.hudSfxBtn.addEventListener('click', () => {
         const muted = this.audio.toggleMute();
@@ -395,11 +419,17 @@
         return;
       }
 
-      if (e.code === 'Escape' && phase !== 'MENU') {
+      if (
+        (e.code === 'Escape' || e.key === 'p' || e.key === 'P') &&
+        phase !== 'MENU' &&
+        phase !== 'GAME_OVER'
+      ) {
         e.preventDefault();
-        this._showMenu();
+        this._togglePause();
         return;
       }
+
+      if (this.state.paused) return;
 
       if ((e.key === 'r' || e.key === 'R') && phase !== 'MENU') {
         e.preventDefault();
@@ -596,6 +626,7 @@
 
     _showMenu() {
       this.state.phase = 'MENU';
+      this.state.paused = false;
       this._resetCamera(true);
       this.qb.x = DEFAULT_QB.x;
       this.qb.y = DEFAULT_QB.y;
@@ -611,6 +642,7 @@
       this.state.laserFx = null;
       this.state.isBlitz = false;
       this.endOverlayEl.classList.add('hidden');
+      if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
       this.menuOverlayEl.classList.remove('hidden');
       this.hudMenuBtn.classList.add('hidden');
       this.hudAudibleBtn.classList.add('hidden');
@@ -669,9 +701,80 @@
       w.ay = Math.sin(w.angle) * accel;
     }
 
+    _togglePause() {
+      if (this.state.paused) {
+        this._resumeGame();
+      } else {
+        this._pauseGame();
+      }
+    }
+
+    _pauseGame() {
+      if (this.state.phase === 'MENU' || this.state.phase === 'GAME_OVER') return;
+      this.state.paused = true;
+      this.state.throwCharge = null;
+      this._renderPauseStats();
+      if (this.pauseOverlayEl) {
+        this.pauseOverlayEl.classList.remove('hidden');
+      }
+    }
+
+    _resumeGame() {
+      this.state.paused = false;
+      if (this.pauseOverlayEl) {
+        this.pauseOverlayEl.classList.add('hidden');
+      }
+    }
+
+    _renderPauseStats() {
+      const diffLabel = DIFFICULTIES[this.state.difficulty].label;
+      let meta = '';
+      if (this.state.mode === 'classic') {
+        meta = `CLASSIC  •  ${diffLabel}  •  TURN ${this.state.turn} OF ${this.state.totalTurns}`;
+      } else if (this.state.mode === 'drill') {
+        meta = `2-MIN DRILL  •  ${diffLabel}  •  ${formatClock(this.state.drillClock)} LEFT  •  ${this.state.touchdowns} TD`;
+      } else {
+        meta = `PRACTICE  •  ${diffLabel}  •  REP #${this.state.turn}`;
+      }
+      if (this.pauseMetaEl) {
+        this.pauseMetaEl.textContent = meta;
+      }
+
+      if (!this.pauseStatsEl) return;
+      const total = this.state.turnScores.length;
+      const completions = this.state.turnScores.filter((t) => t.type === 'COMPLETE');
+      const compPct = total > 0 ? Math.round((completions.length / total) * 100) : 0;
+      const avgYds =
+        completions.length > 0
+          ? (
+              completions.reduce((sum, t) => sum + (t.yards || 0), 0) /
+              completions.length
+            ).toFixed(1)
+          : '0.0';
+
+      this.pauseStatsEl.innerHTML = '';
+      const cells = [
+        { label: 'SCORE', value: formatNumber(this.state.score) },
+        { label: 'COMP', value: `${completions.length}/${total}` },
+        { label: 'CMP%', value: `${compPct}%` },
+        { label: 'AVG YDS', value: avgYds },
+      ];
+      for (const c of cells) {
+        const cell = document.createElement('div');
+        cell.className = 'stat-cell';
+        cell.innerHTML = `
+          <span class="stat-label">${c.label}</span>
+          <span class="stat-value">${c.value}</span>
+        `;
+        this.pauseStatsEl.appendChild(cell);
+      }
+    }
+
     _startSession() {
       this.menuOverlayEl.classList.add('hidden');
       this.endOverlayEl.classList.add('hidden');
+      if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
+      this.state.paused = false;
       this.hudMenuBtn.classList.remove('hidden');
       this.hudAudibleBtn.classList.remove('hidden');
       if (this.mobileActionsEl) this.mobileActionsEl.classList.remove('hidden');
@@ -717,7 +820,7 @@
     }
 
     _triggerAudible() {
-      if (this.state.phase !== 'PRE_SNAP' || this.state.audiblesRemaining <= 0) {
+      if (this.state.paused || this.state.phase !== 'PRE_SNAP' || this.state.audiblesRemaining <= 0) {
         return;
       }
       this.state.audiblesRemaining -= 1;
@@ -1073,6 +1176,7 @@
       const oldYardLine = this.state.yardLine;
       const prevReceivers = this.state.receivers;
       const prevDefenders = this.state.defenders;
+      const prevLaser = this.state.laserRobot;
 
       // Match previous players to next play's spots by role (WR->WR, TE->TE), left-to-right
       const assignByRole = (role) => {
@@ -1103,15 +1207,45 @@
         targetY: adv.nextYardLine + DEFAULT_QB.y,
       };
 
-      const defStates = nextPlay.defenders.map((def, i) => {
-        const prev = prevDefenders[i];
+      // Pair defenders left-to-right from previous play so they hustle realistically (and can get caught out of position!)
+      const sortedPrevDefs = prevDefenders.slice().sort((a, b) => a.x - b.x);
+      const sortedNextDefs = nextPlay.defenders.slice().sort((a, b) => a.startX - b.startX);
+      const defStates = sortedNextDefs.map((def, i) => {
+        const prev = sortedPrevDefs[i] || sortedPrevDefs[sortedPrevDefs.length - 1];
         const absX = prev ? prev.x : def.startX;
-        const absY = oldYardLine + (prev ? prev.y : def.startY + 4);
+        const absY = oldYardLine + (prev ? prev.y : def.startY + 6);
         const targetAbsY = adv.nextYardLine + def.startY;
         def.x = absX;
         def.y = absY - oldYardLine;
         return { def, absX, absY, targetAbsX: def.startX, targetAbsY };
       });
+
+      // Laser Robot also glides smoothly from its previous safety spot toward its new spot
+      let laserState = null;
+      if (nextPlay.laserRobot) {
+        const nextLaser = nextPlay.laserRobot;
+        const absX = prevLaser ? prevLaser.x : nextLaser.x;
+        const absY = prevLaser
+          ? oldYardLine + prevLaser.y
+          : adv.nextYardLine + nextLaser.y;
+        const targetAbsX = nextLaser.x;
+        const targetAbsY = adv.nextYardLine + nextLaser.y;
+        if (prevLaser) {
+          nextLaser.angle = prevLaser.angle;
+          nextLaser.targetAngle = prevLaser.targetAngle;
+        }
+        nextLaser.x = absX;
+        nextLaser.y = absY - oldYardLine;
+        laserState = {
+          robot: nextLaser,
+          absX,
+          absY,
+          targetAbsX,
+          targetAbsY,
+          finalLocalX: targetAbsX,
+          finalLocalY: targetAbsY - adv.nextYardLine,
+        };
+      }
 
       this.state.phase = 'HURRY_UP';
       this._resetCamera(false);
@@ -1122,6 +1256,8 @@
       this.state.coverageRevealed = false;
       this.state.receivers = nextPlay.receivers;
       this.state.defenders = nextPlay.defenders;
+      this.state.laserRobot = nextPlay.laserRobot || null;
+      this.state.laserFx = null;
       this.state.hurryUp = {
         adv,
         nextPlay,
@@ -1129,6 +1265,7 @@
         targetYardLine: adv.nextYardLine,
         qbAbs,
         defStates,
+        laserState,
         newLosY: adv.nextYardLine - oldYardLine,
         qbTarget: { x: adv.nextQbX, y: adv.nextYardLine - oldYardLine + DEFAULT_QB.y },
         wrTargets: nextPlay.receivers.map((wr) => ({
@@ -1179,11 +1316,21 @@
         if (!arrived) allWrsArrived = false;
       }
 
+      // Defenders hustle slightly slower than offense so deep/cross-field defenders can get caught out of position
       for (const ds of hu.defStates) {
         const pt = { x: ds.absX, y: ds.absY };
-        moveAbs(pt, ds.targetAbsX, ds.targetAbsY, GAME.DRILL_HURRY_UP_SPEED * 1.15);
+        moveAbs(pt, ds.targetAbsX, ds.targetAbsY, GAME.DRILL_HURRY_UP_SPEED * 0.90);
         ds.absX = pt.x;
         ds.absY = pt.y;
+      }
+
+      if (hu.laserState) {
+        const ls = hu.laserState;
+        const pt = { x: ls.absX, y: ls.absY };
+        moveAbs(pt, ls.targetAbsX, ls.targetAbsY, GAME.DRILL_HURRY_UP_SPEED * 0.85);
+        ls.absX = pt.x;
+        ls.absY = pt.y;
+        ls.robot.update(dt / GAME.DRILL_HURRY_UP_TIME_SCALE);
       }
 
       // Smoothly scroll yardLine upfield so the new LOS glides seamlessly into y = 0 (no jump)
@@ -1210,6 +1357,10 @@
         ds.def.x = ds.absX;
         ds.def.y = ds.absY - curYL;
       }
+      if (hu.laserState) {
+        hu.laserState.robot.x = hu.laserState.absX;
+        hu.laserState.robot.y = hu.laserState.absY - curYL;
+      }
 
       hu.newLosY = hu.targetYardLine - curYL;
       hu.qbTarget = { x: hu.qbAbs.targetX, y: hu.qbAbs.targetY - curYL };
@@ -1220,7 +1371,7 @@
 
       const scrollSettled = Math.abs(hu.targetYardLine - curYL) <= 0.12;
       if (qbArrived && allWrsArrived && scrollSettled) {
-        // Snap exact final coordinates (visually identical — zero jump!) and enter PRE_SNAP
+        // Offense is set — keep defenders & Laser Robot at their actual hustled spots (zero popping!)
         this.state.yardLine = hu.targetYardLine;
         this.state.down = hu.adv.nextDown;
         this.state.yardsToGo = hu.adv.nextYardsToGo;
@@ -1237,10 +1388,17 @@
           wr.reset();
           wr.pressOutcome = savedPress;
         }
-        for (const def of hu.nextPlay.defenders) {
-          def.x = def.startX;
-          def.y = def.startY;
-          def.resetThrowState();
+        for (const ds of hu.defStates) {
+          ds.def.x = ds.absX;
+          ds.def.y = ds.absY - hu.targetYardLine;
+          ds.def._preSnapTarget = { x: ds.def.startX, y: ds.def.startY };
+          ds.def.resetThrowState();
+        }
+        if (hu.laserState) {
+          const ls = hu.laserState;
+          ls.robot.x = ls.absX;
+          ls.robot.y = ls.absY - hu.targetYardLine;
+          ls.robot._preSnapTarget = { x: ls.finalLocalX, y: ls.finalLocalY };
         }
 
         this.state.pendingDrillAdvance = null;
@@ -1312,11 +1470,18 @@
     }
 
     _triggerSnap() {
+      if (this.state.paused) return;
       this.state.phase = 'PLAYING';
       this.state.postSnapElapsed = 0;
       this.state.coverageRevealed = false;
       this.state.snapTimestamp = performance.now();
       this._lastCountdownTick = Math.ceil(this.state.sackTimer);
+      for (const def of this.state.defenders) {
+        def._preSnapTarget = null;
+      }
+      if (this.state.laserRobot) {
+        this.state.laserRobot._preSnapTarget = null;
+      }
 
       if (this.state.mode === 'drill') {
         this.state.drillClockRunning = true;
@@ -1394,6 +1559,7 @@
     _triggerPumpFake(targetX, targetY) {
       const now = performance.now();
       if (
+        this.state.paused ||
         this.state.phase !== 'PLAYING' ||
         this.state.pumpFakeUsed ||
         this.state.throwCharge ||
@@ -1801,6 +1967,8 @@
     }
 
     _update(dt) {
+      if (this.state.paused) return;
+
       this.state.windTime += dt;
 
       // Decay screen shake, flash, and pump fake timers
@@ -1867,8 +2035,41 @@
       }
 
       if (this.state.phase === 'PRE_SNAP') {
+        // Any defenders or Laser Robot still scrambling after a hurry-up keep hustling into position
+        const hustleSpeed = GAME.DRILL_HURRY_UP_SPEED * 0.90;
+        for (const def of this.state.defenders) {
+          if (def._preSnapTarget) {
+            const dx = def._preSnapTarget.x - def.x;
+            const dy = def._preSnapTarget.y - def.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist <= 0.1) {
+              def.x = def._preSnapTarget.x;
+              def.y = def._preSnapTarget.y;
+              def._preSnapTarget = null;
+            } else {
+              const step = Math.min(dist, hustleSpeed * dt);
+              def.x += (dx / dist) * step;
+              def.y += (dy / dist) * step;
+            }
+          }
+        }
         if (this.state.laserRobot) {
-          this.state.laserRobot.update(dt);
+          const lr = this.state.laserRobot;
+          if (lr._preSnapTarget) {
+            const dx = lr._preSnapTarget.x - lr.x;
+            const dy = lr._preSnapTarget.y - lr.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist <= 0.1) {
+              lr.x = lr._preSnapTarget.x;
+              lr.y = lr._preSnapTarget.y;
+              lr._preSnapTarget = null;
+            } else {
+              const step = Math.min(dist, GAME.DRILL_HURRY_UP_SPEED * 0.85 * dt);
+              lr.x += (dx / dist) * step;
+              lr.y += (dy / dist) * step;
+            }
+          }
+          lr.update(dt);
         }
         this._updateCamera(dt);
         return;

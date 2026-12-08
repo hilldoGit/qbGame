@@ -1343,33 +1343,82 @@
       ctx.stroke();
       ctx.restore();
 
-      // 2. Robot Chassis (octagonal metallic body + glowing crimson visor)
+      // 2. Sci-Fi Laser Robot Drone Icon (distinct metallic turret + antennae + glowing targeting lens)
       ctx.translate(pos.x, pos.y);
       ctx.rotate(canvasAngle);
 
-      ctx.fillStyle = '#18181b';
-      ctx.strokeStyle = '#ff4d2e';
-      ctx.lineWidth = 2;
+      const s = rPx * 1.05;
+      const pulseR = s * (1.28 + 0.08 * Math.sin(robot.scanPhase));
+
+      // Subtle outer crimson energy halo
+      ctx.strokeStyle = 'rgba(255, 59, 48, 0.42)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      const s = rPx * 0.95;
-      const c = s * 0.45;
-      ctx.moveTo(-s, -c);
-      ctx.lineTo(-c, -s);
-      ctx.lineTo(c, -s);
-      ctx.lineTo(s, -c);
-      ctx.lineTo(s, c);
-      ctx.lineTo(c, s);
-      ctx.lineTo(-c, s);
-      ctx.lineTo(-s, c);
+      ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Twin side robot antennae / stabilizer fins
+      ctx.strokeStyle = '#a1a1aa';
+      ctx.lineWidth = Math.max(1.5, s * 0.16);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.15, -s * 0.72);
+      ctx.lineTo(-s * 0.45, -s * 1.25);
+      ctx.moveTo(-s * 0.15, s * 0.72);
+      ctx.lineTo(-s * 0.45, s * 1.25);
+      ctx.stroke();
+
+      // Glowing antenna tips
+      ctx.fillStyle = '#ff4d2e';
+      ctx.beginPath();
+      ctx.arc(-s * 0.45, -s * 1.25, Math.max(1.8, s * 0.16), 0, Math.PI * 2);
+      ctx.arc(-s * 0.45, s * 1.25, Math.max(1.8, s * 0.16), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Forward laser cannon barrel
+      ctx.fillStyle = '#52525b';
+      ctx.strokeStyle = '#e4e4e7';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(s * 0.55, -s * 0.22, s * 0.65, s * 0.44);
+      ctx.strokeRect(s * 0.55, -s * 0.22, s * 0.65, s * 0.44);
+
+      // Metallic hexagonal turret chassis
+      ctx.fillStyle = '#27272a';
+      ctx.strokeStyle = '#e4e4e7';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        const hx = Math.cos(a) * s * 0.92;
+        const hy = Math.sin(a) * s * 0.92;
+        if (i === 0) ctx.moveTo(hx, hy);
+        else ctx.lineTo(hx, hy);
+      }
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Glowing red visor eye facing forward (+X in rotated frame)
+      // Inner dark visor recess
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(s * 0.08, 0, s * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glowing crimson targeting eye + white-hot core
+      const eyeGrad = ctx.createRadialGradient(s * 0.18, 0, 0, s * 0.18, 0, s * 0.46);
+      eyeGrad.addColorStop(0, '#ffffff');
+      eyeGrad.addColorStop(0.4, '#ff3b30');
+      eyeGrad.addColorStop(1, 'rgba(255, 59, 48, 0)');
+      ctx.fillStyle = eyeGrad;
+      ctx.beginPath();
+      ctx.arc(s * 0.18, 0, s * 0.46, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Laser muzzle tip glow
       ctx.fillStyle = '#ff3b30';
-      ctx.fillRect(s * 0.15, -s * 0.48, s * 0.65, s * 0.96);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(s * 0.42, -s * 0.24, s * 0.25, s * 0.48);
+      ctx.beginPath();
+      ctx.arc(s * 1.2, 0, Math.max(2, s * 0.18), 0, Math.PI * 2);
+      ctx.fill();
 
       ctx.restore();
     }

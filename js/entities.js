@@ -559,8 +559,9 @@
       if (dist > 0.02) {
         this.dirX = dx / dist;
         this.dirY = dy / dist;
-        // Smooth catch-up speed so defender stays tight on the receiver
-        const moveSpeed = Math.max(this.speed, dist * 6.5);
+        // Tight tracking when near the receiver, capped to realistic sprint speed when caught out of position
+        const rawSpeed = Math.max(this.speed, dist * 6.5);
+        const moveSpeed = dist > 4.0 ? Math.min(this.speed * 1.24, rawSpeed) : rawSpeed;
         const step = Math.min(dist, moveSpeed * dt);
         this.x += this.dirX * step;
         this.y += this.dirY * step;

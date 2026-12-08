@@ -1,15 +1,15 @@
-const CACHE_NAME = 'qb-game-v1.07';
+const CACHE_NAME = 'qb-game-v1.08';
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './styles.css?v=1.07',
-  './js/config.js?v=1.07',
-  './js/playbook.js?v=1.07',
-  './js/audio.js?v=1.07',
-  './js/entities.js?v=1.07',
-  './js/renderer.js?v=1.07',
-  './js/game.js?v=1.07',
-  './manifest.webmanifest?v=1.07',
+  './styles.css?v=1.08',
+  './js/config.js?v=1.08',
+  './js/playbook.js?v=1.08',
+  './js/audio.js?v=1.08',
+  './js/entities.js?v=1.08',
+  './js/renderer.js?v=1.08',
+  './js/game.js?v=1.08',
+  './manifest.webmanifest?v=1.08',
   './icons/icon-192.png',
   './icons/icon-512.png',
 ];
