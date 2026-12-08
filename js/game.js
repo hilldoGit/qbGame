@@ -1007,6 +1007,7 @@
       let laserRobot = null;
       if (this.state.superDefender === 'laser_robot') {
         const cfg = SUPER_DEFENDERS.LASER_ROBOT;
+        const playableTopY = this._getPlayableTopY();
         const isStrongSide = Math.random() < 0.5;
         const xMin = isStrongSide ? cfg.STRONG_X_MIN : cfg.WEAK_X_MIN;
         const xMax = isStrongSide ? cfg.STRONG_X_MAX : cfg.WEAK_X_MAX;
