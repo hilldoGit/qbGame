@@ -559,6 +559,123 @@
         0.28
       );
     }
+
+    playFgLock(quality = 1.0) {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const freq = 460 + Math.max(0, Math.min(1, quality)) * 320;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + 0.06);
+
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.095);
+    }
+
+    playFgKick(contactQuality = 1.0) {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const q = Math.max(0, Math.min(1, contactQuality));
+
+      // Deep leather boot thump
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(140 + q * 55, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.16);
+
+      gain.gain.setValueAtTime(0.24 + q * 0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
+
+      // Crisp slap transient for clean contact
+      this._playNoiseBurst(
+        ctx,
+        now,
+        0.055,
+        'bandpass',
+        900 + q * 950,
+        420,
+        0.12 + q * 0.12,
+        1.4
+      );
+    }
+
+    playFgDoink() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      // Hollow metallic upright clang (inharmonic partials)
+      const freqs = [312, 685, 1140];
+      freqs.forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.96, now + 0.42);
+
+        gain.gain.setValueAtTime(idx === 0 ? 0.22 : 0.11 / idx, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.47);
+      });
+    }
+
+    playFgGood(isRecord = false) {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const notes = isRecord
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
+        : [523.25, 659.25, 783.99, 1046.5];
+
+      notes.forEach((freq, i) => {
+        const t = now + i * 0.07;
+        const dur = i === notes.length - 1 ? 0.36 : 0.18;
+        this._playCheerChime(ctx, t, dur, freq, 0.15);
+      });
+    }
+
+    playFgMiss() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      [220, 174.61].forEach((freq, i) => {
+        const t = now + i * 0.12;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.85, t + 0.18);
+
+        gain.gain.setValueAtTime(0.1, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.22);
+      });
+    }
   }
 
   global.QBAudio = {

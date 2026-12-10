@@ -10,12 +10,12 @@
   <meta name="description" content="Minimalist top-down quarterback passing game with 3D parabolic ball physics, 48 plays across 4 formations, dynamic coverage reads, wind, and 2-Minute Drill." />
   <meta property="og:title" content="QB Passing Game" />
   <meta property="og:description" content="Top-down quarterback passing game featuring 2-Minute Drill and Practice Lab modes." />
-  <link rel="manifest" href="manifest.webmanifest?v=1.11" />
+  <link rel="manifest" href="manifest.webmanifest?v=1.12" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000000'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='13' transform='rotate(-30 32 32)' fill='%23ffffff'/%3E%3Cline x1='22' y1='38' x2='42' y2='26' stroke='%23000000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <title>QB Passing Game</title>
-  <link rel="stylesheet" href="styles.css?v=1.11" />
+  <link rel="stylesheet" href="styles.css?v=1.12" />
 </head>
 <body>
   <div id="app">
@@ -117,8 +117,11 @@
           <button id="start-game-btn" class="primary-btn" type="button">START GAME</button>
 
           <div class="menu-minigame-divider">
-            <div class="menu-label">MINIGAME</div>
-            <button id="open-cheer-btn" class="secondary-btn menu-minigame-btn" type="button">CHEER SQUAD</button>
+            <div class="menu-label">MINIGAMES</div>
+            <div class="menu-minigame-grid">
+              <button id="open-cheer-btn" class="secondary-btn menu-minigame-btn" type="button">CHEER SQUAD</button>
+              <button id="open-fg-btn" class="secondary-btn menu-minigame-btn" type="button">FG KICKING</button>
+            </div>
           </div>
         </div>
       </div>
@@ -174,6 +177,77 @@
         </div>
       </div>
 
+      <!-- FG Kicking Minigame Overlay -->
+      <div id="fg-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="fg-title">
+        <div class="overlay-card fg-card">
+          <div class="cheer-top-bar fg-top-bar">
+            <div class="cheer-title-group">
+              <h2 id="fg-title" class="cheer-heading">FG KICKING</h2>
+              <span class="cheer-subtitle">AIM • MAX POWER • CONTACT — 20 TO 65 YARDS</span>
+            </div>
+            <div class="cheer-metrics">
+              <div class="cheer-metric">
+                <span class="cheer-metric-label">DIST</span>
+                <span id="fg-dist" class="cheer-metric-value">20 YD</span>
+              </div>
+              <div class="cheer-metric">
+                <span class="cheer-metric-label">MADE</span>
+                <span id="fg-made" class="cheer-metric-value">0</span>
+              </div>
+              <div class="cheer-metric">
+                <span class="cheer-metric-label">BEST</span>
+                <span id="fg-best" class="cheer-metric-value">--</span>
+              </div>
+              <button id="fg-close-btn" class="hud-btn" type="button">MENU</button>
+            </div>
+          </div>
+
+          <div class="fg-banner">
+            <div id="fg-status" class="fg-status" data-tone="aim">20-YARD FIELD GOAL — LOCK AIM</div>
+            <div id="fg-substatus" class="fg-substatus">TAP WHEN THE ARROW POINTS THROUGH THE UPRIGHTS</div>
+            <div class="fg-badges" aria-label="Kick accuracy ratings">
+              <span id="fg-badge-aim" class="fg-badge">AIM: --</span>
+              <span id="fg-badge-power" class="fg-badge">PWR: --</span>
+              <span id="fg-badge-contact" class="fg-badge">CNT: --</span>
+            </div>
+          </div>
+
+          <div class="fg-stage">
+            <div class="fg-canvas-wrap">
+              <canvas id="fg-canvas" aria-label="Field Goal Kicking Field"></canvas>
+            </div>
+
+            <div id="fg-meter-wrap" class="fg-meter-wrap" data-phase="aim" aria-label="Power and Contact Meter">
+              <div class="fg-meter-label fg-meter-label-top">MAX</div>
+              <div class="fg-meter-track">
+                <div class="fg-meter-overzone" aria-hidden="true"></div>
+                <div class="fg-meter-max-line" aria-hidden="true"></div>
+                <div class="fg-meter-contact-zone" aria-hidden="true"></div>
+                <div class="fg-meter-contact-line" aria-hidden="true"></div>
+                <div id="fg-meter-fill" class="fg-meter-fill"></div>
+                <div id="fg-meter-power-mark" class="fg-meter-mark fg-meter-mark-power hidden"></div>
+                <div id="fg-meter-contact-mark" class="fg-meter-mark fg-meter-mark-contact hidden"></div>
+                <div id="fg-meter-needle" class="fg-meter-needle"></div>
+              </div>
+              <div class="fg-meter-label fg-meter-label-bottom">CONTACT</div>
+            </div>
+          </div>
+
+          <button id="fg-action-btn" class="fg-action-btn" type="button" data-tone="aim">
+            <span id="fg-action-label" class="fg-action-label">LOCK AIM</span>
+            <span id="fg-action-hint" class="fg-action-hint">TAP / SPACE</span>
+          </button>
+
+          <div id="fg-result-bar" class="cheer-result-bar hidden">
+            <div id="fg-result-text" class="cheer-result-text"></div>
+            <div class="end-actions">
+              <button id="fg-play-again-btn" class="primary-btn" type="button">PLAY AGAIN</button>
+              <button id="fg-menu-btn" class="secondary-btn" type="button">MAIN MENU</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Pause Overlay -->
       <div id="pause-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="overlay-card pause-card">
@@ -212,13 +286,14 @@
     </footer>
   </div>
 
-  <script src="js/config.js?v=1.11"></script>
-  <script src="js/playbook.js?v=1.11"></script>
-  <script src="js/audio.js?v=1.11"></script>
-  <script src="js/entities.js?v=1.11"></script>
-  <script src="js/renderer.js?v=1.11"></script>
-  <script src="js/cheer.js?v=1.11"></script>
-  <script src="js/game.js?v=1.11"></script>
+  <script src="js/config.js?v=1.12"></script>
+  <script src="js/playbook.js?v=1.12"></script>
+  <script src="js/audio.js?v=1.12"></script>
+  <script src="js/entities.js?v=1.12"></script>
+  <script src="js/renderer.js?v=1.12"></script>
+  <script src="js/cheer.js?v=1.12"></script>
+  <script src="js/fg.js?v=1.12"></script>
+  <script src="js/game.js?v=1.12"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       window.addEventListener('load', () => {

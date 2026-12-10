@@ -809,11 +809,18 @@ body {
   border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
 
+.menu-minigame-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
 .menu-minigame-btn {
   width: 100%;
-  padding: 11px 20px;
+  padding: 11px 14px;
   font-size: 12px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
 }
 
 .cheer-card {
@@ -1359,5 +1366,377 @@ body {
 
   .cheer-tag-key {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   FG Kicking Minigame
+   ========================================================================== */
+
+.fg-card {
+  width: min(720px, 95vw);
+  min-width: 0;
+  padding: 20px 24px 20px;
+  gap: 12px;
+  max-height: 95dvh;
+  overflow-y: auto;
+}
+
+.fg-top-bar {
+  padding-bottom: 10px;
+}
+
+.fg-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.fg-status {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffffff;
+  text-align: center;
+  transition: color 0.14s ease;
+}
+
+.fg-status[data-tone="aim"] {
+  color: #38bdf8;
+}
+
+.fg-status[data-tone="power"] {
+  color: #eab308;
+}
+
+.fg-status[data-tone="contact"] {
+  color: #22c55e;
+}
+
+.fg-status[data-tone="flight"] {
+  color: #ffffff;
+}
+
+.fg-status[data-tone="success"] {
+  color: #22c55e;
+}
+
+.fg-status[data-tone="error"] {
+  color: #ef4444;
+}
+
+.fg-substatus {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.54);
+  text-transform: uppercase;
+  text-align: center;
+  min-height: 15px;
+}
+
+.fg-badges {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.fg-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 3px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fg-badge.is-set {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.fg-stage {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  width: 100%;
+  height: min(440px, 50dvh);
+  min-height: 270px;
+}
+
+.fg-canvas-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: #000000;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#fg-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Vertical Power & Contact Bar */
+.fg-meter-wrap {
+  flex: 0 0 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.fg-meter-wrap[data-phase="power"] {
+  border-color: rgba(234, 179, 8, 0.72);
+  box-shadow: 0 0 18px rgba(234, 179, 8, 0.22);
+}
+
+.fg-meter-wrap[data-phase="contact"] {
+  border-color: rgba(34, 197, 94, 0.8);
+  box-shadow: 0 0 20px rgba(34, 197, 94, 0.28);
+}
+
+.fg-meter-label {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.fg-meter-label-top {
+  color: #eab308;
+}
+
+.fg-meter-label-bottom {
+  color: #22c55e;
+}
+
+.fg-meter-track {
+  position: relative;
+  flex: 1 1 auto;
+  width: 28px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+/* Thin red over-swing zone above the 90% MAX line */
+.fg-meter-overzone {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 10%;
+  background: rgba(239, 68, 68, 0.24);
+  pointer-events: none;
+}
+
+/* Bright MAX target line at 90% from bottom */
+.fg-meter-max-line {
+  position: absolute;
+  bottom: 90%;
+  left: 0;
+  right: 0;
+  height: 3px;
+  transform: translateY(50%);
+  background: #eab308;
+  box-shadow: 0 0 8px rgba(234, 179, 8, 0.9);
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Contact sweet spot band near bottom (centered at 11%) */
+.fg-meter-contact-zone {
+  position: absolute;
+  bottom: 4%;
+  left: 0;
+  right: 0;
+  height: 14%;
+  background: rgba(34, 197, 94, 0.22);
+  pointer-events: none;
+}
+
+.fg-meter-contact-line {
+  position: absolute;
+  bottom: 11%;
+  left: 0;
+  right: 0;
+  height: 3px;
+  transform: translateY(50%);
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.9);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.fg-meter-fill {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 0%;
+  background: linear-gradient(to top, #22c55e 0%, #38bdf8 48%, #eab308 88%, #ef4444 100%);
+  opacity: 0.78;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.fg-meter-needle {
+  position: absolute;
+  bottom: 0%;
+  left: -2px;
+  right: -2px;
+  height: 4px;
+  transform: translateY(50%);
+  background: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.95);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.fg-meter-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  transform: translateY(50%);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.fg-meter-mark.hidden {
+  display: none;
+}
+
+.fg-meter-mark-power {
+  background: #fde047;
+}
+
+.fg-meter-mark-contact {
+  background: #4ade80;
+}
+
+/* Big Bottom Contact / Action Button */
+.fg-action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  padding: 14px 20px;
+  background: #ffffff;
+  color: #000000;
+  border: 2px solid #ffffff;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  transition: transform 0.08s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.fg-action-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.fg-action-btn[data-tone="aim"] {
+  background: #38bdf8;
+  border-color: #7dd3fc;
+  color: #000000;
+}
+
+.fg-action-btn[data-tone="power"] {
+  background: #eab308;
+  border-color: #fde047;
+  color: #000000;
+}
+
+.fg-action-btn[data-tone="contact"] {
+  background: #22c55e;
+  border-color: #86efac;
+  color: #000000;
+  box-shadow: 0 0 22px rgba(34, 197, 94, 0.45);
+}
+
+.fg-action-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.6);
+  box-shadow: none;
+}
+
+.fg-action-label {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1.1;
+}
+
+.fg-action-hint {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  opacity: 0.72;
+  text-transform: uppercase;
+  min-height: 12px;
+}
+
+@media (max-width: 720px) {
+  .fg-card {
+    padding: 12px 12px 14px;
+    gap: 8px;
+  }
+
+  .fg-stage {
+    gap: 10px;
+    height: min(390px, 47dvh);
+    min-height: 240px;
+  }
+
+  .fg-meter-wrap {
+    flex: 0 0 58px;
+    padding: 6px 4px;
+  }
+
+  .fg-meter-track {
+    width: 24px;
+  }
+
+  .fg-status {
+    font-size: 13px;
+  }
+
+  .fg-substatus {
+    font-size: 10px;
+  }
+
+  .fg-action-btn {
+    padding: 13px 16px;
+  }
+
+  .fg-action-label {
+    font-size: 15px;
   }
 }

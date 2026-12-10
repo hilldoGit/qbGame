@@ -91,6 +91,7 @@
       this.practiceCoverageSelect = document.getElementById('practice-coverage-select');
       this.startGameBtn = document.getElementById('start-game-btn');
       this.openCheerBtn = document.getElementById('open-cheer-btn');
+      this.openFgBtn = document.getElementById('open-fg-btn');
 
       // Pause screen elements
       this.pauseOverlayEl = document.getElementById('pause-overlay');
@@ -114,6 +115,12 @@
       this.audio = new SoundEngine();
       this.cheerMinigame = global.QBCheer
         ? new global.QBCheer.CheerMinigame({
+            audio: this.audio,
+            onExit: () => this._showMenu(),
+          })
+        : null;
+      this.fgMinigame = global.QBFG
+        ? new global.QBFG.FgMinigame({
             audio: this.audio,
             onExit: () => this._showMenu(),
           })
@@ -365,6 +372,13 @@
         });
       }
 
+      if (this.openFgBtn && this.fgMinigame) {
+        this.openFgBtn.addEventListener('click', () => {
+          this.menuOverlayEl.classList.add('hidden');
+          this.fgMinigame.open();
+        });
+      }
+
       this.playAgainBtn.addEventListener('click', () => {
         this._startSession();
       });
@@ -433,7 +447,10 @@
         return;
       }
 
-      if (this.cheerMinigame && this.cheerMinigame.isActive()) {
+      if (
+        (this.cheerMinigame && this.cheerMinigame.isActive()) ||
+        (this.fgMinigame && this.fgMinigame.isActive())
+      ) {
         return;
       }
 
