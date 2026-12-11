@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '1.13',
+    VERSION: '1.14',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -78,6 +78,9 @@
     OUTER_Z_MIN: 2.0,            // Off-target tolerance height min (feet)
     OUTER_Z_MAX: 8.0,            // Off-target tolerance height max (feet)
     IDEAL_Z: 5.0,                // Feet
+    IN_STRIDE_MAX_YDS: 10.0,     // Max extra YAC yards when catching at full vertical speed
+    IN_STRIDE_LATERAL_MULT: 0.5, // Side-to-side catches receive 50% of the vertical bonus
+    IN_STRIDE_MIN_YDS: 0.4,      // Minimum YAC yards to trigger visible run-after-catch
   };
 
   const SCORING = {

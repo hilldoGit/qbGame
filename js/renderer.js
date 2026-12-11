@@ -157,8 +157,16 @@
         this._drawLaserRobot(ctx, state.laserRobot);
       }
 
+      if (state.phase === 'YAC_RUN' && state.yac) {
+        this._drawYacTrail(ctx, state.yac);
+      }
+
       this._drawDefenders(ctx, state);
       this._drawPlayers(ctx, state);
+
+      if (state.phase === 'YAC_RUN' && state.yac) {
+        this._drawYacCarrierOverlay(ctx, state.yac);
+      }
 
       if (state.pumpFakeFx && state.phase === 'PLAYING') {
         this._drawPumpFakeFx(ctx, state.qb, state.pumpFakeFx);
@@ -734,6 +742,61 @@
       }
     }
 
+    _drawYacTrail(ctx, yac) {
+      if (!yac.trail || yac.trail.length < 2) return;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.72)';
+      ctx.lineWidth = Math.max(2.2, this.scale * 0.24);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.setLineDash([Math.max(4, this.scale * 0.45), Math.max(3, this.scale * 0.3)]);
+      ctx.beginPath();
+      yac.trail.forEach((pt, idx) => {
+        const p = this.worldToCanvas(pt.x, pt.y);
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    _drawYacCarrierOverlay(ctx, yac) {
+      const wr = yac.wr;
+      if (!wr) return;
+      const pos = this.worldToCanvas(wr.x, wr.y);
+      const r = wr.radius * this.scale;
+      const gained = Math.max(0, wr.y - yac.startY);
+
+      ctx.save();
+      // Glowing green stride ring around the ball carrier
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, r + 3.5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Football tucked on the running receiver
+      const heldX = pos.x + r * 0.85;
+      const heldY = pos.y - r * 0.35;
+      ctx.beginPath();
+      ctx.ellipse(heldX, heldY, r * 0.42, r * 0.26, -Math.PI / 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Live In-Stride YAC counter above the runner
+      const fontSize = Math.max(7, Math.round(this.scale * 0.78));
+      ctx.font = `800 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = '#22c55e';
+      ctx.fillText(`IN STRIDE +${gained.toFixed(1)} YDS`, pos.x, pos.y - r - 6);
+      ctx.restore();
+    }
+
     _drawPumpFakeFx(ctx, qb, fx) {
       const pos = this.worldToCanvas(qb.x, qb.y);
       const progress = 1 - fx.timer / fx.duration;
@@ -1252,11 +1315,12 @@
       if (result.type === 'COMPLETE' && result.breakdown) {
         const b = result.breakdown;
         const bonusNote = b.topLineBonus ? ' (50YD MAX)' : '';
+        const yacNote = b.yacYards >= 0.4 ? ` (+${b.yacYards.toFixed(1)} YAC)` : '';
         const tdNote = b.tdBonus > 0 ? `  •  TD +${b.tdBonus.toLocaleString()}` : '';
         const windNote = b.windBonus > 0 ? `  •  WIND +${b.windBonus}` : '';
         const laserNote = b.superDefenderBonus > 0 ? `  •  LASER +${b.superDefenderBonus}` : '';
         const typeTag = result.throwType ? `${result.throwType}  •  ` : '';
-        const detail = `${typeTag}${b.yards.toFixed(1)} YDS  •  DIST +${b.distancePoints}${bonusNote}  •  ACC +${b.accuracyPoints}${laserNote}${tdNote}${windNote}`;
+        const detail = `${typeTag}${b.yards.toFixed(1)} YDS${yacNote}  •  DIST +${b.distancePoints}${bonusNote}  •  ACC +${b.accuracyPoints}${laserNote}${tdNote}${windNote}`;
         ctx.font = `600 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
         ctx.fillText(detail, cx, cy + bandH * 0.21, maxTextW);

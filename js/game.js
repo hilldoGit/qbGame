@@ -197,6 +197,7 @@
         snapTimestamp: 0,
         resultTimestamp: 0,
         ball: null,
+        yac: null,
         targetPoint: null,
         hoverPoint: null,
         throwCharge: null, // { startTime, x, y, loft }
@@ -617,6 +618,10 @@
         cam.targetZoom = 2.15;
         cam.targetX = focusX;
         cam.targetY = focusY;
+      } else if (phase === 'YAC_RUN' && this.state.yac && this.state.yac.wr) {
+        cam.targetZoom = 2.15;
+        cam.targetX = this.state.yac.wr.x;
+        cam.targetY = this.state.yac.wr.y;
       } else if (phase === 'TURN_RESULT' && ball) {
         const imp = lastResult && lastResult.impactPoint
           ? lastResult.impactPoint
@@ -666,6 +671,7 @@
       this.qb.x = DEFAULT_QB.x;
       this.qb.y = DEFAULT_QB.y;
       this.state.ball = null;
+      this.state.yac = null;
       this.state.targetPoint = null;
       this.state.throwCharge = null;
       this.state.lastResult = null;
@@ -1327,6 +1333,7 @@
       this.state.playName = playData.playSpec.name;
       this.state.playFormation = playData.playSpec.formation || null;
       this.state.ball = null;
+      this.state.yac = null;
       this.state.targetPoint = null;
       this.state.throwCharge = null;
       this.state.lastResult = null;
@@ -1447,6 +1454,7 @@
       this.state.phase = 'HURRY_UP';
       this._resetCamera(false);
       this.state.ball = null;
+      this.state.yac = null;
       this.state.targetPoint = null;
       this.state.throwCharge = null;
       this.state.lastResult = null;
@@ -1877,6 +1885,7 @@
 
     _resolveTurn(result) {
       this.state.phase = 'TURN_RESULT';
+      this.state.yac = null;
       this.state.throwCharge = null;
       this.state.resultTimestamp = performance.now();
 
@@ -2347,6 +2356,8 @@
           this.state.coverageRevealed = true;
         }
         this._stepBallFlight(dt);
+      } else if (this.state.phase === 'YAC_RUN') {
+        this._updateYacRun(dt);
       }
 
       this._updateCamera(dt);
@@ -2668,6 +2679,9 @@
               catchY: wr.y,
               ballX: ball.x,
               ballY: ball.y,
+              speedFactor: wr.isMoving ? wr.lastSpeedFactor : 0,
+              dirX: wr.dirX,
+              dirY: wr.dirY,
             };
           } else if (wr.bestApproach) {
             if (this._attemptReceiverCatch(wr, wr.bestApproach)) {
@@ -2850,40 +2864,45 @@
       }
 
       if (Math.random() <= probability) {
+        const playableTopY = this._getPlayableTopY();
         const yardsToGoal = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
-        const isTouchdown =
+        const alreadyTd =
           this.state.mode === 'drill' &&
           (catchY >= yardsToGoal - 0.35 ||
             this.state.yardLine + Math.round(catchY) >= GAME.DRILL_GOAL_LINE_YARD);
 
-        const scoring = this._computeScore(catchY, dist, z, isTouchdown);
-        const callouts = [];
-        if (isTouchdown) callouts.push('TOUCHDOWN! +2,500');
-        if (scoring.total >= 940 && !isTouchdown) callouts.push('PERFECT DIME!');
-        if (scoring.topLineBonus && !isTouchdown) callouts.push('DEEP BOMB!');
-        if (minDefDist < 2.75) callouts.push('THREADED THE NEEDLE!');
-        if (this.state.isBlitz) callouts.push('BEAT THE BLITZ!');
-        if (wr.pressOutcome === 'beat_press') callouts.push('BEAT THE PRESS!');
+        const rawYac = alreadyTd ? 0 : this._computeInStrideYards(sample);
+        const maxRunY =
+          this.state.mode === 'drill'
+            ? Math.min(playableTopY - 0.5, yardsToGoal + 1.5)
+            : playableTopY - 0.25;
+        const targetY = clamp(wr.y + rawYac, wr.y, Math.max(wr.y, maxRunY));
+        const plannedYac = Math.max(0, targetY - wr.y);
 
-        const placementZone =
-          dist <= CATCH.ON_TARGET_RADIUS
-            ? { label: 'GREEN ZONE', color: '#22c55e' }
-            : dist <= CATCH.MID_ZONE_RADIUS
-              ? { label: 'YELLOW ZONE', color: '#eab308' }
-              : { label: 'RED ZONE', color: '#ef4444' };
+        if (plannedYac >= CATCH.IN_STRIDE_MIN_YDS) {
+          const minX = FIELD.SIDELINE_INBOUND_PAD;
+          const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+          const driftX = (sample.dirX || 0) * Math.min(2.4, plannedYac * 0.32);
+          const targetX = clamp(wr.x + driftX, minX, maxX);
 
-        this._resolveTurn({
-          type: 'COMPLETE',
-          label: isTouchdown ? 'TOUCHDOWN!!' : 'COMPLETE!',
-          isTouchdown,
-          points: scoring.total,
-          catcherId: wr.id,
-          breakdown: scoring,
-          placementZone,
-          callouts: callouts.slice(0, 2),
-          throwType: this.state.ball ? this.state.ball.throwType : 'BULLET',
-          impactPoint: { x: ballX, y: ballY },
-        });
+          this.state.phase = 'YAC_RUN';
+          this.state.yac = {
+            wr,
+            startX: wr.x,
+            startY: wr.y,
+            targetX,
+            targetY,
+            plannedYac,
+            trail: [{ x: wr.x, y: wr.y }],
+            trailTimer: 0,
+            sample,
+            minDefDist,
+            throwType: this.state.ball ? this.state.ball.throwType : 'BULLET',
+          };
+          return true;
+        }
+
+        this._finalizeCompletion(wr, sample, minDefDist, 0);
         return true;
       }
 
@@ -2901,7 +2920,126 @@
       return false;
     }
 
-    _computeScore(catchY, dist, z, isTouchdown = false) {
+    _computeInStrideYards(sample) {
+      const speedFactor = clamp(sample.speedFactor || 0, 0, 1);
+      const dirY = Number.isFinite(sample.dirY) ? sample.dirY : 0;
+      if (speedFactor <= 0.05 || dirY < -0.15) {
+        return 0;
+      }
+      // Full 100% bonus (up to 10 yds) running vertically downfield; 50% (up to 5 yds) side-to-side
+      const dirMult =
+        CATCH.IN_STRIDE_LATERAL_MULT +
+        (1 - CATCH.IN_STRIDE_LATERAL_MULT) * clamp(dirY, 0, 1);
+      return CATCH.IN_STRIDE_MAX_YDS * speedFactor * dirMult;
+    }
+
+    _updateYacRun(dt) {
+      const yac = this.state.yac;
+      if (!yac || !yac.wr) return;
+      const wr = yac.wr;
+
+      const dx = yac.targetX - wr.x;
+      const dy = yac.targetY - wr.y;
+      const dist = Math.hypot(dx, dy);
+      const runSpeed = Math.max(8.5, wr.speed * 1.06);
+
+      if (dist > 0.08) {
+        wr.dirX = dx / dist;
+        wr.dirY = dy / dist;
+        const step = Math.min(dist, runSpeed * dt);
+        wr.x += wr.dirX * step;
+        wr.y += wr.dirY * step;
+        wr.isMoving = true;
+      }
+
+      // Defenders give chase toward the ball carrier
+      for (const def of this.state.defenders) {
+        if (def.behavior === 'blitz') continue;
+        const ddx = wr.x - def.x;
+        const ddy = wr.y - def.y;
+        const dDist = Math.hypot(ddx, ddy);
+        if (dDist > def.radius + wr.radius + 0.5) {
+          const step = Math.min(dDist, def.speed * 0.85 * dt);
+          def.x += (ddx / dDist) * step;
+          def.y += (ddy / dDist) * step;
+        }
+      }
+
+      yac.trailTimer += dt;
+      if (yac.trailTimer >= 0.03) {
+        yac.trailTimer = 0;
+        yac.trail.push({ x: wr.x, y: wr.y });
+      }
+
+      const yardsToGoal = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
+      const crossedGoal =
+        this.state.mode === 'drill' && wr.y >= yardsToGoal + 0.35;
+
+      if (dist <= 0.08 || crossedGoal) {
+        if (!crossedGoal) {
+          wr.x = yac.targetX;
+          wr.y = yac.targetY;
+        }
+        wr.isMoving = false;
+        yac.trail.push({ x: wr.x, y: wr.y });
+        const actualYac = Math.max(0, wr.y - yac.startY);
+        this._finalizeCompletion(
+          wr,
+          yac.sample,
+          yac.minDefDist,
+          actualYac,
+          yac.throwType
+        );
+      }
+    }
+
+    _finalizeCompletion(wr, sample, minDefDist, yacYards = 0, throwTypeOverride = null) {
+      const { dist, z, catchY, ballX, ballY } = sample;
+      const finalY = yacYards > 0 ? wr.y : catchY;
+      const finalX = yacYards > 0 ? wr.x : ballX;
+      const impactY = yacYards > 0 ? wr.y : ballY;
+
+      const yardsToGoal = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
+      const isTouchdown =
+        this.state.mode === 'drill' &&
+        (finalY >= yardsToGoal - 0.35 ||
+          this.state.yardLine + Math.round(finalY) >= GAME.DRILL_GOAL_LINE_YARD);
+
+      const scoring = this._computeScore(finalY, dist, z, isTouchdown, yacYards);
+      const callouts = [];
+      if (isTouchdown) callouts.push('TOUCHDOWN! +2,500');
+      if (yacYards >= 3.0) {
+        callouts.push(`IN STRIDE! +${yacYards.toFixed(1)} YAC`);
+      }
+      if (scoring.total >= 940 && !isTouchdown) callouts.push('PERFECT DIME!');
+      if (scoring.topLineBonus && !isTouchdown) callouts.push('DEEP BOMB!');
+      if (minDefDist < 2.75) callouts.push('THREADED THE NEEDLE!');
+      if (this.state.isBlitz) callouts.push('BEAT THE BLITZ!');
+      if (wr.pressOutcome === 'beat_press') callouts.push('BEAT THE PRESS!');
+
+      const placementZone =
+        dist <= CATCH.ON_TARGET_RADIUS
+          ? { label: 'GREEN ZONE', color: '#22c55e' }
+          : dist <= CATCH.MID_ZONE_RADIUS
+            ? { label: 'YELLOW ZONE', color: '#eab308' }
+            : { label: 'RED ZONE', color: '#ef4444' };
+
+      this._resolveTurn({
+        type: 'COMPLETE',
+        label: isTouchdown ? 'TOUCHDOWN!!' : 'COMPLETE!',
+        isTouchdown,
+        points: scoring.total,
+        catcherId: wr.id,
+        breakdown: scoring,
+        placementZone,
+        callouts: callouts.slice(0, 2),
+        throwType:
+          throwTypeOverride || (this.state.ball ? this.state.ball.throwType : 'BULLET'),
+        impactPoint: { x: finalX, y: impactY },
+      });
+    }
+
+    _computeScore(catchY, dist, z, isTouchdown = false, yacYards = 0) {
       const yards = clamp(catchY, 0, FIELD.PLAYABLE_DEPTH);
       const baseDistPts = Math.round(yards * SCORING.POINTS_PER_YARD);
       const topLineBonus = catchY >= SCORING.TOP_LINE_THRESHOLD_Y ? SCORING.TOP_LINE_BONUS : 0;
@@ -2923,6 +3061,7 @@
 
       return {
         yards,
+        yacYards,
         distancePoints,
         topLineBonus: topLineBonus > 0,
         accuracyPoints,
