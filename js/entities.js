@@ -379,16 +379,22 @@
     /**
      * @param {Object} opts
      * @param {string} opts.id
-     * @param {Receiver} opts.receiver - Assigned receiver
-     * @param {'zone_stay' | 'front' | 'back'} opts.behavior
-     * @param {number} opts.offsetYds - Route offset (+front or -back)
+     * @param {Receiver|null} [opts.receiver] - Assigned receiver (null for free zone/blitzer)
+     * @param {'zone_stay' | 'front' | 'back' | 'zone' | 'blitz'} opts.behavior
+     * @param {'cb' | 'lb' | 'safety' | 'blitzer'} [opts.role]
+     * @param {number} [opts.offsetYds] - Route offset (+front or -back)
      * @param {number} opts.startX
      * @param {number} opts.startY
+     * @param {number} [opts.speed]
+     * @param {number} [opts.zoneDropYds]
+     * @param {number} [opts.zoneRadius]
+     * @param {number} [opts.zoneShadowMaxSec]
      */
     constructor(opts) {
       this.id = opts.id;
-      this.receiver = opts.receiver;
+      this.receiver = opts.receiver || null;
       this.behavior = opts.behavior;
+      this.role = opts.role || (opts.behavior === 'blitz' ? 'blitzer' : 'cb');
       this.offsetYds = opts.offsetYds || 0;
       this.radius = DEFENSE.DEFENDER_RADIUS;
 
@@ -399,12 +405,53 @@
 
       this.x = this.startX;
       this.y = this.startY;
-      this.speed = Math.max(8.8, opts.receiver.speed * 1.08);
+      this.speed =
+        opts.speed ||
+        (this.receiver
+          ? Math.max(8.8, this.receiver.speed * 1.08)
+          : this.role === 'lb'
+            ? DEFENSE.ZONE_LB_SPEED
+            : DEFENSE.ZONE_SAFETY_SPEED);
 
       // Gentle drift target for 'zone_stay' (green coverage defender who doesn't follow)
       const driftDirX = this.startX > FIELD.WIDTH / 2 ? -1 : 1;
       this.zoneTargetX = clamp(this.startX + driftDirX * 2.2, minX, maxX);
       this.zoneTargetY = clamp(this.startY + 2.5, 2.0, 10.0);
+
+      // Dynamic zone coverage state (for leftover LBs & Safeties)
+      const defaultDrop =
+        this.role === 'lb' ? DEFENSE.ZONE_LB_DROP_YDS : DEFENSE.ZONE_SAFETY_DROP_YDS;
+      this.zoneDropYds = opts.zoneDropYds ?? defaultDrop;
+      this.zoneRadius =
+        opts.zoneRadius ??
+        (this.role === 'lb' ? DEFENSE.ZONE_LB_RADIUS : DEFENSE.ZONE_SAFETY_RADIUS);
+      this.zoneShadowMaxSec =
+        opts.zoneShadowMaxSec ??
+        (this.role === 'lb'
+          ? DEFENSE.ZONE_LB_SHADOW_MAX_SEC
+          : DEFENSE.ZONE_SAFETY_SHADOW_MAX_SEC);
+      this.zoneAnchorX = this.startX;
+      this.zoneAnchorY = clamp(
+        this.startY + this.zoneDropYds,
+        2.5,
+        FIELD.PLAYABLE_DEPTH - 1.5
+      );
+      this.zonePhase = 'drop'; // 'drop' | 'cover' | 'return' | 'chase_ball'
+      this.zoneTargetWr = null;
+      this.zoneShadowTimer = 0;
+      this.zoneCooldownWrId = null;
+      this.zoneCooldownTimer = 0;
+      this.zoneBallReactTimer = 0;
+
+      // Blitzer state (timed to reach QB as blitz timer expires)
+      this.blitzTargetX = FIELD.WIDTH / 2;
+      this.blitzTargetY = -5.5;
+      this.blitzSpeed = 6.0;
+      this.blitzActive = false;
+
+      // Front-defender post-throw reaction state (difficulty-scaled delay)
+      this.frontReactTimer = 0;
+      this.frontReactActive = false;
 
       // Per-throw play & ball-tracking state
       this.attemptedPlay = false;
@@ -422,6 +469,24 @@
       this.freezeTimer = 0;
     }
 
+    initBlitz(qb, sackDuration) {
+      if (this.behavior !== 'blitz' || !qb) return;
+      this.blitzTargetX = qb.x;
+      this.blitzTargetY = qb.y;
+      const dx = qb.x - this.x;
+      const dy = qb.y - this.y;
+      const contactDist = Math.max(0, Math.hypot(dx, dy) - (qb.radius + this.radius * 0.35));
+      const dur = Math.max(0.25, sackDuration);
+      this.blitzSpeed = Math.max(2.5, contactDist / dur);
+      this.blitzActive = true;
+    }
+
+    startFrontThrowReaction(delaySec) {
+      if (this.behavior !== 'front' || !this.receiver) return;
+      this.frontReactTimer = Math.max(0, delaySec);
+      this.frontReactActive = false;
+    }
+
     resetThrowState() {
       this.attemptedPlay = false;
       this.bestApproach = null;
@@ -430,14 +495,12 @@
       this.turnTimer = 0;
       this.turnDuration = 0;
       this.turnMinSpeedFactor = 1;
+      this.frontReactTimer = 0;
+      this.frontReactActive = false;
+      this.zoneBallReactTimer = DEFENSE.ZONE_BALL_CHASE_DELAY;
     }
 
-    startBallTrack(targetX, targetY) {
-      const minX = FIELD.SIDELINE_INBOUND_PAD;
-      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
-      const tx = clamp(targetX, minX, maxX);
-      const ty = targetY;
-
+    _applyTurnPenaltyToPoint(tx, ty) {
       const dx = tx - this.x;
       const dy = ty - this.y;
       const dist = Math.hypot(dx, dy);
@@ -455,11 +518,20 @@
           this.turnMinSpeedFactor = clamp(1.0 - 0.62 * sharpness * agilityFactor, 0.2, 0.92);
         }
       }
+    }
 
+    startBallTrack(targetX, targetY) {
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      const tx = clamp(targetX, minX, maxX);
+      const ty = targetY;
+
+      this._applyTurnPenaltyToPoint(tx, ty);
       this.ballTrackTarget = { x: tx, y: ty };
     }
 
     isEligible(maxPlayableY = FIELD.PLAYABLE_DEPTH) {
+      if (this.behavior === 'blitz') return false;
       return (
         this.x >= 0 &&
         this.x <= FIELD.WIDTH &&
@@ -467,7 +539,130 @@
       );
     }
 
-    update(dt) {
+    _stepTurnSpeedFactor(dt) {
+      if (this.turnTimer > 0 && this.turnDuration > 0) {
+        this.turnTimer = Math.max(0, this.turnTimer - dt);
+        const progress = 1 - this.turnTimer / this.turnDuration;
+        const eased = progress * progress * (3 - 2 * progress);
+        return this.turnMinSpeedFactor + (1 - this.turnMinSpeedFactor) * eased;
+      }
+      return 1.0;
+    }
+
+    _moveToward(tx, ty, speed, dt, clampX = true) {
+      const dx = tx - this.x;
+      const dy = ty - this.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.08) {
+        this.dirX = dx / dist;
+        this.dirY = dy / dist;
+        const step = Math.min(dist, speed * dt);
+        this.x += this.dirX * step;
+        this.y += this.dirY * step;
+        this.isMoving = step > 1e-4;
+      } else {
+        this.isMoving = false;
+      }
+      if (clampX) {
+        this.x = clamp(
+          this.x,
+          FIELD.SIDELINE_INBOUND_PAD,
+          FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD
+        );
+      }
+    }
+
+    _updateZone(dt, context) {
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      const playableTopY = (context && context.playableTopY) || FIELD.PLAYABLE_DEPTH;
+      const anchorY = Math.min(this.zoneAnchorY, playableTopY - 1.5);
+      const ball = context && context.ball;
+      const receivers = (context && context.receivers) || [];
+
+      if (this.zoneCooldownTimer > 0) {
+        this.zoneCooldownTimer = Math.max(0, this.zoneCooldownTimer - dt);
+        if (this.zoneCooldownTimer <= 0) {
+          this.zoneCooldownWrId = null;
+        }
+      }
+
+      // When ball is thrown, chase toward where the ball is going
+      if (ball) {
+        if (this.zoneBallReactTimer > 0) {
+          this.zoneBallReactTimer = Math.max(0, this.zoneBallReactTimer - dt);
+        } else {
+          const pred = ball.getPredictedLandingPoint();
+          const tx = clamp(pred.x, minX, maxX);
+          const ty = clamp(pred.y, 0.5, playableTopY);
+          if (this.zonePhase !== 'chase_ball') {
+            this.zonePhase = 'chase_ball';
+            this._applyTurnPenaltyToPoint(tx, ty);
+          }
+          const speedFactor = this._stepTurnSpeedFactor(dt);
+          this._moveToward(tx, ty, this.speed * DEFENSE.ZONE_BALL_CHASE_SPEED_MULT * speedFactor, dt);
+          return;
+        }
+      }
+
+      // Check if currently shadowing a receiver in our zone
+      if (this.zonePhase === 'cover' && this.zoneTargetWr) {
+        this.zoneShadowTimer += dt;
+        const wr = this.zoneTargetWr;
+        const wrDistFromAnchor = Math.hypot(wr.x - this.zoneAnchorX, wr.y - anchorY);
+        const expired =
+          this.zoneShadowTimer >= this.zoneShadowMaxSec ||
+          wrDistFromAnchor > this.zoneRadius * 1.25 ||
+          !wr.isEligible(playableTopY);
+
+        if (expired) {
+          this.zoneCooldownWrId = wr.id;
+          this.zoneCooldownTimer = 1.2;
+          this.zoneTargetWr = null;
+          this.zoneShadowTimer = 0;
+          this.zonePhase = 'return';
+        } else {
+          const speedFactor = this._stepTurnSpeedFactor(dt);
+          const cushionY = this.role === 'safety' ? 1.4 : 0.7;
+          const tx = clamp(wr.x, minX, maxX);
+          const ty = clamp(wr.y + cushionY, 1.5, playableTopY - 0.5);
+          this._moveToward(tx, ty, this.speed * speedFactor, dt);
+          return;
+        }
+      }
+
+      // Scan for any eligible receiver entering this defender's zone
+      let bestWr = null;
+      let bestDist = this.zoneRadius;
+      for (const wr of receivers) {
+        if (!wr.isEligible(playableTopY)) continue;
+        if (wr.id === this.zoneCooldownWrId) continue;
+        const dAnchor = Math.hypot(wr.x - this.zoneAnchorX, wr.y - anchorY);
+        if (dAnchor < bestDist) {
+          bestDist = dAnchor;
+          bestWr = wr;
+        }
+      }
+
+      if (bestWr) {
+        this.zoneTargetWr = bestWr;
+        this.zoneShadowTimer = 0;
+        this.zonePhase = 'cover';
+        this._applyTurnPenaltyToPoint(bestWr.x, bestWr.y);
+        const speedFactor = this._stepTurnSpeedFactor(dt);
+        this._moveToward(bestWr.x, clamp(bestWr.y + 0.8, 1.5, playableTopY - 0.5), this.speed * speedFactor, dt);
+        return;
+      }
+
+      // Otherwise drop back / return to zone anchor
+      const dropSpeed =
+        this.zonePhase === 'drop'
+          ? this.speed * 0.65
+          : this.speed * DEFENSE.ZONE_RETURN_SPEED_MULT;
+      this._moveToward(this.zoneAnchorX, anchorY, dropSpeed, dt);
+    }
+
+    update(dt, context = null) {
       if (this.freezeTimer > 0) {
         this.freezeTimer = Math.max(0, this.freezeTimer - dt);
         this.isMoving = false;
@@ -477,15 +672,41 @@
       const minX = FIELD.SIDELINE_INBOUND_PAD;
       const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
 
-      if (this.ballTrackTarget) {
-        let speedFactor = 1.0;
-        if (this.turnTimer > 0 && this.turnDuration > 0) {
-          this.turnTimer = Math.max(0, this.turnTimer - dt);
-          const progress = 1 - this.turnTimer / this.turnDuration;
-          const eased = progress * progress * (3 - 2 * progress);
-          speedFactor *=
-            this.turnMinSpeedFactor + (1 - this.turnMinSpeedFactor) * eased;
+      // Blitzer rushes straight toward the QB timed to the blitz sack clock
+      if (this.behavior === 'blitz') {
+        if (context && context.ball) {
+          // Ball is already out; pull up near the pocket
+          this.isMoving = false;
+          return;
         }
+        const qb = context && context.qb;
+        const tx = qb ? qb.x : this.blitzTargetX;
+        const ty = qb ? qb.y : this.blitzTargetY;
+        const stopRadius = qb ? qb.radius + this.radius * 0.35 : 1.1;
+        const dx = tx - this.x;
+        const dy = ty - this.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > stopRadius) {
+          this.dirX = dx / dist;
+          this.dirY = dy / dist;
+          const step = Math.min(dist - stopRadius, this.blitzSpeed * dt);
+          this.x += this.dirX * step;
+          this.y += this.dirY * step;
+          this.isMoving = step > 1e-4;
+        } else {
+          this.isMoving = false;
+        }
+        return;
+      }
+
+      // Dynamic zone linebacker / safety
+      if (this.behavior === 'zone') {
+        this._updateZone(dt, context);
+        return;
+      }
+
+      if (this.ballTrackTarget) {
+        const speedFactor = this._stepTurnSpeedFactor(dt);
         const dx = this.ballTrackTarget.x - this.x;
         const dy = this.ballTrackTarget.y - this.y;
         const dist = Math.hypot(dx, dy);
@@ -523,6 +744,24 @@
       }
 
       const wr = this.receiver;
+      if (!wr) return;
+
+      // Front defender post-throw reaction: after difficulty delay, stop running ahead and work back to WR
+      if (this.behavior === 'front' && context && context.ball) {
+        if (!this.frontReactActive && this.frontReactTimer > 0) {
+          this.frontReactTimer = Math.max(0, this.frontReactTimer - dt);
+          if (this.frontReactTimer <= 0) {
+            this.frontReactActive = true;
+            this._applyTurnPenaltyToPoint(wr.x, wr.y);
+          }
+        }
+        if (this.frontReactActive) {
+          const speedFactor = this._stepTurnSpeedFactor(dt);
+          this._moveToward(wr.x, wr.y, this.speed * speedFactor, dt);
+          return;
+        }
+      }
+
       const wrRouteDist = wr.routeGhostDist;
       let targetPt;
 

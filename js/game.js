@@ -1016,26 +1016,66 @@
       });
       const defenders = [];
 
+      let laserRobot = null;
+      if (this.state.superDefender === 'laser_robot') {
+        const cfg = SUPER_DEFENDERS.LASER_ROBOT;
+        const playableTopY = this._getPlayableTopY();
+        const isStrongSide = Math.random() < 0.5;
+        const xMin = isStrongSide ? cfg.STRONG_X_MIN : cfg.WEAK_X_MIN;
+        const xMax = isStrongSide ? cfg.STRONG_X_MAX : cfg.WEAK_X_MAX;
+        const rx = xMin + Math.random() * (xMax - xMin);
+        const maxSafeY = Math.max(8, Math.min(cfg.SAFETY_MAX_Y, playableTopY - 2));
+        const minSafeY = Math.min(cfg.SAFETY_MIN_Y, maxSafeY);
+        const ry = minSafeY + Math.random() * (maxSafeY - minSafeY);
+        laserRobot = new LaserRobot(rx, ry);
+      }
+
       const practiceLock =
         this.state.mode === 'practice' && this.state.practiceCoverage !== 'auto'
           ? this.state.practiceCoverage
           : null;
 
       if (diffConfig.hasCoverage || practiceLock) {
+        // 11-player defensive budget: 4 invisible pass rushers leave 7 visible positions.
+        // Special defenders (e.g. Laser Robot) occupy 1 of those positions.
+        const totalVisibleSlots = DEFENSE.TOTAL_PLAYERS - DEFENSE.BASE_RUSHERS;
+        const specialSlots = laserRobot ? 1 : 0;
+        let availableSlots = Math.max(0, totalVisibleSlots - specialSlots);
+
+        // On a blitz, reserve 1 linebacker slot to rush the QB
+        const spawnBlitzer = isBlitz && availableSlots > receivers.length;
+        if (spawnBlitzer) {
+          availableSlots -= 1;
+        }
+
+        // Each receiver takes 1 defender, plus 1 extra if double-covered (Red)
+        const maxDoublesByBudget = Math.max(0, availableSlots - receivers.length);
+
         if (practiceLock) {
+          let redAssigned = 0;
           for (const wr of receivers) {
-            wr.coverage = practiceLock === 'press' ? 'yellow' : practiceLock;
+            if (practiceLock === 'red') {
+              if (redAssigned < maxDoublesByBudget) {
+                wr.coverage = 'red';
+                redAssigned += 1;
+              } else {
+                wr.coverage = 'yellow';
+              }
+            } else {
+              wr.coverage = practiceLock === 'press' ? 'yellow' : practiceLock;
+            }
           }
         } else {
-          // Roll coverage per receiver with realistic Red cap
+          // Roll coverage per receiver capped by both difficulty and remaining 11-man budget
           let redCount = 0;
+          const effectiveMaxRed = Math.min(diffConfig.maxRedPerPlay, maxDoublesByBudget);
           const nonRedTotal =
             diffConfig.coverageProbs.yellow + diffConfig.coverageProbs.green;
           const fallbackYellowProb =
             nonRedTotal > 0 ? diffConfig.coverageProbs.yellow / nonRedTotal : 1;
           for (const wr of receivers) {
             let tier = this._rollCoverageTier(diffConfig.coverageProbs);
-            if (tier === 'red' && redCount >= diffConfig.maxRedPerPlay) {
+            if (tier === 'red' && redCount >= effectiveMaxRed) {
               tier = Math.random() < fallbackYellowProb ? 'yellow' : 'green';
             }
             if (tier === 'red') redCount += 1;
@@ -1053,23 +1093,27 @@
           }
         }
 
-        // Spawn realistic pre-snap defenders & optional Press Bump matchups
+        const playableTopY = this._getPlayableTopY();
+
+        // Spawn receiver-assigned defenders (LBs/Safeties can cover TEs in man-to-man)
         receivers.forEach((wr, idx) => {
+          const isTE = wr.role === 'TE';
           if (wr.coverage === 'green') {
             defenders.push(
               new Defender({
                 id: `def-${idx}-zone`,
                 receiver: wr,
+                role: isTE ? 'lb' : 'cb',
                 behavior: 'zone_stay',
                 offsetYds: 0,
                 startX: wr.x + (Math.random() - 0.5) * 1.4,
-                startY: 3.4 + Math.random() * 1.5,
+                startY: isTE ? 4.5 + Math.random() * 1.2 : 3.4 + Math.random() * 1.5,
               })
             );
           } else if (wr.coverage === 'yellow') {
             const tryPress =
               practiceLock === 'press' ||
-              (!practiceLock && Math.random() < DEFENSE.PRESS_CHANCE);
+              (!practiceLock && !isTE && Math.random() < DEFENSE.PRESS_CHANCE);
             if (tryPress) {
               const bumpSuccess = Math.random() < DEFENSE.PRESS_SUCCESS_CHANCE;
               wr.pressOutcome = bumpSuccess ? 'jammed' : 'beat_press';
@@ -1077,6 +1121,7 @@
                 new Defender({
                   id: `def-${idx}-press`,
                   receiver: wr,
+                  role: 'cb',
                   behavior: 'back',
                   offsetYds: bumpSuccess
                     ? DEFENSE.YELLOW_OFFSET_YDS * 0.9
@@ -1087,19 +1132,28 @@
               );
             } else {
               const isFront = Math.random() < 0.5;
+              const teRole = isTE ? (isFront ? 'safety' : 'lb') : 'cb';
+              const startY = isTE
+                ? isFront
+                  ? Math.min(playableTopY - 2, 9.0 + Math.random() * 2.5)
+                  : 4.5 + Math.random() * 1.5
+                : isFront
+                  ? 5.2
+                  : 3.2;
               defenders.push(
                 new Defender({
                   id: `def-${idx}-y`,
                   receiver: wr,
+                  role: teRole,
                   behavior: isFront ? 'front' : 'back',
                   offsetYds: DEFENSE.YELLOW_OFFSET_YDS,
                   startX: wr.x + (Math.random() - 0.5) * 1.0,
-                  startY: isFront ? 5.2 : 3.2,
+                  startY,
                 })
               );
             }
           } else if (wr.coverage === 'red') {
-            const tryPress = !practiceLock && Math.random() < 0.35;
+            const tryPress = !practiceLock && !isTE && Math.random() < 0.35;
             if (tryPress && Math.random() >= DEFENSE.PRESS_SUCCESS_CHANCE) {
               wr.coverage = 'yellow';
               wr.pressOutcome = 'beat_press';
@@ -1107,6 +1161,7 @@
                 new Defender({
                   id: `def-${idx}-press-miss`,
                   receiver: wr,
+                  role: 'cb',
                   behavior: 'back',
                   offsetYds: DEFENSE.PRESS_MISS_OFFSET_YDS,
                   startX: wr.x + (Math.random() - 0.5) * 0.5,
@@ -1121,39 +1176,146 @@
                 new Defender({
                   id: `def-${idx}-r-front`,
                   receiver: wr,
+                  role: 'safety',
                   behavior: 'front',
                   offsetYds: DEFENSE.RED_FRONT_OFFSET_YDS,
                   startX: clamp(wr.x + (Math.random() - 0.5) * 3.0, 2, FIELD.WIDTH - 2),
-                  startY: 10.5 + Math.random() * 3.0,
+                  startY: Math.min(playableTopY - 2, 10.5 + Math.random() * 3.0),
                 })
               );
               defenders.push(
                 new Defender({
                   id: `def-${idx}-r-back`,
                   receiver: wr,
+                  role: isTE ? 'lb' : 'cb',
                   behavior: 'back',
                   offsetYds: DEFENSE.RED_BACK_OFFSET_YDS,
                   startX: wr.x + (Math.random() - 0.5) * 0.8,
-                  startY: tryPress ? 1.65 : 2.8,
+                  startY: isTE ? 4.2 + Math.random() * 1.2 : tryPress ? 1.65 : 2.8,
                 })
               );
             }
           }
         });
-      }
 
-      let laserRobot = null;
-      if (this.state.superDefender === 'laser_robot') {
-        const cfg = SUPER_DEFENDERS.LASER_ROBOT;
-        const playableTopY = this._getPlayableTopY();
-        const isStrongSide = Math.random() < 0.5;
-        const xMin = isStrongSide ? cfg.STRONG_X_MIN : cfg.WEAK_X_MIN;
-        const xMax = isStrongSide ? cfg.STRONG_X_MAX : cfg.WEAK_X_MAX;
-        const rx = xMin + Math.random() * (xMax - xMin);
-        const maxSafeY = Math.max(8, Math.min(cfg.SAFETY_MAX_Y, playableTopY - 2));
-        const minSafeY = Math.min(cfg.SAFETY_MIN_Y, maxSafeY);
-        const ry = minSafeY + Math.random() * (maxSafeY - minSafeY);
-        laserRobot = new LaserRobot(rx, ry);
+        // Spawn the blitzing linebacker (timed to reach the QB as the blitz clock expires)
+        if (spawnBlitzer) {
+          const blitzSide = Math.random() < 0.5 ? -1 : 1;
+          const blitzX = clamp(
+            targetQbX + blitzSide * (3.5 + Math.random() * 4.0),
+            9.0,
+            FIELD.WIDTH - 9.0
+          );
+          const blitzY = DEFENSE.ZONE_LB_DEPTH_Y + (Math.random() - 0.5) * 1.4;
+          defenders.push(
+            new Defender({
+              id: 'def-blitzer',
+              receiver: null,
+              role: 'blitzer',
+              behavior: 'blitz',
+              startX: blitzX,
+              startY: blitzY,
+            })
+          );
+        }
+
+        // Distribute leftover players (up to the 11-man total) into Linebackers and Safeties playing zone
+        const leftoverSlots = Math.max(
+          0,
+          totalVisibleSlots - specialSlots - defenders.length
+        );
+        if (leftoverSlots > 0) {
+          let numSafeties = 0;
+          let numLbs = 0;
+          if (leftoverSlots === 1) {
+            // Single leftover player lines up as a middle-of-the-field safety
+            numSafeties = 1;
+          } else if (leftoverSlots === 2) {
+            if (Math.random() < 0.6) {
+              numSafeties = 1;
+              numLbs = 1;
+            } else {
+              numSafeties = 2;
+            }
+          } else if (leftoverSlots === 3) {
+            if (Math.random() < 0.65) {
+              numSafeties = 2;
+              numLbs = 1;
+            } else {
+              numSafeties = 1;
+              numLbs = 2;
+            }
+          } else {
+            numSafeties = 2;
+            numLbs = leftoverSlots - 2;
+          }
+
+          const safetyBaseY = Math.max(
+            7.5,
+            Math.min(DEFENSE.ZONE_SAFETY_DEPTH_Y, playableTopY - 3.5)
+          );
+          const lbBaseY = Math.max(
+            4.0,
+            Math.min(DEFENSE.ZONE_LB_DEPTH_Y, playableTopY - 5.0)
+          );
+
+          if (numSafeties === 1) {
+            // Single safety always starts in the middle of the field
+            defenders.push(
+              new Defender({
+                id: 'def-safety-mid',
+                receiver: null,
+                role: 'safety',
+                behavior: 'zone',
+                startX: FIELD.WIDTH / 2 + (Math.random() - 0.5) * 1.6,
+                startY: safetyBaseY + (Math.random() - 0.5) * 1.6,
+              })
+            );
+          } else if (numSafeties >= 2) {
+            const safetyXs = [
+              16.5 + (Math.random() - 0.5) * 2.5,
+              FIELD.WIDTH - 16.5 + (Math.random() - 0.5) * 2.5,
+            ];
+            safetyXs.forEach((sx, sIdx) => {
+              defenders.push(
+                new Defender({
+                  id: `def-safety-${sIdx}`,
+                  receiver: null,
+                  role: 'safety',
+                  behavior: 'zone',
+                  startX: sx,
+                  startY: safetyBaseY + (Math.random() - 0.5) * 1.6,
+                })
+              );
+            });
+          }
+
+          const lbXs =
+            numLbs === 1
+              ? [FIELD.WIDTH / 2 + (Math.random() - 0.5) * 4.0]
+              : numLbs === 2
+                ? [
+                    20.0 + (Math.random() - 0.5) * 2.2,
+                    FIELD.WIDTH - 20.0 + (Math.random() - 0.5) * 2.2,
+                  ]
+                : [
+                    17.5 + (Math.random() - 0.5) * 1.8,
+                    FIELD.WIDTH / 2 + (Math.random() - 0.5) * 1.6,
+                    FIELD.WIDTH - 17.5 + (Math.random() - 0.5) * 1.8,
+                  ];
+          for (let lIdx = 0; lIdx < numLbs; lIdx++) {
+            defenders.push(
+              new Defender({
+                id: `def-lb-${lIdx}`,
+                receiver: null,
+                role: 'lb',
+                behavior: 'zone',
+                startX: lbXs[lIdx % lbXs.length],
+                startY: lbBaseY + (Math.random() - 0.5) * 1.2,
+              })
+            );
+          }
+        }
       }
 
       return { playSpec, isBlitz, sackTimer, readDelay, receivers, defenders, laserRobot };
@@ -1513,6 +1675,9 @@
       this._lastCountdownTick = Math.ceil(this.state.sackTimer);
       for (const def of this.state.defenders) {
         def._preSnapTarget = null;
+        if (def.behavior === 'blitz') {
+          def.initBlitz(this.qb, this.state.sackTimer);
+        }
       }
       if (this.state.laserRobot) {
         this.state.laserRobot._preSnapTarget = null;
@@ -1613,7 +1778,7 @@
       };
 
       for (const def of this.state.defenders) {
-        if (def.behavior !== 'zone_stay') {
+        if (def.behavior !== 'zone_stay' && def.behavior !== 'blitz') {
           def.freezeTimer = GAME.PUMP_FAKE_FREEZE_SEC;
         }
       }
@@ -1698,8 +1863,13 @@
         wr.isAdjustingOverlap = false;
         wr.overlapDefender = null;
       }
+      const diffConfig = DIFFICULTIES[this.state.difficulty] || DIFFICULTIES.medium;
+      const frontReactDelay = diffConfig.frontReactDelay ?? 1.5;
       for (const def of this.state.defenders) {
         def.resetThrowState();
+        if (def.behavior === 'front') {
+          def.startFrontThrowReaction(frontReactDelay);
+        }
       }
       this.state.phase = 'BALL_IN_FLIGHT';
       this.audio.playThrow(loftAmount);
@@ -2139,11 +2309,17 @@
         }
         this._lastCountdownTick = currentCeil;
 
+        const defCtx = {
+          qb: this.qb,
+          receivers: this.state.receivers,
+          ball: null,
+          playableTopY: this._getPlayableTopY(),
+        };
         for (const wr of this.state.receivers) {
           wr.update(dt);
         }
         for (const def of this.state.defenders) {
-          def.update(dt);
+          def.update(dt, defCtx);
         }
         if (this.state.laserRobot) {
           this.state.laserRobot.update(dt);
@@ -2186,6 +2362,7 @@
       }
 
       for (const def of this.state.defenders) {
+        if (def.behavior === 'blitz') continue;
         for (const wr of this.state.receivers) {
           const minSep = def.radius + wr.radius + DEFENSE.COLLISION_BUFFER_YDS;
           const dx = def.x - wr.x;
@@ -2317,11 +2494,17 @@
 
         this._triggerBallReactions(ball);
 
+        const defCtx = {
+          qb: this.qb,
+          receivers: this.state.receivers,
+          ball,
+          playableTopY: this._getPlayableTopY(),
+        };
         for (const wr of this.state.receivers) {
           wr.update(step);
         }
         for (const def of this.state.defenders) {
-          def.update(step);
+          def.update(step, defCtx);
         }
         if (this.state.laserRobot) {
           this.state.laserRobot.update(step);

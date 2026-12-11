@@ -689,10 +689,18 @@
         ctx.lineCap = 'round';
         ctx.lineWidth = Math.max(2.2, this.scale * 0.24);
 
+        const isActiveBlitzer =
+          def.behavior === 'blitz' &&
+          (state.phase === 'PLAYING' ||
+            state.phase === 'BALL_IN_FLIGHT' ||
+            state.phase === 'TURN_RESULT');
+
         if (isPlaymaker && state.lastResult.type === 'INTERCEPTION') {
           ctx.strokeStyle = '#ef4444';
         } else if (isPlaymaker) {
           ctx.strokeStyle = '#ffffff';
+        } else if (isActiveBlitzer) {
+          ctx.strokeStyle = 'rgba(248, 130, 130, 0.92)';
         } else {
           ctx.strokeStyle = 'rgba(220, 220, 220, 0.85)';
         }

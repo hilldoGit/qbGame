@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '1.12',
+    VERSION: '1.13',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -92,6 +92,8 @@
   };
 
   const DEFENSE = {
+    TOTAL_PLAYERS: 11,           // Total defenders on the field
+    BASE_RUSHERS: 4,             // Invisible pass rushers on a standard rush (leaves 7 visible)
     READ_DELAY_NORMAL: 1.0,      // Seconds after snap to reveal coverage color
     READ_DELAY_BLITZ: 0.5,       // Faster read reveal during a blitz
     BLITZ_TIME_REDUCTION: 2.0,   // Seconds removed from sack timer on blitz
@@ -110,6 +112,19 @@
     COLLISION_BUFFER_YDS: 0.25,  // Minimum physical buffer beyond sum of radii
     ADJUST_OVERLAP_MOVING_SCORE: 400,  // Min catch score (>400) when defender overlaps WR while moving on adjustment
     ADJUST_OVERLAP_STOPPED_SCORE: 475, // Min catch score (>475) when defender overlaps WR while stopped on adjustment
+    ZONE_LB_DEPTH_Y: 5.5,        // Pre-snap linebacker depth past LOS
+    ZONE_LB_DROP_YDS: 3.0,       // Steps back LB takes into zone after snap
+    ZONE_LB_RADIUS: 8.5,         // Zone awareness radius for LBs
+    ZONE_LB_SHADOW_MAX_SEC: 1.35,// Max time LB shadows a crossing WR before returning to zone
+    ZONE_LB_SPEED: 7.8,          // LB zone movement speed (yds/sec)
+    ZONE_SAFETY_DEPTH_Y: 16.0,   // Pre-snap safety depth past LOS
+    ZONE_SAFETY_DROP_YDS: 3.5,   // Steps back safety takes into deep zone after snap
+    ZONE_SAFETY_RADIUS: 11.5,    // Zone awareness radius for safeties
+    ZONE_SAFETY_SHADOW_MAX_SEC: 1.5, // Max time safety shadows a WR before returning to zone
+    ZONE_SAFETY_SPEED: 8.6,      // Safety zone movement speed (yds/sec)
+    ZONE_RETURN_SPEED_MULT: 0.72,// Speed multiplier when drifting back to zone anchor
+    ZONE_BALL_CHASE_DELAY: 0.15, // Brief read delay before zone defenders break on a thrown ball
+    ZONE_BALL_CHASE_SPEED_MULT: 1.06, // Burst speed multiplier chasing a thrown ball
     COLORS: {
       none: '#ffffff',
       green: '#22c55e',
@@ -128,6 +143,7 @@
       maxRedPerPlay: 0,
       blitzChance: 0,
       blitzGuaranteesGreen: false,
+      frontReactDelay: 2.0,
     },
     easy: {
       id: 'easy',
@@ -138,6 +154,7 @@
       maxRedPerPlay: 1,
       blitzChance: 0,
       blitzGuaranteesGreen: false,
+      frontReactDelay: 2.0,
     },
     medium: {
       id: 'medium',
@@ -148,6 +165,7 @@
       maxRedPerPlay: 2,
       blitzChance: 0.40,
       blitzGuaranteesGreen: true,
+      frontReactDelay: 1.5,
     },
     hard: {
       id: 'hard',
@@ -160,6 +178,7 @@
       blitzGuaranteesGreen: false,
       sackDuration: 4.0,
       blitzSackDuration: 2.5,
+      frontReactDelay: 1.0,
     },
   };
 
