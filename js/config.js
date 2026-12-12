@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '2.0',
+    VERSION: '2.1',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -43,7 +43,7 @@
     full: {
       id: 'full',
       label: 'FULL GAME',
-      description: '4×15:00 quarters vs CPU. 20s runoff outside 2:00, hurry-up under 2:00, punts, FGs, PAT/2-pt & auto-save.',
+      description: '4×15:00 quarters vs CPU. 30s runoff outside 2:00, hurry-up under 2:00, punts, FGs, PAT/2-pt & auto-save.',
     },
     drill: {
       id: 'drill',
@@ -61,7 +61,7 @@
     QUARTER_DURATION: 900.0,     // 15:00 quarters
     OT_DURATION: 600.0,          // 10:00 NFL overtime period
     TWO_MIN_WARNING: 120.0,      // Clean stop at 2:00 in Q2 & Q4
-    CLOCK_RUNOFF_SEC: 20.0,      // Auto runoff when clock is running outside 2:00
+    CLOCK_RUNOFF_SEC: 30.0,      // Auto runoff when clock is running outside 2:00
     KNEEL_RUNOFF_SEC: 38.0,      // Clock burned on a QB kneel
     KNEEL_YARD_LOSS: 1,          // Yards lost on a QB kneel
     TIMEOUTS_PER_HALF: 3,        // 3 timeouts per half per team
