@@ -240,6 +240,7 @@ body {
 .weather-btn,
 .mode-btn,
 .routelines-btn,
+.coveragecolors-btn,
 .superdef-btn {
   flex: 1 1 0;
   padding: 11px 8px;
@@ -258,6 +259,7 @@ body {
 .weather-btn:hover,
 .mode-btn:hover,
 .routelines-btn:hover,
+.coveragecolors-btn:hover,
 .superdef-btn:hover {
   border-color: rgba(255, 255, 255, 0.65);
   color: #ffffff;
@@ -267,6 +269,7 @@ body {
 .weather-btn.active,
 .mode-btn.active,
 .routelines-btn.active,
+.coveragecolors-btn.active,
 .superdef-btn.active {
   background: #ffffff;
   color: #000000;
@@ -692,6 +695,7 @@ body {
   .weather-btn,
   .mode-btn,
   .routelines-btn,
+  .coveragecolors-btn,
   .superdef-btn {
     padding: 10px 6px;
     font-size: 11px;

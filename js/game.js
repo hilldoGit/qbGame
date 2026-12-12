@@ -12,6 +12,7 @@
     DIFFICULTIES,
     WEATHER,
     ROUTE_LINES,
+    COVERAGE_COLORS,
     SUPER_DEFENDERS,
     DEFAULT_QB,
     FORMATIONS,
@@ -84,6 +85,8 @@
       this.weatherDescEl = document.getElementById('weather-desc');
       this.routeLinesButtons = Array.from(document.querySelectorAll('.routelines-btn'));
       this.routeLinesDescEl = document.getElementById('routelines-desc');
+      this.coverageColorsButtons = Array.from(document.querySelectorAll('.coveragecolors-btn'));
+      this.coverageColorsDescEl = document.getElementById('coveragecolors-desc');
       this.superDefButtons = Array.from(document.querySelectorAll('.superdef-btn'));
       this.superDefDescEl = document.getElementById('superdef-desc');
       this.practiceSectionEl = document.getElementById('practice-section');
@@ -131,6 +134,7 @@
       this.selectedDifficulty = 'easy';
       this.selectedWeather = 'off';
       this.selectedRouteLines = 'always';
+      this.selectedCoverageColors = 'on';
       this.selectedSuperDef = 'off';
       this.selectedTurns = GAME.DEFAULT_TURNS;
       this.selectedPracticePlay = 'random';
@@ -149,6 +153,7 @@
         difficulty: 'easy',
         weatherMode: 'off',
         routeLinesMode: 'always',
+        coverageColorsMode: 'on',
         superDefender: 'off',
         practicePlay: 'random',
         practiceCoverage: 'auto',
@@ -196,6 +201,7 @@
         sackTimer: GAME.SACK_DURATION,
         snapTimestamp: 0,
         resultTimestamp: 0,
+        endScreenTimestamp: 0,
         ball: null,
         yac: null,
         targetPoint: null,
@@ -224,6 +230,7 @@
       this._selectDifficulty('easy');
       this._selectWeather('off');
       this._selectRouteLines('always');
+      this._selectCoverageColors('on');
       this._selectSuperDef('off');
       if (this.menuVersionEl && GAME.VERSION) {
         this.menuVersionEl.textContent = `v${GAME.VERSION}`;
@@ -333,6 +340,12 @@
         });
       });
 
+      this.coverageColorsButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectCoverageColors(btn.dataset.coveragecolors);
+        });
+      });
+
       this.superDefButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
           this._selectSuperDef(btn.dataset.superdef);
@@ -381,10 +394,22 @@
       }
 
       this.playAgainBtn.addEventListener('click', () => {
+        if (
+          this.state.phase === 'GAME_OVER' &&
+          performance.now() - this.state.endScreenTimestamp < GAME.END_SCREEN_LOCKOUT_MS
+        ) {
+          return;
+        }
         this._startSession();
       });
 
       this.endMenuBtn.addEventListener('click', () => {
+        if (
+          this.state.phase === 'GAME_OVER' &&
+          performance.now() - this.state.endScreenTimestamp < GAME.END_SCREEN_LOCKOUT_MS
+        ) {
+          return;
+        }
         this._showMenu();
       });
 
@@ -468,6 +493,12 @@
       if (this.state.paused) return;
 
       if ((e.key === 'r' || e.key === 'R') && phase !== 'MENU') {
+        if (
+          phase === 'GAME_OVER' &&
+          performance.now() - this.state.endScreenTimestamp < GAME.END_SCREEN_LOCKOUT_MS
+        ) {
+          return;
+        }
         e.preventDefault();
         this._startSession();
         return;
@@ -557,6 +588,17 @@
         btn.classList.toggle('active', btn.dataset.routelines === modeId);
       });
       this.routeLinesDescEl.textContent = ROUTE_LINES[modeId].description;
+    }
+
+    _selectCoverageColors(modeId) {
+      if (!COVERAGE_COLORS[modeId]) return;
+      this.selectedCoverageColors = modeId;
+      this.coverageColorsButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.coveragecolors === modeId);
+      });
+      if (this.coverageColorsDescEl) {
+        this.coverageColorsDescEl.textContent = COVERAGE_COLORS[modeId].description;
+      }
     }
 
     _selectSuperDef(modeId) {
@@ -682,6 +724,12 @@
       this.state.laserRobot = null;
       this.state.laserFx = null;
       this.state.isBlitz = false;
+      if (this._endLockoutTimer) {
+        clearTimeout(this._endLockoutTimer);
+        this._endLockoutTimer = null;
+      }
+      this.playAgainBtn.disabled = false;
+      this.endMenuBtn.disabled = false;
       this.endOverlayEl.classList.add('hidden');
       if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
       this.menuOverlayEl.classList.remove('hidden');
@@ -812,6 +860,12 @@
     }
 
     _startSession() {
+      if (this._endLockoutTimer) {
+        clearTimeout(this._endLockoutTimer);
+        this._endLockoutTimer = null;
+      }
+      this.playAgainBtn.disabled = false;
+      this.endMenuBtn.disabled = false;
       this.menuOverlayEl.classList.add('hidden');
       this.endOverlayEl.classList.add('hidden');
       if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
@@ -825,6 +879,7 @@
       this.state.difficulty = this.selectedDifficulty;
       this.state.weatherMode = this.selectedWeather;
       this.state.routeLinesMode = this.selectedRouteLines;
+      this.state.coverageColorsMode = this.selectedCoverageColors;
       this.state.superDefender = this.selectedSuperDef;
       this.state.practicePlay = this.selectedPracticePlay;
       this.state.practiceCoverage = this.selectedPracticeCoverage;
@@ -988,13 +1043,13 @@
       const playSpec = this._nextPlaySpec(isAudible, requiredFormation);
 
       // Determine Blitz and pocket timer per difficulty
-      const isBlitz =
+      let isBlitz =
         diffConfig.blitzChance > 0 && Math.random() < diffConfig.blitzChance;
       const baseSack = diffConfig.sackDuration ?? GAME.SACK_DURATION;
       const blitzSack =
         diffConfig.blitzSackDuration ?? (baseSack - DEFENSE.BLITZ_TIME_REDUCTION);
-      const sackTimer = isBlitz ? blitzSack : baseSack;
-      const readDelay = isBlitz
+      let sackTimer = isBlitz ? blitzSack : baseSack;
+      let readDelay = isBlitz
         ? DEFENSE.READ_DELAY_BLITZ
         : DEFENSE.READ_DELAY_NORMAL;
 
@@ -1048,10 +1103,19 @@
         const specialSlots = laserRobot ? 1 : 0;
         let availableSlots = Math.max(0, totalVisibleSlots - specialSlots);
 
-        // On a blitz, reserve 1 linebacker slot to rush the QB
-        const spawnBlitzer = isBlitz && availableSlots > receivers.length;
-        if (spawnBlitzer) {
-          availableSlots -= 1;
+        // On a blitz: with only 3 receivers, defense must rush 6 of 11 (4 invisible + 2 blitzers),
+        // leaving only 5 players to defend the receivers. With 4 receivers, 1 blitzer rushes (5 of 11).
+        const requiredBlitzers = receivers.length === 3 ? 2 : 1;
+        let blitzerCount = 0;
+        if (isBlitz) {
+          if (availableSlots >= receivers.length + requiredBlitzers) {
+            blitzerCount = requiredBlitzers;
+            availableSlots -= blitzerCount;
+          } else {
+            isBlitz = false;
+            sackTimer = baseSack;
+            readDelay = DEFENSE.READ_DELAY_NORMAL;
+          }
         }
 
         // Each receiver takes 1 defender, plus 1 extra if double-covered (Red)
@@ -1204,25 +1268,28 @@
           }
         });
 
-        // Spawn the blitzing linebacker (timed to reach the QB as the blitz clock expires)
-        if (spawnBlitzer) {
-          const blitzSide = Math.random() < 0.5 ? -1 : 1;
-          const blitzX = clamp(
-            targetQbX + blitzSide * (3.5 + Math.random() * 4.0),
-            9.0,
-            FIELD.WIDTH - 9.0
-          );
-          const blitzY = DEFENSE.ZONE_LB_DEPTH_Y + (Math.random() - 0.5) * 1.4;
-          defenders.push(
-            new Defender({
-              id: 'def-blitzer',
-              receiver: null,
-              role: 'blitzer',
-              behavior: 'blitz',
-              startX: blitzX,
-              startY: blitzY,
-            })
-          );
+        // Spawn blitzing linebacker(s) timed to reach the QB as the blitz clock expires
+        if (blitzerCount > 0) {
+          const sides =
+            blitzerCount === 2 ? [-1, 1] : [Math.random() < 0.5 ? -1 : 1];
+          sides.forEach((blitzSide, bIdx) => {
+            const blitzX = clamp(
+              targetQbX + blitzSide * (3.8 + Math.random() * 3.8),
+              9.0,
+              FIELD.WIDTH - 9.0
+            );
+            const blitzY = DEFENSE.ZONE_LB_DEPTH_Y + (Math.random() - 0.5) * 1.4;
+            defenders.push(
+              new Defender({
+                id: blitzerCount === 1 ? 'def-blitzer' : `def-blitzer-${bIdx}`,
+                receiver: null,
+                role: 'blitzer',
+                behavior: 'blitz',
+                startX: blitzX,
+                startY: blitzY,
+              })
+            );
+          });
         }
 
         // Distribute leftover players (up to the 11-man total) into Linebackers and Safeties playing zone
@@ -1662,15 +1729,14 @@
     }
 
     _updateDrillClockHUD() {
+      const clockActive =
+        this.state.drillClockRunning && this.state.phase !== 'TURN_RESULT';
       this.hudClockEl.textContent = formatClock(this.state.drillClock);
-      this.hudClockEl.classList.toggle('stopped', !this.state.drillClockRunning);
-      const isUrgent =
-        this.state.drillClockRunning && this.state.drillClock <= 15;
+      this.hudClockEl.classList.toggle('stopped', !clockActive);
+      const isUrgent = clockActive && this.state.drillClock <= 15;
       this.hudClockEl.classList.toggle('urgent', isUrgent);
       const shouldPulse =
-        this.state.drillClockRunning &&
-        !isUrgent &&
-        (this.state.phase === 'TURN_RESULT' || this.state.phase === 'PRE_SNAP');
+        clockActive && !isUrgent && this.state.phase === 'PRE_SNAP';
       this.hudClockEl.classList.toggle('running-pulse', shouldPulse);
     }
 
@@ -2163,6 +2229,18 @@
         this.turnBreakdownEl.appendChild(pill);
       }
 
+      this.state.endScreenTimestamp = performance.now();
+      this.playAgainBtn.disabled = true;
+      this.endMenuBtn.disabled = true;
+      if (this._endLockoutTimer) {
+        clearTimeout(this._endLockoutTimer);
+      }
+      this._endLockoutTimer = setTimeout(() => {
+        this._endLockoutTimer = null;
+        this.playAgainBtn.disabled = false;
+        this.endMenuBtn.disabled = false;
+      }, GAME.END_SCREEN_LOCKOUT_MS);
+
       this.endOverlayEl.classList.remove('hidden');
     }
 
@@ -2215,12 +2293,13 @@
         }
       }
 
-      // 2-Minute Drill live clock (fast-forwards at 1.5x during HURRY_UP)
+      // 2-Minute Drill live clock (paused on TURN_RESULT score pop-up; resumes on click)
       if (
         this.state.mode === 'drill' &&
         this.state.drillClockRunning &&
         this.state.phase !== 'MENU' &&
-        this.state.phase !== 'GAME_OVER'
+        this.state.phase !== 'GAME_OVER' &&
+        this.state.phase !== 'TURN_RESULT'
       ) {
         const clockScale =
           this.state.phase === 'HURRY_UP' ? GAME.DRILL_HURRY_UP_TIME_SCALE : 1.0;

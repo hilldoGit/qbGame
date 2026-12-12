@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '1.14',
+    VERSION: '1.15',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -22,6 +22,7 @@
     SACK_DURATION: 5.0,          // Base seconds from snap to sack
     SNAP_DEBOUNCE_MS: 175,       // Lockout after snap to prevent double-click throws
     RESULT_DEBOUNCE_MS: 250,     // Brief lockout before clicking to advance from result screen
+    END_SCREEN_LOCKOUT_MS: 900,  // Lockout on finish menu to prevent accidental dismissal
     PHYSICS_SUBSTEP: 0.005,      // 5ms physics substep for accurate catch intersection
     DRILL_DURATION: 120.0,       // 2:00 clock for 2-Minute Drill mode
     DRILL_SACK_TIME_PENALTY: 10, // Extra seconds burned on a sack in 2-Min Drill
@@ -230,6 +231,19 @@
     },
   };
 
+  const COVERAGE_COLORS = {
+    on: {
+      id: 'on',
+      label: 'ON',
+      description: 'Receivers reveal Green / Yellow / Red coverage color after the read delay.',
+    },
+    off: {
+      id: 'off',
+      label: 'OFF',
+      description: 'Receivers stay white — read the defenders yourself with no color hints!',
+    },
+  };
+
   const SUPER_DEFENDERS = {
     BONUS_PER_COMPLETION: 500,
     LASER_ROBOT: {
@@ -280,6 +294,7 @@
     DIFFICULTIES,
     WEATHER,
     ROUTE_LINES,
+    COVERAGE_COLORS,
     SUPER_DEFENDERS,
     DEFAULT_QB,
     FORMATIONS: [],

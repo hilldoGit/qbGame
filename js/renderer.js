@@ -856,9 +856,14 @@
         const r = wr.radius * this.scale;
         const eligible = state.phase === 'HURRY_UP' ? true : wr.isEligible(playableTopY);
 
-        // Color coding reveals on the receiver circle after the read delay
+        // Color coding reveals on the receiver circle after the read delay (unless Coverage Colors is OFF)
         let fillColor = '#ffffff';
-        if (state.coverageRevealed && wr.coverage && DEFENSE.COLORS[wr.coverage]) {
+        if (
+          state.coverageColorsMode !== 'off' &&
+          state.coverageRevealed &&
+          wr.coverage &&
+          DEFENSE.COLORS[wr.coverage]
+        ) {
           fillColor = DEFENSE.COLORS[wr.coverage];
         }
 
@@ -1352,7 +1357,7 @@
         } else if (result.isTouchdown) {
           prompt = `TOUCHDOWN! ${verb} FOR NEXT DRIVE`;
         } else if (result.needsHurryUp) {
-          prompt = `CLOCK RUNNING — ${verb} TO HURRY UP`;
+          prompt = `CLOCK PAUSED — ${verb} TO HURRY UP`;
         } else {
           prompt = `${verb} FOR NEXT PLAY`;
         }
