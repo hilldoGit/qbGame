@@ -36,6 +36,8 @@
 
       // DOM elements
       this.overlayEl = document.getElementById('fg-overlay');
+      this.titleEl = document.getElementById('fg-title');
+      this.subtitleEl = this.overlayEl ? this.overlayEl.querySelector('.cheer-subtitle') : null;
       this.canvas = document.getElementById('fg-canvas');
       this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
 
@@ -69,6 +71,7 @@
 
       // Game state
       this.phase = 'IDLE'; // IDLE | AIM | POWER | CONTACT | KICKING | FLIGHT | RESULT_GOOD | GAME_OVER | VICTORY
+      this.singleKick = null; // null = standalone minigame; { kind: 'fg'|'pat'|'punt', yardLine, wind, onComplete }
       this.kickYards = START_YARDS;
       this.kicksMade = 0;
       this.bestYards = this._loadBest();
@@ -150,7 +153,10 @@
     }
 
     _getLevel() {
-      return Math.max(0, Math.round((this.kickYards - START_YARDS) / STEP_YARDS));
+      if (this.singleKick && this.singleKick.kind === 'punt') {
+        return 3;
+      }
+      return clamp(Math.round((this.kickYards - START_YARDS) / STEP_YARDS), 0, 9);
     }
 
     _bindEvents() {
@@ -196,12 +202,14 @@
         if (!this.isActive()) return;
 
         if (e.code === 'Escape') {
+          if (this.singleKick) return;
           e.preventDefault();
           this.close();
           return;
         }
 
         if (this.phase === 'GAME_OVER' || this.phase === 'VICTORY') {
+          if (this.singleKick) return;
           if (e.code === 'Space' || e.code === 'Enter' || e.key === 'r' || e.key === 'R') {
             e.preventDefault();
             this.startGame();
@@ -218,20 +226,80 @@
 
     open() {
       if (!this.overlayEl) return;
+      this.singleKick = null;
+      if (this.titleEl) this.titleEl.textContent = 'FG KICKING';
+      if (this.subtitleEl) this.subtitleEl.textContent = 'AIM • MAX POWER • CONTACT — 20 TO 65 YARDS';
+      if (this.closeBtn) this.closeBtn.classList.remove('hidden');
       this.overlayEl.classList.remove('hidden');
       this._resizeCanvas();
       this.startGame();
       this._startLoop();
     }
 
-    close() {
+    openSingleKick({ kind = 'fg', kickYards = 33, yardLine = 25, wind = null, onComplete = null } = {}) {
+      if (!this.overlayEl) return;
+      this.singleKick = {
+        kind, // 'fg' | 'pat' | 'punt'
+        yardLine,
+        wind: wind && wind.mode !== 'off' && wind.mph > 0 ? { ...wind } : null,
+        onComplete,
+      };
+      if (this.titleEl) {
+        this.titleEl.textContent =
+          kind === 'pat'
+            ? 'EXTRA POINT (PAT)'
+            : kind === 'punt'
+            ? '4TH DOWN PUNT'
+            : 'FIELD GOAL';
+      }
+      if (this.subtitleEl) {
+        this.subtitleEl.textContent =
+          kind === 'punt'
+            ? 'POWER • CONTACT — DIAL IN DISTANCE TO PIN THEM DEEP'
+            : kind === 'pat'
+            ? '33-YARD EXTRA POINT FOR +1 PT'
+            : `${kickYards}-YARD FIELD GOAL FOR +3 PTS`;
+      }
+      if (this.closeBtn) this.closeBtn.classList.add('hidden');
+      if (this.resultBarEl) this.resultBarEl.classList.add('hidden');
+      this.overlayEl.classList.remove('hidden');
+      this._resizeCanvas();
+
+      this._clearTimers();
+      if (kind === 'punt') {
+        // Frame field showing distance to opponent's end zone (clamped 30..65 yds)
+        this.kickYards = Math.round(clamp(100 - yardLine + 10, 30, 65));
+      } else {
+        this.kickYards = Math.round(clamp(kickYards, 18, MAX_YARDS));
+      }
+      this._setupKick();
+      this._startLoop();
+    }
+
+    _finishSingleKick(payload) {
+      const cb = this.singleKick && this.singleKick.onComplete;
       this._clearTimers();
       this._stopLoop();
       this.phase = 'IDLE';
+      this.singleKick = null;
       if (this.overlayEl) {
         this.overlayEl.classList.add('hidden');
       }
-      if (typeof this.onExit === 'function') {
+      if (typeof cb === 'function') {
+        cb(payload);
+      }
+    }
+
+    close() {
+      const wasSingle = Boolean(this.singleKick);
+      this._clearTimers();
+      this._stopLoop();
+      this.phase = 'IDLE';
+      this.singleKick = null;
+      if (this.overlayEl) {
+        this.overlayEl.classList.add('hidden');
+      }
+      if (!wasSingle && typeof this.onExit === 'function') {
         this.onExit();
       }
     }
@@ -248,15 +316,18 @@
 
     _setupKick() {
       this._clearTimers();
-      this.phase = 'AIM';
+      const isPunt = Boolean(this.singleKick && this.singleKick.kind === 'punt');
+      const isPat = Boolean(this.singleKick && this.singleKick.kind === 'pat');
+
+      this.phase = isPunt ? 'POWER' : 'AIM';
 
       // Start arrow sweeping from a randomized side so player actually tracks it
       this.aimPhase = Math.random() < 0.5 ? -Math.PI * 0.35 : Math.PI * 0.35;
-      this.aimOffset = Math.sin(this.aimPhase);
-      this.aimLocked = false;
-      this.aimAccuracy = 0;
+      this.aimOffset = isPunt ? 0 : Math.sin(this.aimPhase);
+      this.aimLocked = isPunt;
+      this.aimAccuracy = isPunt ? 1.0 : 0;
 
-      this.meterVal = 0;
+      this.meterVal = isPunt ? 0.04 : 0;
       this.meterDir = 1;
       this.powerLocked = false;
       this.powerVal = 0;
@@ -275,9 +346,29 @@
       this._resetBadges();
       this._syncMeterUI();
       this._syncScoreboard();
-      this._setStatus(`${this.kickYards}-YARD FIELD GOAL — LOCK AIM`, 'aim');
-      this._setSubstatus('TAP WHEN THE ARROW POINTS THROUGH THE UPRIGHTS');
-      this._setActionButton('LOCK AIM', 'TAP / SPACE', 'aim', false);
+
+      if (isPunt) {
+        if (this.meterBadgeAimEl) {
+          this.meterBadgeAimEl.textContent = 'PUNT';
+          this.meterBadgeAimEl.style.color = '#38bdf8';
+          this.meterBadgeAimEl.classList.add('is-set');
+        }
+        const yd = this.singleKick.yardLine;
+        const spotText = yd === 50 ? 'THE 50' : yd < 50 ? `OWN ${yd}` : `OPP ${100 - yd}`;
+        const toEz = 100 - yd;
+        this._setStatus(`PUNT FROM ${spotText} — SET POWER!`, 'power');
+        this._setSubstatus(
+          toEz <= 52
+            ? `${toEz} YDS TO END ZONE — DIAL POWER TO AVOID TOUCHBACK`
+            : 'TAP NEAR MAX FOR MAXIMUM DISTANCE'
+        );
+        this._setActionButton('SET POWER', 'TAP / SPACE', 'power', false);
+      } else {
+        const label = isPat ? `${this.kickYards}-YARD EXTRA POINT` : `${this.kickYards}-YARD FIELD GOAL`;
+        this._setStatus(`${label} — LOCK AIM`, 'aim');
+        this._setSubstatus('TAP WHEN THE ARROW POINTS THROUGH THE UPRIGHTS');
+        this._setActionButton('LOCK AIM', 'TAP / SPACE', 'aim', false);
+      }
       this._resizeCanvas();
     }
 
@@ -395,15 +486,83 @@
       const c = this.contactAccuracy;
       const a = this.aimAccuracy;
 
+      const wind = this.singleKick && this.singleKick.wind;
+      const windCrossMph = wind ? wind.mph * Math.cos(wind.angle) : 0;
+      const windTailMph = wind ? wind.mph * Math.sin(wind.angle) : 0;
+
+      if (this.singleKick && this.singleKick.kind === 'punt') {
+        // Punt physics: power bar controls distance directly (so near midfield you can dial it back)
+        const rawPowerFactor =
+          this.powerVal > POWER_MAX_LINE
+            ? clamp(1.0 - (this.powerVal - POWER_MAX_LINE) * 1.4, 0.72, 1.0)
+            : clamp(this.powerVal / POWER_MAX_LINE, 0.12, 1.0);
+        const contactFactor = 0.50 + 0.50 * c;
+        const basePunt = (14.0 + 41.0 * rawPowerFactor) * contactFactor;
+        const windBonus = windTailMph * 0.35;
+        const puntYards = Math.round(clamp(basePunt + windBonus, 12, 72));
+        const landingYard = this.singleKick.yardLine + puntYards;
+        const isTouchback = landingYard >= 100;
+        const cpuStartYard = isTouchback ? 20 : Math.max(1, 100 - landingYard);
+
+        // Visual flight on our canvas (y = kickYards down toward y = 0 end zone back)
+        const distToGoal = 100 - this.singleKick.yardLine;
+        const visualYards = Math.min(this.kickYards + 2, puntYards);
+        const apexFt = clamp(28.0 + puntYards * 0.45, 24.0, 56.0);
+        const duration = clamp(1.35 + puntYards * 0.018, 1.35, 2.55);
+
+        if (this.audio && typeof this.audio.playFgKick === 'function') {
+          this.audio.playFgKick(c);
+        }
+
+        this.phase = 'FLIGHT';
+        this.flight = {
+          isPunt: true,
+          elapsed: 0,
+          duration,
+          totalRange: visualYards,
+          carryYards: puntYards,
+          puntYards,
+          landingYard,
+          isTouchback,
+          cpuStartYard,
+          distToGoal,
+          launchAngleRad: 0,
+          windDriftX: 0,
+          apexFt,
+          outcome: isTouchback ? 'TOUCHBACK' : 'PUNT_DOWNED',
+          isDoink: false,
+          doinkType: null,
+          doinkTriggered: false,
+          evaluated: false,
+          tCrossbar: 1,
+          xAtPosts: 0,
+          zAtPosts: 0,
+          x: 0,
+          y: this.kickYards,
+          z: 1.5,
+          deflectVx: 0,
+          deflectVy: 0,
+          trail: [{ x: 0, y: this.kickYards, z: 1.5 }],
+        };
+        return;
+      }
+
       // Exact distance formula:
       // All 3 perfect (1, 1, 1) => 12 + 27.5 + 22.0 + 4.0 = 65.5 yards (clears 65-yd FG!).
       // Any slight dip below ~98.5% on any of the 3 falls short of 65 yards.
-      const carryYards = 12.0 + 27.5 * p + 22.0 * c + 4.0 * Math.pow(p * c * a, 2);
+      const windDistBonus = windTailMph * 0.25;
+      const carryYards = Math.max(
+        10,
+        12.0 + 27.5 * p + 22.0 * c + 4.0 * Math.pow(p * c * a, 2) + windDistBonus
+      );
 
       // Launch angle from aim + subtle hook/push if contact was off-time
       const contactDriftDeg = this.contactSigned * (1 - c) * 14.0;
       const launchAngleDeg = this.aimOffset * MAX_AIM_ANGLE_DEG + contactDriftDeg;
       const launchAngleRad = (launchAngleDeg * Math.PI) / 180;
+
+      // Crosswind drift at the crossbar plane (yards)
+      const windDriftX = windCrossMph * (this.kickYards / 45.0) * 0.14;
 
       // Parabolic apex scales with carry distance (25..46 ft)
       const apexFt = clamp(16.0 + carryYards * 0.45, 16.0, 48.0);
@@ -416,7 +575,7 @@
 
       // Evaluate what happens at the crossbar plane (y = 0, forward distance = kickYards)
       const forwardMax = totalRange * Math.cos(launchAngleRad);
-      const xAtPosts = this.kickYards * Math.tan(launchAngleRad);
+      const xAtPosts = this.kickYards * Math.tan(launchAngleRad) + windDriftX;
       const uAtPosts = this.kickYards / Math.max(1, forwardMax);
       const zAtPosts =
         uAtPosts > 0 && uAtPosts < 1 ? 4 * apexFt * uAtPosts * (1 - uAtPosts) : -5;
@@ -464,6 +623,7 @@
         totalRange,
         carryYards,
         launchAngleRad,
+        windDriftX,
         apexFt,
         outcome,
         isDoink,
@@ -491,6 +651,77 @@
 
       const distRounded = Math.min(65.5, f.carryYards).toFixed(1);
       const isGood = f.outcome === 'GOOD';
+
+      if (this.singleKick) {
+        if (this.singleKick.kind === 'punt') {
+          this.phase = 'RESULT_GOOD';
+          const isTb = f.isTouchback;
+          this.flashColor = isTb ? '#eab308' : '#22c55e';
+          this.flashTimer = 0.45;
+          if (this.audio && typeof this.audio.playFgGood === 'function') {
+            this.audio.playFgGood(false);
+          }
+          const spotStr = isTb
+            ? 'TOUCHBACK — CPU AT OWN 20'
+            : `DOWNED AT OPP ${f.cpuStartYard}!`;
+          this._setStatus(`${f.puntYards}-YARD PUNT`, isTb ? 'power' : 'success');
+          this._setSubstatus(spotStr);
+          this._setActionButton('CONTINUING...', '', 'locked', true);
+          this._schedule(() => {
+            this._finishSingleKick({
+              kind: 'punt',
+              puntYards: f.puntYards,
+              isTouchback: isTb,
+              cpuStartYard: f.cpuStartYard,
+            });
+          }, 1350);
+          return;
+        }
+
+        const isPat = this.singleKick.kind === 'pat';
+        const isGood = f.outcome === 'GOOD';
+        this.phase = isGood ? 'RESULT_GOOD' : 'GAME_OVER';
+        this.flashColor = isGood ? '#22c55e' : '#ef4444';
+        this.flashTimer = 0.45;
+        if (isGood) {
+          if (this.audio && typeof this.audio.playFgGood === 'function') {
+            this.audio.playFgGood(false);
+          }
+          const title = isPat
+            ? f.isDoink
+              ? 'DOINK... EXTRA POINT IS GOOD! (+1)'
+              : 'EXTRA POINT IS GOOD! (+1)'
+            : f.isDoink
+            ? `DOINK... ${this.kickYards}-YD FG IS GOOD! (+3)`
+            : `${this.kickYards}-YD FIELD GOAL IS GOOD! (+3)`;
+          this._setStatus(title, 'success');
+          this._setSubstatus(`KICK CARRY: ${distRounded} YDS`);
+        } else {
+          if (this.audio && typeof this.audio.playFgMiss === 'function') {
+            this.audio.playFgMiss();
+          }
+          let missTitle = isPat ? 'EXTRA POINT NO GOOD!' : 'FIELD GOAL NO GOOD!';
+          if (f.isDoink && f.doinkType === 'crossbar') missTitle = 'DOINK OFF THE CROSSBAR!';
+          else if (f.isDoink) missTitle = `DOINK! WIDE ${f.doinkType === 'left' ? 'LEFT' : 'RIGHT'}!`;
+          else if (f.outcome === 'SHORT') missTitle = `SHORT! (${distRounded} YDS)`;
+          else if (f.outcome === 'WIDE_LEFT') missTitle = 'WIDE LEFT!';
+          else if (f.outcome === 'WIDE_RIGHT') missTitle = 'WIDE RIGHT!';
+          this._setStatus(missTitle, 'error');
+          this._setSubstatus(`MISSED FROM ${this.kickYards} YDS  •  CARRY ${distRounded} YDS`);
+        }
+        this._setActionButton('CONTINUING...', '', 'locked', true);
+        this._schedule(() => {
+          this._finishSingleKick({
+            kind: this.singleKick.kind,
+            good: isGood,
+            kickYards: this.kickYards,
+            carryYards: f.carryYards,
+            outcome: f.outcome,
+            isDoink: f.isDoink,
+          });
+        }, 1450);
+        return;
+      }
 
       if (isGood) {
         this.kicksMade += 1;
@@ -657,10 +888,12 @@
             this._finishKickEvaluation();
           }
         } else {
-          const clampedT = Math.min(1.18, t);
+          const clampedT = f.isPunt ? Math.min(1.0, t) : Math.min(1.18, t);
           const dist = clampedT * f.totalRange;
           const forward = dist * Math.cos(f.launchAngleRad);
-          const lateral = dist * Math.sin(f.launchAngleRad);
+          const windRatio = f.tCrossbar > 0 ? clamp(clampedT / f.tCrossbar, 0, 1.35) : clampedT;
+          const windX = (f.windDriftX || 0) * windRatio * windRatio;
+          const lateral = dist * Math.sin(f.launchAngleRad) + windX;
 
           f.x = lateral;
           f.y = this.kickYards - forward;
@@ -670,8 +903,11 @@
             f.trail.push({ x: f.x, y: f.y, z: f.z });
           }
 
-          // Check upright/crossbar doink when crossing y = 0
-          if (f.isDoink && !f.doinkTriggered && f.y <= 0.15) {
+          if (f.isPunt) {
+            if (!f.evaluated && clampedT >= 1.0) {
+              this._finishKickEvaluation();
+            }
+          } else if (f.isDoink && !f.doinkTriggered && f.y <= 0.15) {
             f.doinkTriggered = true;
             f.doinkAt = f.elapsed;
             this.doinkFlash = 0.5;
@@ -801,15 +1037,18 @@
       ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
 
       this._drawField(ctx, cam);
-      this._drawGoalposts(ctx, cam);
+      if (!(this.singleKick && this.singleKick.kind === 'punt')) {
+        this._drawGoalposts(ctx, cam);
+      }
       this._drawPlayers(ctx, cam);
 
-      // Draw aim arrow when aiming or locked before launch
+      // Draw aim arrow when aiming or locked before launch (not on punts)
       if (
-        this.phase === 'AIM' ||
-        this.phase === 'POWER' ||
-        this.phase === 'CONTACT' ||
-        this.phase === 'KICKING'
+        !(this.singleKick && this.singleKick.kind === 'punt') &&
+        (this.phase === 'AIM' ||
+          this.phase === 'POWER' ||
+          this.phase === 'CONTACT' ||
+          this.phase === 'KICKING')
       ) {
         this._drawAimArrow(ctx, cam);
       }
@@ -819,6 +1058,10 @@
         this._drawFlightBall(ctx, cam, this.flight);
       } else {
         this._drawBallOnTee(ctx, cam);
+      }
+
+      if (this.singleKick && this.singleKick.wind && this.singleKick.wind.mph > 0) {
+        this._drawWindBadge(ctx, this.singleKick.wind);
       }
 
       // Edge feedback flash on GOOD / MISS
@@ -1247,6 +1490,47 @@
       ctx.moveTo(0, -ry * 0.35);
       ctx.lineTo(0, ry * 0.35);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    _drawWindBadge(ctx, wind) {
+      const x = 12;
+      const y = 12;
+      const w = 104;
+      const h = 34;
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+
+      // Arrow showing wind direction (world: +cos = right, +sin = upfield/-screenY)
+      const cx = x + 20;
+      const cy = y + h / 2;
+      const r = 9;
+      const dx = Math.cos(wind.angle) * r;
+      const dy = -Math.sin(wind.angle) * r;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - dx * 0.7, cy - dy * 0.7);
+      ctx.lineTo(cx + dx, cy + dy);
+      ctx.stroke();
+      const ang = Math.atan2(dy, dx);
+      ctx.beginPath();
+      ctx.moveTo(cx + dx, cy + dy);
+      ctx.lineTo(cx + dx - 5 * Math.cos(ang - 0.5), cy + dy - 5 * Math.sin(ang - 0.5));
+      ctx.lineTo(cx + dx - 5 * Math.cos(ang + 0.5), cy + dy - 5 * Math.sin(ang + 0.5));
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${Math.round(wind.mph)} MPH`, x + 38, cy);
       ctx.restore();
     }
   }

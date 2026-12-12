@@ -7,15 +7,15 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-  <meta name="description" content="Minimalist top-down quarterback passing game with 3D parabolic ball physics, 48 plays across 4 formations, dynamic coverage reads, wind, and 2-Minute Drill." />
+  <meta name="description" content="Minimalist top-down quarterback passing game featuring Full Game mode (4×15:00 quarters, punts, FGs, PAT/2-pt, CPU drives), 2-Minute Drill, and Practice Lab." />
   <meta property="og:title" content="QB Passing Game" />
-  <meta property="og:description" content="Top-down quarterback passing game featuring 2-Minute Drill and Practice Lab modes." />
-  <link rel="manifest" href="manifest.webmanifest?v=1.16" />
+  <meta property="og:description" content="Top-down quarterback passing game featuring Full Game mode, 2-Minute Drill, FG Kicking, and Practice Lab." />
+  <link rel="manifest" href="manifest.webmanifest?v=2.0" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000000'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='13' transform='rotate(-30 32 32)' fill='%23ffffff'/%3E%3Cline x1='22' y1='38' x2='42' y2='26' stroke='%23000000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <title>QB Passing Game</title>
-  <link rel="stylesheet" href="styles.css?v=1.16" />
+  <link rel="stylesheet" href="styles.css?v=2.0" />
 </head>
 <body>
   <div id="app">
@@ -25,6 +25,9 @@
         <button id="hud-sfx-btn" class="hud-btn" type="button" aria-label="Toggle sound effects">SFX: ON</button>
         <button id="hud-fullscreen-btn" class="hud-btn" type="button" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen">FULLSCREEN</button>
         <button id="hud-audible-btn" class="hud-btn hidden" type="button" title="Switch play pre-snap (A)">AUDIBLE (2)</button>
+        <button id="hud-fg-btn" class="hud-btn hidden" type="button" title="Kick Field Goal">KICK FG</button>
+        <button id="hud-spike-btn" class="hud-btn hidden" type="button" title="Spike ball to stop clock">SPIKE</button>
+        <button id="hud-kneel-btn" class="hud-btn hidden" type="button" title="Kneel to run clock">KNEEL</button>
         <button id="hud-pump-btn" class="hud-btn hidden" type="button" title="Pump fake post-snap (Right-Click / Q)">PUMP FAKE</button>
         <div class="hud-item" id="hud-turn">1ST &amp; 10</div>
       </div>
@@ -43,16 +46,26 @@
         <div class="overlay-card menu-card">
           <div class="menu-header">
             <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
-            <span id="menu-version" class="menu-version">v1.16</span>
+            <span id="menu-version" class="menu-version">v2.0</span>
           </div>
 
           <div class="menu-section">
             <div class="menu-label">GAME MODE</div>
             <div class="difficulty-group" role="radiogroup" aria-label="Game Mode">
-              <button type="button" class="mode-btn active" data-mode="drill">2-MIN DRILL</button>
+              <button type="button" class="mode-btn active" data-mode="full">FULL GAME</button>
+              <button type="button" class="mode-btn" data-mode="drill">2-MIN DRILL</button>
               <button type="button" class="mode-btn" data-mode="practice">PRACTICE</button>
             </div>
-            <p id="mode-desc" class="difficulty-desc">4 downs, 10 yds from the 20. TDs score +2,500 pts; in-bounds catches burn hurry-up clock. INTs or 4th-down fails end the game.</p>
+            <p id="mode-desc" class="difficulty-desc">4×15:00 quarters vs CPU. 20s runoff outside 2:00, hurry-up under 2:00, punts, FGs, PAT/2-pt &amp; auto-save.</p>
+          </div>
+
+          <div id="resume-full-box" class="resume-full-box hidden">
+            <div class="resume-full-label">SAVED FULL GAME FOUND</div>
+            <div id="resume-full-summary" class="resume-full-summary"></div>
+            <div class="resume-full-actions">
+              <button id="resume-full-btn" class="primary-btn" type="button">RESUME GAME</button>
+              <button id="discard-full-btn" class="secondary-btn" type="button">NEW GAME</button>
+            </div>
           </div>
 
           <div class="menu-section">
@@ -257,6 +270,55 @@
         </div>
       </div>
 
+      <!-- Floating Call Timeout button on Play Summary (Full Game, running clock only) -->
+      <div id="timeout-popup" class="timeout-popup hidden">
+        <button id="call-timeout-btn" class="timeout-btn" type="button">CALL TIMEOUT (3)</button>
+      </div>
+
+      <!-- Full Game Decision / Coin Toss / Notice Overlay -->
+      <div id="decision-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="decision-title">
+        <div class="overlay-card decision-card">
+          <div id="decision-kicker" class="decision-kicker">FULL GAME</div>
+          <h2 id="decision-title" class="decision-title">4TH DOWN DECISION</h2>
+          <p id="decision-desc" class="decision-desc"></p>
+          <div id="decision-actions" class="decision-actions"></div>
+        </div>
+      </div>
+
+      <!-- Full Game CPU Drive Ticker Overlay -->
+      <div id="cpu-drive-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="cpu-drive-title">
+        <div class="overlay-card cpu-drive-card">
+          <div class="cpu-drive-header">
+            <div>
+              <div class="decision-kicker">OPPONENT POSSESSION</div>
+              <h2 id="cpu-drive-title" class="decision-title">CPU DRIVE</h2>
+            </div>
+            <div class="cpu-drive-clock-box">
+              <div id="cpu-drive-score" class="cpu-drive-score">YOU 0 – 0 CPU</div>
+              <div id="cpu-drive-clock" class="cpu-drive-clock">Q1 15:00</div>
+            </div>
+          </div>
+
+          <div class="cpu-field-wrap" aria-label="Mini field tracker">
+            <div class="cpu-field-ez cpu-field-ez-left">CPU</div>
+            <div class="cpu-field-track">
+              <div class="cpu-field-mid">50</div>
+              <div id="cpu-field-bar" class="cpu-field-bar"></div>
+              <div id="cpu-field-ball" class="cpu-field-ball">🏈</div>
+            </div>
+            <div class="cpu-field-ez cpu-field-ez-right">TD</div>
+          </div>
+
+          <div id="cpu-drive-log" class="cpu-drive-log"></div>
+          <div id="cpu-drive-summary" class="cpu-drive-summary hidden"></div>
+
+          <div class="end-actions">
+            <button id="cpu-drive-skip-btn" class="secondary-btn" type="button">SKIP</button>
+            <button id="cpu-drive-continue-btn" class="primary-btn hidden" type="button">CONTINUE</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Pause Overlay -->
       <div id="pause-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="overlay-card pause-card">
@@ -291,18 +353,22 @@
 
     <footer id="mobile-actions" class="hidden" aria-label="Mobile Play Controls">
       <button id="mobile-audible-btn" class="mobile-action-btn" type="button">AUDIBLE (2)</button>
+      <button id="mobile-fg-btn" class="mobile-action-btn hidden" type="button">KICK FG</button>
+      <button id="mobile-spike-btn" class="mobile-action-btn hidden" type="button">SPIKE</button>
+      <button id="mobile-kneel-btn" class="mobile-action-btn hidden" type="button">KNEEL</button>
       <button id="mobile-pump-btn" class="mobile-action-btn" type="button">PUMP FAKE</button>
     </footer>
   </div>
 
-  <script src="js/config.js?v=1.16"></script>
-  <script src="js/playbook.js?v=1.16"></script>
-  <script src="js/audio.js?v=1.16"></script>
-  <script src="js/entities.js?v=1.16"></script>
-  <script src="js/renderer.js?v=1.16"></script>
-  <script src="js/cheer.js?v=1.16"></script>
-  <script src="js/fg.js?v=1.16"></script>
-  <script src="js/game.js?v=1.16"></script>
+  <script src="js/config.js?v=2.0"></script>
+  <script src="js/playbook.js?v=2.0"></script>
+  <script src="js/audio.js?v=2.0"></script>
+  <script src="js/entities.js?v=2.0"></script>
+  <script src="js/renderer.js?v=2.0"></script>
+  <script src="js/cheer.js?v=2.0"></script>
+  <script src="js/fg.js?v=2.0"></script>
+  <script src="js/fullgame.js?v=2.0"></script>
+  <script src="js/game.js?v=2.0"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       window.addEventListener('load', () => {

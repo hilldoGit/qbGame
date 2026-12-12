@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '1.16',
+    VERSION: '2.0',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -40,6 +40,11 @@
   };
 
   const MODES = {
+    full: {
+      id: 'full',
+      label: 'FULL GAME',
+      description: '4×15:00 quarters vs CPU. 20s runoff outside 2:00, hurry-up under 2:00, punts, FGs, PAT/2-pt & auto-save.',
+    },
     drill: {
       id: 'drill',
       label: '2-MIN DRILL',
@@ -50,6 +55,27 @@
       label: 'PRACTICE',
       description: 'Unlimited reps. Pick any play and lock coverage to drill timing & reads.',
     },
+  };
+
+  const FULL_GAME = {
+    QUARTER_DURATION: 900.0,     // 15:00 quarters
+    OT_DURATION: 600.0,          // 10:00 NFL overtime period
+    TWO_MIN_WARNING: 120.0,      // Clean stop at 2:00 in Q2 & Q4
+    CLOCK_RUNOFF_SEC: 20.0,      // Auto runoff when clock is running outside 2:00
+    KNEEL_RUNOFF_SEC: 38.0,      // Clock burned on a QB kneel
+    KNEEL_YARD_LOSS: 1,          // Yards lost on a QB kneel
+    TIMEOUTS_PER_HALF: 3,        // 3 timeouts per half per team
+    KICKOFF_YARD_LINE: 25,       // Drives after kickoffs start at own 25
+    TOUCHBACK_YARD_LINE: 20,     // Punts into end zone spot at opp 20
+    PAT_DISTANCE_YDS: 33,        // NFL 33-yard extra point kick
+    TWO_PT_YARD_LINE: 98,        // 2-point conversion from opponent's 2-yd line
+    MAX_FG_RANGE_YDS: 65,        // Max kickable FG distance
+    FG_SNAP_HOLD_YDS: 17,        // 7-yd snap/hold + 10-yd end zone
+    SHORT_YARDAGE_YARD_LINE: 95, // Inside opponent's 5 -> goal-line play pool
+    SHORT_YARDAGE_TO_GO: 3,      // <= 3 yds to go -> mix in short-yardage plays
+    AUDIBLES_PER_DRIVE: 2,
+    SAVE_STORAGE_KEY: 'qbGame.fullGameSave',
+    SAVE_SCHEMA_VERSION: 1,
   };
 
   const BALL = {
@@ -287,6 +313,7 @@
     FIELD,
     GAME,
     MODES,
+    FULL_GAME,
     BALL,
     CATCH,
     SCORING,

@@ -5,6 +5,7 @@
     FIELD,
     GAME,
     MODES,
+    FULL_GAME,
     BALL,
     CATCH,
     SCORING,
@@ -69,10 +70,41 @@
       this.hudSfxBtn = document.getElementById('hud-sfx-btn');
       this.hudFullscreenBtn = document.getElementById('hud-fullscreen-btn');
       this.hudAudibleBtn = document.getElementById('hud-audible-btn');
+      this.hudFgBtn = document.getElementById('hud-fg-btn');
+      this.hudSpikeBtn = document.getElementById('hud-spike-btn');
+      this.hudKneelBtn = document.getElementById('hud-kneel-btn');
       this.hudPumpBtn = document.getElementById('hud-pump-btn');
       this.mobileActionsEl = document.getElementById('mobile-actions');
       this.mobileAudibleBtn = document.getElementById('mobile-audible-btn');
+      this.mobileFgBtn = document.getElementById('mobile-fg-btn');
+      this.mobileSpikeBtn = document.getElementById('mobile-spike-btn');
+      this.mobileKneelBtn = document.getElementById('mobile-kneel-btn');
       this.mobilePumpBtn = document.getElementById('mobile-pump-btn');
+
+      // Full Game UI elements
+      this.resumeFullBoxEl = document.getElementById('resume-full-box');
+      this.resumeFullSummaryEl = document.getElementById('resume-full-summary');
+      this.resumeFullBtn = document.getElementById('resume-full-btn');
+      this.discardFullBtn = document.getElementById('discard-full-btn');
+      this.timeoutPopupEl = document.getElementById('timeout-popup');
+      this.callTimeoutBtn = document.getElementById('call-timeout-btn');
+      this.decisionOverlayEl = document.getElementById('decision-overlay');
+      this.decisionKickerEl = document.getElementById('decision-kicker');
+      this.decisionTitleEl = document.getElementById('decision-title');
+      this.decisionDescEl = document.getElementById('decision-desc');
+      this.decisionActionsEl = document.getElementById('decision-actions');
+      this.cpuDriveOverlayEl = document.getElementById('cpu-drive-overlay');
+      this.cpuDriveTitleEl = document.getElementById('cpu-drive-title');
+      this.cpuDriveScoreEl = document.getElementById('cpu-drive-score');
+      this.cpuDriveClockEl = document.getElementById('cpu-drive-clock');
+      this.cpuFieldBarEl = document.getElementById('cpu-field-bar');
+      this.cpuFieldBallEl = document.getElementById('cpu-field-ball');
+      this.cpuDriveLogEl = document.getElementById('cpu-drive-log');
+      this.cpuDriveSummaryEl = document.getElementById('cpu-drive-summary');
+      this.cpuDriveSkipBtn = document.getElementById('cpu-drive-skip-btn');
+      this.cpuDriveContinueBtn = document.getElementById('cpu-drive-continue-btn');
+      this._cpuDriveTimer = null;
+      this._activeCpuSim = null;
 
       // Menu elements
       this.menuOverlayEl = document.getElementById('menu-overlay');
@@ -130,7 +162,7 @@
         : null;
       this.qb = new Quarterback(DEFAULT_QB);
 
-      this.selectedMode = 'drill';
+      this.selectedMode = 'full';
       this.selectedDifficulty = 'easy';
       this.selectedWeather = 'off';
       this.selectedRouteLines = 'always';
@@ -170,6 +202,7 @@
         touchdowns: 0,
         hurryUp: null,
         pendingDrillAdvance: null,
+        full: null,
         score: 0,
         turnScores: [],
         playName: '',
@@ -226,7 +259,7 @@
       this._lastFrameTime = 0;
       this._populatePracticePlays();
       this._bindEvents();
-      this._selectMode('drill');
+      this._selectMode('full');
       this._selectDifficulty('easy');
       this._selectWeather('off');
       this._selectRouteLines('always');
@@ -374,6 +407,48 @@
         });
       }
 
+      if (this.hudFgBtn) {
+        this.hudFgBtn.addEventListener('click', () => this._triggerFullKickFg());
+      }
+      if (this.mobileFgBtn) {
+        this.mobileFgBtn.addEventListener('click', () => this._triggerFullKickFg());
+      }
+      if (this.hudSpikeBtn) {
+        this.hudSpikeBtn.addEventListener('click', () => this._triggerFullSpike());
+      }
+      if (this.mobileSpikeBtn) {
+        this.mobileSpikeBtn.addEventListener('click', () => this._triggerFullSpike());
+      }
+      if (this.hudKneelBtn) {
+        this.hudKneelBtn.addEventListener('click', () => this._triggerFullKneel());
+      }
+      if (this.mobileKneelBtn) {
+        this.mobileKneelBtn.addEventListener('click', () => this._triggerFullKneel());
+      }
+      if (this.callTimeoutBtn) {
+        this.callTimeoutBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this._triggerFullTimeout();
+        });
+      }
+      if (this.resumeFullBtn) {
+        this.resumeFullBtn.addEventListener('click', () => this._resumeSavedFullGame());
+      }
+      if (this.discardFullBtn) {
+        this.discardFullBtn.addEventListener('click', () => {
+          if (global.QBFullGame) global.QBFullGame.FullGameStorage.clear();
+          this._syncResumeBox();
+          this._selectMode('full');
+          this._startSession();
+        });
+      }
+      if (this.cpuDriveSkipBtn) {
+        this.cpuDriveSkipBtn.addEventListener('click', () => this._skipCpuDriveTicker());
+      }
+      if (this.cpuDriveContinueBtn) {
+        this.cpuDriveContinueBtn.addEventListener('click', () => this._finishCpuDriveTicker());
+      }
+
       this.startGameBtn.addEventListener('click', () => {
         this.selectedTurns = GAME.DEFAULT_TURNS;
         this._startSession();
@@ -475,7 +550,9 @@
 
       if (
         (this.cheerMinigame && this.cheerMinigame.isActive()) ||
-        (this.fgMinigame && this.fgMinigame.isActive())
+        (this.fgMinigame && this.fgMinigame.isActive()) ||
+        (this.decisionOverlayEl && !this.decisionOverlayEl.classList.contains('hidden')) ||
+        (this.cpuDriveOverlayEl && !this.cpuDriveOverlayEl.classList.contains('hidden'))
       ) {
         return;
       }
@@ -561,6 +638,29 @@
       });
       this.modeDescEl.textContent = MODES[modeId].description;
       this.practiceSectionEl.classList.toggle('hidden', modeId !== 'practice');
+
+      // Full Game has no "NO DEFENSE" option
+      const hideNoDef = modeId === 'full';
+      this.diffButtons.forEach((btn) => {
+        if (btn.dataset.difficulty === 'no_defense') {
+          btn.classList.toggle('hidden', hideNoDef);
+        }
+      });
+      if (hideNoDef && this.selectedDifficulty === 'no_defense') {
+        this._selectDifficulty('easy');
+      }
+      this._syncResumeBox();
+    }
+
+    _syncResumeBox() {
+      if (!this.resumeFullBoxEl || !global.QBFullGame) return;
+      const saved = global.QBFullGame.FullGameStorage.load();
+      const show = Boolean(saved) && this.selectedMode === 'full';
+      this.resumeFullBoxEl.classList.toggle('hidden', !show);
+      if (show && this.resumeFullSummaryEl) {
+        this.resumeFullSummaryEl.textContent =
+          global.QBFullGame.FullGameStorage.formatSummary(saved);
+      }
     }
 
     _selectDifficulty(diffId) {
@@ -732,15 +832,26 @@
       this.endMenuBtn.disabled = false;
       this.endOverlayEl.classList.add('hidden');
       if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
+      if (this.decisionOverlayEl) this.decisionOverlayEl.classList.add('hidden');
+      if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
+      if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      if (this._cpuDriveTimer) {
+        clearInterval(this._cpuDriveTimer);
+        this._cpuDriveTimer = null;
+      }
       this.menuOverlayEl.classList.remove('hidden');
       this.hudMenuBtn.classList.add('hidden');
       this.hudAudibleBtn.classList.add('hidden');
+      if (this.hudFgBtn) this.hudFgBtn.classList.add('hidden');
+      if (this.hudSpikeBtn) this.hudSpikeBtn.classList.add('hidden');
+      if (this.hudKneelBtn) this.hudKneelBtn.classList.add('hidden');
       if (this.hudPumpBtn) this.hudPumpBtn.classList.add('hidden');
       if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
       this.hudClockEl.classList.add('hidden');
       this.hudModeEl.textContent = '';
       this.hudTurnEl.textContent = '1ST & 10';
       this.hudScoreEl.textContent = 'SCORE: 0';
+      this._syncResumeBox();
       this.renderer.resize();
     }
 
@@ -820,6 +931,10 @@
       let meta = '';
       if (this.state.mode === 'classic') {
         meta = `CLASSIC  •  ${diffLabel}  •  TURN ${this.state.turn} OF ${this.state.totalTurns}`;
+      } else if (this.state.mode === 'full' && this.state.full) {
+        const f = this.state.full;
+        const qLbl = f.quarter <= 4 ? `Q${f.quarter}` : 'OT';
+        meta = `FULL GAME  •  ${diffLabel}  •  ${qLbl} ${formatClock(f.clockSec)}  •  YOU ${f.playerScore} – ${f.cpuScore} CPU`;
       } else if (this.state.mode === 'drill') {
         meta = `2-MIN DRILL  •  ${diffLabel}  •  ${formatClock(this.state.drillClock)} LEFT  •  ${this.state.touchdowns} TD`;
       } else {
@@ -876,7 +991,10 @@
       this.renderer.resize();
 
       this.state.mode = this.selectedMode;
-      this.state.difficulty = this.selectedDifficulty;
+      this.state.difficulty =
+        this.selectedMode === 'full' && this.selectedDifficulty === 'no_defense'
+          ? 'easy'
+          : this.selectedDifficulty;
       this.state.weatherMode = this.selectedWeather;
       this.state.routeLinesMode = this.selectedRouteLines;
       this.state.coverageColorsMode = this.selectedCoverageColors;
@@ -887,19 +1005,23 @@
       this.state.audiblesRemaining =
         this.state.mode === 'practice'
           ? 99
-          : this.state.mode === 'drill'
-            ? 3
-            : Math.max(1, Math.ceil(this.selectedTurns / 3));
+          : this.state.mode === 'full'
+            ? FULL_GAME.AUDIBLES_PER_DRIVE
+            : this.state.mode === 'drill'
+              ? 3
+              : Math.max(1, Math.ceil(this.selectedTurns / 3));
       this.state.drillClock = GAME.DRILL_DURATION;
       this.state.drillClockRunning = false;
-      this.state.yardLine = GAME.DRILL_START_YARD;
+      this.state.yardLine =
+        this.state.mode === 'full' ? FULL_GAME.KICKOFF_YARD_LINE : GAME.DRILL_START_YARD;
       this.state.down = 1;
       this.state.yardsToGo = 10;
-      this.state.downDistanceText = formatDownDistance(1, 10, GAME.DRILL_START_YARD);
+      this.state.downDistanceText = formatDownDistance(1, 10, this.state.yardLine);
       this.state.drillEndReason = null;
       this.state.touchdowns = 0;
       this.state.hurryUp = null;
       this.state.pendingDrillAdvance = null;
+      this.state.full = null;
       this.qb.x = DEFAULT_QB.x;
       this.qb.y = DEFAULT_QB.y;
       this.state.turn = 1;
@@ -908,9 +1030,21 @@
       this.playQueue = [];
       this.lastPlayId = null;
 
-      this.hudClockEl.classList.toggle('hidden', this.state.mode !== 'drill');
+      this.hudClockEl.classList.toggle(
+        'hidden',
+        this.state.mode !== 'drill' && this.state.mode !== 'full'
+      );
 
       this._initSessionWind();
+
+      if (this.state.mode === 'full') {
+        if (global.QBFullGame) global.QBFullGame.FullGameStorage.clear();
+        this._initFullGameState();
+        this._updateHUD();
+        this._startFullCoinToss(false);
+        return;
+      }
+
       this._setupTurn(false);
       this._updateHUD();
     }
@@ -922,7 +1056,8 @@
       this.state.audiblesRemaining -= 1;
       this.audio.playAudible();
       const lockForm =
-        this.state.mode === 'drill' && this.state.drillClockRunning
+        (this.state.mode === 'drill' && this.state.drillClockRunning) ||
+        (this.state.mode === 'full' && this._isFullHurryUpWindow() && this.state.full && this.state.full.clockRunning)
           ? this.state.playFormation
           : null;
       this._setupTurn(true, lockForm);
@@ -954,8 +1089,40 @@
         }
       }
 
+      // Dedicated Goal-Line / Short-Yardage play selection inside the 5 or on 2-pt conversions
+      const isDrive = this.state.mode === 'drill' || this.state.mode === 'full';
+      const isTwoPt = Boolean(
+        this.state.mode === 'full' && this.state.full && this.state.full.isTwoPtAttempt
+      );
+      if (!requiredFormation && isDrive) {
+        const goalLinePool = PLAYBOOK.filter((p) => p.goalLine);
+        if (
+          goalLinePool.length > 0 &&
+          (isTwoPt || this.state.yardLine >= FULL_GAME.SHORT_YARDAGE_YARD_LINE)
+        ) {
+          const fresh = goalLinePool.filter((p) => p.id !== this.lastPlayId);
+          const pickFrom = fresh.length > 0 ? fresh : goalLinePool;
+          const play = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+          this.lastPlayId = play.id;
+          return play;
+        }
+        if (
+          goalLinePool.length > 0 &&
+          this.state.yardsToGo <= FULL_GAME.SHORT_YARDAGE_TO_GO &&
+          Math.random() < 0.65
+        ) {
+          const fresh = goalLinePool.filter((p) => p.id !== this.lastPlayId);
+          const pickFrom = fresh.length > 0 ? fresh : goalLinePool;
+          const play = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+          this.lastPlayId = play.id;
+          return play;
+        }
+      }
+
       if (this.playQueue.length === 0) {
-        let shuffled = shuffleArray(PLAYBOOK);
+        // Keep regular plays in the standard shuffle queue (goal-line plays appear near goal line / short yardage)
+        const stdPlays = PLAYBOOK.filter((p) => !p.goalLine);
+        let shuffled = shuffleArray(stdPlays.length > 0 ? stdPlays : PLAYBOOK);
         if (shuffled.length > 1 && shuffled[0].id === this.lastPlayId) {
           const first = shuffled.shift();
           shuffled.push(first);
@@ -975,7 +1142,7 @@
     }
 
     _getPlayableTopY() {
-      if (this.state.mode === 'drill') {
+      if (this.state.mode === 'drill' || this.state.mode === 'full') {
         const goalLineY = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
         return Math.min(FIELD.PLAYABLE_DEPTH, goalLineY + GAME.DRILL_END_ZONE_DEPTH);
       }
@@ -1054,7 +1221,7 @@
         : DEFENSE.READ_DELAY_NORMAL;
 
       // In 2-Minute Drill red zone, adapt routes that would run out the back of the end zone
-      const isDrill = this.state.mode === 'drill';
+      const isDrill = this.state.mode === 'drill' || this.state.mode === 'full';
       const goalLineY = isDrill ? GAME.DRILL_GOAL_LINE_YARD - targetYardLine : Infinity;
       const endZoneBackY = isDrill ? goalLineY + GAME.DRILL_END_ZONE_DEPTH : Infinity;
       const shouldAdaptEz = isDrill && endZoneBackY <= FIELD.PLAYABLE_DEPTH + 1.25;
@@ -1676,6 +1843,7 @@
         this.state.pendingDrillAdvance = null;
         this.state.turn += 1;
         this._applyTurnPlay(hu.nextPlay);
+        if (this.state.mode === 'full') this._saveFullGame();
       }
     }
 
@@ -1683,6 +1851,13 @@
       const diffLabel = DIFFICULTIES[this.state.difficulty].label;
       if (this.state.mode === 'classic') {
         this.hudTurnEl.textContent = `TURN ${this.state.turn} OF ${this.state.totalTurns}`;
+      } else if (this.state.mode === 'full' && this.state.full) {
+        const f = this.state.full;
+        this.state.downDistanceText = f.isTwoPtAttempt
+          ? '2-PT TRY'
+          : formatDownDistance(this.state.down, this.state.yardsToGo, this.state.yardLine);
+        const spotText = f.isTwoPtAttempt ? 'OPP 2' : formatYardLine(this.state.yardLine);
+        this.hudTurnEl.textContent = `${this.state.downDistanceText}  •  ${spotText}  •  TO: ${f.playerTimeouts}`;
       } else if (this.state.mode === 'drill') {
         this.state.downDistanceText = formatDownDistance(
           this.state.down,
@@ -1696,7 +1871,11 @@
       }
 
       this.hudModeEl.textContent = `${diffLabel}  •  ${this.state.playName}`;
-      this.hudScoreEl.textContent = `SCORE: ${formatNumber(this.state.score)}`;
+      if (this.state.mode === 'full' && this.state.full) {
+        this.hudScoreEl.textContent = `YOU ${this.state.full.playerScore} – ${this.state.full.cpuScore} CPU`;
+      } else {
+        this.hudScoreEl.textContent = `SCORE: ${formatNumber(this.state.score)}`;
+      }
 
       const audibleLabel =
         this.state.mode === 'practice'
@@ -1712,6 +1891,33 @@
         this.mobileAudibleBtn.disabled = audibleDisabled;
       }
 
+      // Full Game pre-snap tactical buttons (Kick FG, Spike, Kneel)
+      const isFullPreSnap =
+        this.state.mode === 'full' &&
+        this.state.full &&
+        this.state.phase === 'PRE_SNAP' &&
+        !this.state.full.isTwoPtAttempt;
+      const fgDist = 100 - this.state.yardLine + FULL_GAME.FG_SNAP_HOLD_YDS;
+      const showFg = isFullPreSnap && fgDist <= FULL_GAME.MAX_FG_RANGE_YDS;
+      const showSpike =
+        isFullPreSnap &&
+        this.state.down <= 3 &&
+        (this.state.full.clockRunning || this._isFullHurryUpWindow());
+      const showKneel = isFullPreSnap && this.state.down <= 4;
+
+      if (this.hudFgBtn) {
+        this.hudFgBtn.classList.toggle('hidden', !showFg);
+        if (showFg) this.hudFgBtn.textContent = `FG (${fgDist}Y)`;
+      }
+      if (this.mobileFgBtn) {
+        this.mobileFgBtn.classList.toggle('hidden', !showFg);
+        if (showFg) this.mobileFgBtn.textContent = `FG (${fgDist}Y)`;
+      }
+      if (this.hudSpikeBtn) this.hudSpikeBtn.classList.toggle('hidden', !showSpike);
+      if (this.mobileSpikeBtn) this.mobileSpikeBtn.classList.toggle('hidden', !showSpike);
+      if (this.hudKneelBtn) this.hudKneelBtn.classList.toggle('hidden', !showKneel);
+      if (this.mobileKneelBtn) this.mobileKneelBtn.classList.toggle('hidden', !showKneel);
+
       const showPump =
         this.state.phase === 'PLAYING' && this.state.defenders.length > 0;
       const pumpDisabled = !showPump || this.state.pumpFakeUsed;
@@ -1723,12 +1929,32 @@
         this.mobilePumpBtn.disabled = pumpDisabled;
       }
 
-      if (this.state.mode === 'drill') {
+      if (this.state.mode === 'drill' || this.state.mode === 'full') {
         this._updateDrillClockHUD();
       }
     }
 
     _updateDrillClockHUD() {
+      if (this.state.mode === 'full' && this.state.full) {
+        const f = this.state.full;
+        const qLbl = f.quarter <= 4 ? `Q${f.quarter}` : 'OT';
+        const clockActive =
+          f.clockRunning &&
+          this.state.phase !== 'TURN_RESULT' &&
+          (this.state.phase === 'PLAYING' ||
+            this.state.phase === 'BALL_IN_FLIGHT' ||
+            this.state.phase === 'YAC_RUN' ||
+            this.state.phase === 'HURRY_UP' ||
+            this._isFullHurryUpWindow());
+        this.hudClockEl.textContent = `${qLbl} ${formatClock(f.clockSec)}`;
+        this.hudClockEl.classList.toggle('stopped', !clockActive);
+        const isUrgent = clockActive && f.clockSec <= 15;
+        this.hudClockEl.classList.toggle('urgent', isUrgent);
+        const shouldPulse =
+          clockActive && !isUrgent && this.state.phase === 'PRE_SNAP';
+        this.hudClockEl.classList.toggle('running-pulse', shouldPulse);
+        return;
+      }
       const clockActive =
         this.state.drillClockRunning && this.state.phase !== 'TURN_RESULT';
       this.hudClockEl.textContent = formatClock(this.state.drillClock);
@@ -1759,6 +1985,8 @@
 
       if (this.state.mode === 'drill') {
         this.state.drillClockRunning = true;
+      } else if (this.state.mode === 'full' && this.state.full && !this.state.full.isTwoPtAttempt) {
+        this.state.full.clockRunning = true;
       }
 
       // Apply press-coverage jam slowdown to any jammed receivers
@@ -1783,6 +2011,8 @@
       }
       if (this.state.mode === 'classic' && this.state.turn >= this.state.totalTurns) {
         this._showEndScreen();
+      } else if (this.state.mode === 'full' && this.state.full) {
+        this._advanceFullAfterResult();
       } else if (this.state.mode === 'drill') {
         if (this.state.drillEndReason || this.state.drillClock <= 0) {
           if (!this.state.drillEndReason && this.state.drillClock <= 0) {
@@ -1954,6 +2184,11 @@
       this.state.yac = null;
       this.state.throwCharge = null;
       this.state.resultTimestamp = performance.now();
+
+      // Full Game mode: football rules, 20s runoff outside 2:00, hurry-up under 2:00, timeouts, PAT/2-pt, turnovers
+      if (this.state.mode === 'full' && this.state.full) {
+        this._resolveFullTurn(result);
+      }
 
       // 2-Minute Drill clock, 4-down/10-yard & moving-LOS management
       if (this.state.mode === 'drill') {
@@ -2127,6 +2362,13 @@
 
     _showEndScreen() {
       this.state.phase = 'GAME_OVER';
+      if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      if (this.decisionOverlayEl) this.decisionOverlayEl.classList.add('hidden');
+      if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
+      if (this.state.mode === 'full' && this.state.full) {
+        this._showFullEndScreen();
+        return;
+      }
       const diffLabel = DIFFICULTIES[this.state.difficulty].label;
       const modeLabel = MODES[this.state.mode].label;
       const weatherTag =
@@ -2290,6 +2532,77 @@
         }
         if (fx.elapsed >= fx.explosionDuration) {
           this.state.laserFx = null;
+        }
+      }
+
+      // Full Game live clock (runs during active play, and during PRE_SNAP/HURRY_UP inside last 2:00 of Q2/Q4/OT)
+      if (
+        this.state.mode === 'full' &&
+        this.state.full &&
+        this.state.full.clockRunning &&
+        !this.state.full.isTwoPtAttempt &&
+        this.state.phase !== 'MENU' &&
+        this.state.phase !== 'GAME_OVER' &&
+        this.state.phase !== 'TURN_RESULT' &&
+        (this.decisionOverlayEl ? this.decisionOverlayEl.classList.contains('hidden') : true) &&
+        (this.cpuDriveOverlayEl ? this.cpuDriveOverlayEl.classList.contains('hidden') : true)
+      ) {
+        const f = this.state.full;
+        const activeOnField =
+          this.state.phase === 'PLAYING' ||
+          this.state.phase === 'BALL_IN_FLIGHT' ||
+          this.state.phase === 'YAC_RUN' ||
+          this.state.phase === 'HURRY_UP';
+        const preSnapRunning =
+          this.state.phase === 'PRE_SNAP' && this._isFullHurryUpWindow();
+
+        if (activeOnField || preSnapRunning) {
+          const prevClk = f.clockSec;
+          const clockScale =
+            this.state.phase === 'HURRY_UP' ? GAME.DRILL_HURRY_UP_TIME_SCALE : 1.0;
+          f.clockSec = Math.max(0, f.clockSec - dt * clockScale);
+
+          // Clean 2-minute warning stop in Q2 & Q4 when crossing 2:00 during pre-snap/hurry-up
+          if (
+            (f.quarter === 2 || f.quarter === 4) &&
+            !f.twoMinWarningDone &&
+            prevClk > FULL_GAME.TWO_MIN_WARNING &&
+            f.clockSec <= FULL_GAME.TWO_MIN_WARNING &&
+            (this.state.phase === 'PRE_SNAP' || this.state.phase === 'HURRY_UP')
+          ) {
+            f.twoMinWarningDone = true;
+            f.clockSec = FULL_GAME.TWO_MIN_WARNING;
+            f.clockRunning = false;
+            this._updateDrillClockHUD();
+            this._showDecisionModal({
+              kicker: `Q${f.quarter} • 2:00`,
+              title: 'TWO-MINUTE WARNING',
+              desc: 'Clock stopped at 2:00. Hurry-up clock rules are now active!',
+              buttons: [
+                {
+                  label: 'CONTINUE',
+                  primary: true,
+                  onClick: () => {
+                    this._hideDecisionModal();
+                    this._saveFullGame();
+                  },
+                },
+              ],
+            });
+            return;
+          }
+
+          this._updateDrillClockHUD();
+
+          if (
+            f.clockSec <= 0 &&
+            (this.state.phase === 'PRE_SNAP' || this.state.phase === 'HURRY_UP')
+          ) {
+            f.clockRunning = false;
+            this.state.hurryUp = null;
+            this._handleFullQuarterExpired();
+            return;
+          }
         }
       }
 
@@ -2946,13 +3259,13 @@
         const playableTopY = this._getPlayableTopY();
         const yardsToGoal = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
         const alreadyTd =
-          this.state.mode === 'drill' &&
+          (this.state.mode === 'drill' || this.state.mode === 'full') &&
           (catchY >= yardsToGoal - 0.35 ||
             this.state.yardLine + Math.round(catchY) >= GAME.DRILL_GOAL_LINE_YARD);
 
         const rawYac = alreadyTd ? 0 : this._computeInStrideYards(sample);
         const maxRunY =
-          this.state.mode === 'drill'
+          this.state.mode === 'drill' || this.state.mode === 'full'
             ? Math.min(playableTopY - 0.5, yardsToGoal + 1.5)
             : playableTopY - 0.25;
         const targetY = clamp(wr.y + rawYac, wr.y, Math.max(wr.y, maxRunY));
@@ -3052,7 +3365,8 @@
 
       const yardsToGoal = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
       const crossedGoal =
-        this.state.mode === 'drill' && wr.y >= yardsToGoal + 0.35;
+        (this.state.mode === 'drill' || this.state.mode === 'full') &&
+        wr.y >= yardsToGoal + 0.35;
 
       if (dist <= 0.08 || crossedGoal) {
         if (!crossedGoal) {
@@ -3080,13 +3394,21 @@
 
       const yardsToGoal = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
       const isTouchdown =
-        this.state.mode === 'drill' &&
+        (this.state.mode === 'drill' || this.state.mode === 'full') &&
         (finalY >= yardsToGoal - 0.35 ||
           this.state.yardLine + Math.round(finalY) >= GAME.DRILL_GOAL_LINE_YARD);
 
       const scoring = this._computeScore(finalY, dist, z, isTouchdown, yacYards);
       const callouts = [];
-      if (isTouchdown) callouts.push('TOUCHDOWN! +2,500');
+      if (isTouchdown) {
+        callouts.push(
+          this.state.mode === 'full'
+            ? this.state.full && this.state.full.isTwoPtAttempt
+              ? '2-PT CONVERSION GOOD!'
+              : 'TOUCHDOWN! +6'
+            : 'TOUCHDOWN! +2,500'
+        );
+      }
       if (yacYards >= 3.0) {
         callouts.push(`IN STRIDE! +${yacYards.toFixed(1)} YAC`);
       }
@@ -3138,7 +3460,7 @@
       const tdBonus = isTouchdown ? SCORING.TOUCHDOWN_BONUS : 0;
       const total = baseTotal + windBonus + superDefenderBonus + tdBonus;
 
-      return {
+        return {
         yards,
         yacYards,
         distancePoints,
@@ -3149,6 +3471,1220 @@
         tdBonus,
         total,
       };
+    }
+
+    // =========================================================================
+    // FULL GAME MODE ENGINE (v2.0)
+    // =========================================================================
+
+    _initFullGameState() {
+      this.state.full = {
+        quarter: 1,
+        clockSec: FULL_GAME.QUARTER_DURATION,
+        clockRunning: false,
+        twoMinWarningDone: false,
+        playerScore: 0,
+        cpuScore: 0,
+        playerTimeouts: FULL_GAME.TIMEOUTS_PER_HALF,
+        cpuTimeouts: FULL_GAME.TIMEOUTS_PER_HALF,
+        firstHalfReceiver: 'player',
+        possession: 'player',
+        isTwoPtAttempt: false,
+        pendingAdvance: null,
+        awaitingAction: null,
+        cpuStartYard: FULL_GAME.KICKOFF_YARD_LINE,
+        ot: {
+          active: false,
+          playerPossessed: false,
+          cpuPossessed: false,
+          playerFirstScore: 0,
+          cpuFirstScore: 0,
+        },
+        stats: {
+          playerPassYards: 0,
+          playerTds: 0,
+          playerFgMade: 0,
+          playerFgAtt: 0,
+          playerPatMade: 0,
+          playerPatAtt: 0,
+          playerTwoPtMade: 0,
+          playerTwoPtAtt: 0,
+          playerPunts: 0,
+          playerPuntYards: 0,
+          cpuPlays: 0,
+          cpuYards: 0,
+          cpuTds: 0,
+          cpuFgs: 0,
+          cpuTurnovers: 0,
+        },
+      };
+    }
+
+    _saveFullGame() {
+      if (this.state.mode !== 'full' || !this.state.full || !global.QBFullGame) return;
+      if (this.state.phase === 'GAME_OVER' || this.state.phase === 'MENU') return;
+      const f = this.state.full;
+      global.QBFullGame.FullGameStorage.save({
+        difficulty: this.state.difficulty,
+        weatherMode: this.state.weatherMode,
+        routeLinesMode: this.state.routeLinesMode,
+        coverageColorsMode: this.state.coverageColorsMode,
+        superDefender: this.state.superDefender,
+        wind: { ...this.state.wind },
+        yardLine: this.state.yardLine,
+        down: this.state.down,
+        yardsToGo: this.state.yardsToGo,
+        qbX: this.qb.x,
+        turn: this.state.turn,
+        audiblesRemaining: this.state.audiblesRemaining,
+        turnScores: this.state.turnScores.slice(-200),
+        quarter: f.quarter,
+        clockSec: f.clockSec,
+        clockRunning: f.clockRunning,
+        twoMinWarningDone: f.twoMinWarningDone,
+        playerScore: f.playerScore,
+        cpuScore: f.cpuScore,
+        playerTimeouts: f.playerTimeouts,
+        cpuTimeouts: f.cpuTimeouts,
+        firstHalfReceiver: f.firstHalfReceiver,
+        possession: f.possession,
+        isTwoPtAttempt: f.isTwoPtAttempt,
+        awaitingAction: f.awaitingAction,
+        cpuStartYard: f.cpuStartYard,
+        ot: { ...f.ot },
+        stats: { ...f.stats },
+      });
+    }
+
+    _resumeSavedFullGame() {
+      if (!global.QBFullGame) return;
+      const snap = global.QBFullGame.FullGameStorage.load();
+      if (!snap) {
+        this._syncResumeBox();
+        return;
+      }
+
+      this.menuOverlayEl.classList.add('hidden');
+      this.endOverlayEl.classList.add('hidden');
+      if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
+      this.state.paused = false;
+      this.hudMenuBtn.classList.remove('hidden');
+      this.hudAudibleBtn.classList.remove('hidden');
+      if (this.mobileActionsEl) this.mobileActionsEl.classList.remove('hidden');
+      this.hudClockEl.classList.remove('hidden');
+      this.renderer.resize();
+
+      this.state.mode = 'full';
+      this.state.difficulty = snap.difficulty || 'easy';
+      this.state.weatherMode = snap.weatherMode || 'off';
+      this.state.routeLinesMode = snap.routeLinesMode || 'always';
+      this.state.coverageColorsMode = snap.coverageColorsMode || 'on';
+      this.state.superDefender = snap.superDefender || 'off';
+      this.state.wind = snap.wind ? { ...snap.wind } : { mode: 'off', angle: 0, baseMph: 0, mph: 0, ax: 0, ay: 0 };
+      this.state.yardLine = snap.yardLine ?? FULL_GAME.KICKOFF_YARD_LINE;
+      this.state.down = snap.down ?? 1;
+      this.state.yardsToGo = snap.yardsToGo ?? 10;
+      this.qb.x = snap.qbX ?? DEFAULT_QB.x;
+      this.qb.y = DEFAULT_QB.y;
+      this.state.turn = snap.turn ?? 1;
+      this.state.audiblesRemaining = snap.audiblesRemaining ?? FULL_GAME.AUDIBLES_PER_DRIVE;
+      this.state.turnScores = Array.isArray(snap.turnScores) ? snap.turnScores : [];
+      this.state.score = snap.playerScore || 0;
+      this.state.hurryUp = null;
+      this.state.pendingDrillAdvance = null;
+
+      this._initFullGameState();
+      const f = this.state.full;
+      f.quarter = snap.quarter ?? 1;
+      f.clockSec = snap.clockSec ?? FULL_GAME.QUARTER_DURATION;
+      f.clockRunning = Boolean(snap.clockRunning);
+      f.twoMinWarningDone = Boolean(snap.twoMinWarningDone);
+      f.playerScore = snap.playerScore ?? 0;
+      f.cpuScore = snap.cpuScore ?? 0;
+      f.playerTimeouts = snap.playerTimeouts ?? FULL_GAME.TIMEOUTS_PER_HALF;
+      f.cpuTimeouts = snap.cpuTimeouts ?? FULL_GAME.TIMEOUTS_PER_HALF;
+      f.firstHalfReceiver = snap.firstHalfReceiver || 'player';
+      f.possession = snap.possession || 'player';
+      f.isTwoPtAttempt = Boolean(snap.isTwoPtAttempt);
+      f.awaitingAction = snap.awaitingAction || null;
+      f.cpuStartYard = snap.cpuStartYard ?? FULL_GAME.KICKOFF_YARD_LINE;
+      if (snap.ot) f.ot = { ...f.ot, ...snap.ot };
+      if (snap.stats) f.stats = { ...f.stats, ...snap.stats };
+
+      this._updateHUD();
+      if (f.awaitingAction === 'pat_choice') {
+        this._showFullPatModal();
+      } else if (f.awaitingAction === 'cpu_drive' || f.possession === 'cpu') {
+        this._startCpuDrive(f.cpuStartYard);
+      } else if (f.awaitingAction === '4th_down' || (this.state.down === 4 && !f.isTwoPtAttempt)) {
+        this._setupTurn(false);
+        this._showFull4thDownModal();
+      } else {
+        this._setupTurn(false);
+      }
+    }
+
+    _isFullHurryUpWindow() {
+      const f = this.state.full;
+      if (!f) return false;
+      return (
+        (f.quarter === 2 || f.quarter === 4 || f.quarter >= 5) &&
+        f.clockSec <= FULL_GAME.TWO_MIN_WARNING
+      );
+    }
+
+    _flipQuarterWind() {
+      const w = this.state.wind;
+      if (!w || w.mode === 'off') return;
+      w.angle = (w.angle + Math.PI) % (Math.PI * 2);
+      const accel = w.mph * WEATHER.ACCEL_PER_MPH;
+      w.ax = Math.cos(w.angle) * accel;
+      w.ay = Math.sin(w.angle) * accel;
+    }
+
+    _showDecisionModal({ kicker = 'FULL GAME', title = '', desc = '', buttons = [] }) {
+      if (!this.decisionOverlayEl) return;
+      if (this.decisionKickerEl) this.decisionKickerEl.textContent = kicker;
+      if (this.decisionTitleEl) this.decisionTitleEl.textContent = title;
+      if (this.decisionDescEl) this.decisionDescEl.textContent = desc;
+      if (this.decisionActionsEl) {
+        this.decisionActionsEl.innerHTML = '';
+        for (const b of buttons) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = b.primary ? 'primary-btn' : 'secondary-btn';
+          btn.textContent = b.label;
+          btn.addEventListener('click', () => {
+            if (typeof b.onClick === 'function') b.onClick();
+          });
+          this.decisionActionsEl.appendChild(btn);
+        }
+      }
+      this.decisionOverlayEl.classList.remove('hidden');
+    }
+
+    _hideDecisionModal() {
+      if (this.decisionOverlayEl) this.decisionOverlayEl.classList.add('hidden');
+    }
+
+    _startFullCoinToss(isOt = false) {
+      const playerWon = Math.random() < 0.5;
+      const kicker = isOt ? 'OVERTIME COIN TOSS' : 'PREGAME COIN TOSS';
+      if (playerWon) {
+        this._showDecisionModal({
+          kicker,
+          title: 'YOU WON THE TOSS!',
+          desc: isOt
+            ? 'NFL Overtime rules: both teams are guaranteed a possession, then sudden death.'
+            : 'Choose whether to receive the opening kickoff or defer to the 2nd half.',
+          buttons: [
+            {
+              label: 'RECEIVE KICKOFF',
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                if (!isOt) this.state.full.firstHalfReceiver = 'player';
+                this._startPlayerFullDrive(FULL_GAME.KICKOFF_YARD_LINE);
+              },
+            },
+            {
+              label: isOt ? 'KICK OFF (DEFENSE FIRST)' : 'DEFER TO 2ND HALF',
+              primary: false,
+              onClick: () => {
+                this._hideDecisionModal();
+                if (!isOt) this.state.full.firstHalfReceiver = 'cpu';
+                this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
+              },
+            },
+          ],
+        });
+      } else {
+        const cpuReceives = isOt ? Math.random() < 0.5 : Math.random() < 0.35;
+        this._showDecisionModal({
+          kicker,
+          title: 'CPU WON THE TOSS',
+          desc: cpuReceives
+            ? 'CPU elected to RECEIVE the kickoff.'
+            : isOt
+            ? 'CPU elected to KICK OFF — you get the ball first!'
+            : 'CPU elected to DEFER to the 2nd half — you receive the opening kickoff!',
+          buttons: [
+            {
+              label: cpuReceives ? 'WATCH CPU DRIVE' : 'TAKE THE FIELD',
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                if (!isOt) {
+                  this.state.full.firstHalfReceiver = cpuReceives ? 'cpu' : 'player';
+                }
+                if (cpuReceives) {
+                  this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
+                } else {
+                  this._startPlayerFullDrive(FULL_GAME.KICKOFF_YARD_LINE);
+                }
+              },
+            },
+          ],
+        });
+      }
+    }
+
+    _startPlayerFullDrive(startYardLine) {
+      const f = this.state.full;
+      f.possession = 'player';
+      f.isTwoPtAttempt = false;
+      f.awaitingAction = null;
+      f.clockRunning = false;
+      this.state.yardLine = clamp(Math.round(startYardLine), 1, 99);
+      this.state.down = 1;
+      this.state.yardsToGo = Math.min(10, 100 - this.state.yardLine);
+      this.state.audiblesRemaining = FULL_GAME.AUDIBLES_PER_DRIVE;
+      this.qb.x = DEFAULT_QB.x;
+      this.qb.y = DEFAULT_QB.y;
+      this._setupTurn(false);
+      this._saveFullGame();
+    }
+
+    _enterFullPreSnapOr4thDown() {
+      const f = this.state.full;
+      if (this.state.down === 4 && !f.isTwoPtAttempt) {
+        f.awaitingAction = '4th_down';
+        this._setupTurn(false);
+        this._saveFullGame();
+        this._showFull4thDownModal();
+      } else {
+        f.awaitingAction = null;
+        this._setupTurn(false);
+        this._saveFullGame();
+      }
+    }
+
+    _showFull4thDownModal() {
+      const f = this.state.full;
+      const fgDist = 100 - this.state.yardLine + FULL_GAME.FG_SNAP_HOLD_YDS;
+      const inFgRange = fgDist <= FULL_GAME.MAX_FG_RANGE_YDS;
+      const spot = formatYardLine(this.state.yardLine);
+      const dd = formatDownDistance(this.state.down, this.state.yardsToGo, this.state.yardLine);
+      const windNote =
+        this.state.wind && this.state.wind.mph > 0
+          ? ` • Wind ${Math.round(this.state.wind.mph)} mph`
+          : '';
+
+      const buttons = [
+        {
+          label: `GO FOR IT (${dd})`,
+          primary: true,
+          onClick: () => {
+            f.awaitingAction = null;
+            this._hideDecisionModal();
+            this._saveFullGame();
+          },
+        },
+      ];
+      if (inFgRange) {
+        buttons.push({
+          label: `FIELD GOAL (${fgDist} YDS • +3 PTS)`,
+          primary: false,
+          onClick: () => {
+            f.awaitingAction = null;
+            this._hideDecisionModal();
+            this._triggerFullKickFg();
+          },
+        });
+      }
+      buttons.push({
+        label: 'PUNT',
+        primary: false,
+        onClick: () => {
+          f.awaitingAction = null;
+          this._hideDecisionModal();
+          this._triggerFullPunt();
+        },
+      });
+
+      this._showDecisionModal({
+        kicker: `${f.quarter <= 4 ? `Q${f.quarter}` : 'OT'} ${formatClock(f.clockSec)}  •  YOU ${f.playerScore} – ${f.cpuScore} CPU`,
+        title: `${dd} AT ${spot}`,
+        desc: `Choose your 4th down play.${windNote}`,
+        buttons,
+      });
+    }
+
+    _showFullPatModal() {
+      const f = this.state.full;
+      f.awaitingAction = 'pat_choice';
+      this._saveFullGame();
+      this._showDecisionModal({
+        kicker: `TOUCHDOWN!  •  YOU ${f.playerScore} – ${f.cpuScore} CPU`,
+        title: 'POINT AFTER TOUCHDOWN',
+        desc: 'Kick the 33-yard NFL extra point for +1, or run one goal-line pass play from the 2-yard line for +2.',
+        buttons: [
+          {
+            label: `EXTRA POINT (${FULL_GAME.PAT_DISTANCE_YDS} YD KICK • +1)`,
+            primary: true,
+            onClick: () => {
+              f.awaitingAction = null;
+              this._hideDecisionModal();
+              this._launchFullPatKick();
+            },
+          },
+          {
+            label: '2-POINT CONVERSION (OPP 2 • +2)',
+            primary: false,
+            onClick: () => {
+              f.awaitingAction = null;
+              this._hideDecisionModal();
+              f.isTwoPtAttempt = true;
+              f.clockRunning = false;
+              this.state.yardLine = FULL_GAME.TWO_PT_YARD_LINE;
+              this.state.down = 1;
+              this.state.yardsToGo = 2;
+              this.qb.x = DEFAULT_QB.x;
+              this.qb.y = DEFAULT_QB.y;
+              this._setupTurn(false);
+              this._saveFullGame();
+            },
+          },
+        ],
+      });
+    }
+
+    _launchFullPatKick() {
+      const f = this.state.full;
+      f.stats.playerPatAtt += 1;
+      if (!this.fgMinigame) {
+        f.playerScore += 1;
+        f.stats.playerPatMade += 1;
+        this._afterPlayerScoringDrive(7, true);
+        return;
+      }
+      this.fgMinigame.openSingleKick({
+        kind: 'pat',
+        kickYards: FULL_GAME.PAT_DISTANCE_YDS,
+        yardLine: 85,
+        wind: this.state.wind,
+        onComplete: (res) => {
+          if (res && res.good) {
+            f.playerScore += 1;
+            f.stats.playerPatMade += 1;
+          }
+          this._updateHUD();
+          this._afterPlayerScoringDrive(6 + (res && res.good ? 1 : 0), true);
+        },
+      });
+    }
+
+    _triggerFullKickFg() {
+      if (this.state.mode !== 'full' || !this.state.full) return;
+      const f = this.state.full;
+      const fgDist = 100 - this.state.yardLine + FULL_GAME.FG_SNAP_HOLD_YDS;
+      if (fgDist > FULL_GAME.MAX_FG_RANGE_YDS) return;
+      f.clockRunning = false;
+      f.stats.playerFgAtt += 1;
+      const missCpuStart = Math.max(20, 100 - Math.max(7, this.state.yardLine - 7));
+
+      if (!this.fgMinigame) {
+        f.playerScore += 3;
+        f.stats.playerFgMade += 1;
+        this._afterPlayerScoringDrive(3, false);
+        return;
+      }
+      this.fgMinigame.openSingleKick({
+        kind: 'fg',
+        kickYards: fgDist,
+        yardLine: this.state.yardLine,
+        wind: this.state.wind,
+        onComplete: (res) => {
+          // Burn ~5s for the FG snap/flight
+          f.clockSec = Math.max(0, f.clockSec - 5);
+          if (res && res.good) {
+            f.playerScore += 3;
+            f.stats.playerFgMade += 1;
+            this._updateHUD();
+            this._afterPlayerScoringDrive(3, false);
+          } else {
+            this._updateHUD();
+            if (f.clockSec <= 0) {
+              this._handleFullQuarterExpired();
+              return;
+            }
+            if (this._checkFullOtAfterPlayerEmpty()) return;
+            this._startCpuDrive(missCpuStart);
+          }
+        },
+      });
+    }
+
+    _triggerFullPunt() {
+      if (this.state.mode !== 'full' || !this.state.full) return;
+      const f = this.state.full;
+      f.clockRunning = false;
+      if (!this.fgMinigame) {
+        this._startCpuDrive(20);
+        return;
+      }
+      this.fgMinigame.openSingleKick({
+        kind: 'punt',
+        yardLine: this.state.yardLine,
+        wind: this.state.wind,
+        onComplete: (res) => {
+          f.clockSec = Math.max(0, f.clockSec - 6);
+          f.stats.playerPunts += 1;
+          f.stats.playerPuntYards += res ? res.puntYards || 0 : 40;
+          this._updateHUD();
+          if (f.clockSec <= 0) {
+            this._handleFullQuarterExpired();
+            return;
+          }
+          if (this._checkFullOtAfterPlayerEmpty()) return;
+          this._startCpuDrive(res ? res.cpuStartYard : 20);
+        },
+      });
+    }
+
+    _triggerFullSpike() {
+      if (this.state.mode !== 'full' || !this.state.full || this.state.phase !== 'PRE_SNAP') return;
+      const f = this.state.full;
+      if (this.state.down >= 4 || f.isTwoPtAttempt) return;
+      f.clockSec = Math.max(0, f.clockSec - 3);
+      f.clockRunning = false;
+      this.state.down += 1;
+      this.audio.playIncomplete();
+      if (f.clockSec <= 0) {
+        this._handleFullQuarterExpired();
+        return;
+      }
+      this._enterFullPreSnapOr4thDown();
+    }
+
+    _triggerFullKneel() {
+      if (this.state.mode !== 'full' || !this.state.full || this.state.phase !== 'PRE_SNAP') return;
+      const f = this.state.full;
+      if (f.isTwoPtAttempt) return;
+      this.state.yardLine = Math.max(1, this.state.yardLine - FULL_GAME.KNEEL_YARD_LOSS);
+      this.state.yardsToGo += FULL_GAME.KNEEL_YARD_LOSS;
+      this.state.down += 1;
+      f.clockRunning = true;
+
+      const hitWarning = this._applyFullClockRunoff(FULL_GAME.KNEEL_RUNOFF_SEC);
+      this._updateHUD();
+
+      if (f.clockSec <= 0) {
+        this._handleFullQuarterExpired();
+        return;
+      }
+      if (hitWarning) {
+        this._showDecisionModal({
+          kicker: `Q${f.quarter} • 2:00`,
+          title: 'TWO-MINUTE WARNING',
+          desc: 'QB kneels (-1 yd). Clock stops cleanly at 2:00!',
+          buttons: [
+            {
+              label: 'CONTINUE',
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                if (this.state.down > 4) {
+                  if (this._checkFullOtAfterPlayerEmpty()) return;
+                  this._startCpuDrive(Math.max(1, 100 - this.state.yardLine));
+                } else {
+                  this._enterFullPreSnapOr4thDown();
+                }
+              },
+            },
+          ],
+        });
+        return;
+      }
+      if (this.state.down > 4) {
+        if (this._checkFullOtAfterPlayerEmpty()) return;
+        this._startCpuDrive(Math.max(1, 100 - this.state.yardLine));
+      } else {
+        this._enterFullPreSnapOr4thDown();
+      }
+    }
+
+    _triggerFullTimeout() {
+      if (this.state.mode !== 'full' || !this.state.full || this.state.phase !== 'TURN_RESULT') return;
+      const f = this.state.full;
+      const adv = f.pendingAdvance;
+      if (!adv || !adv.clockRunningAfter || f.playerTimeouts <= 0) return;
+      f.playerTimeouts -= 1;
+      f.clockRunning = false;
+      adv.clockRunningAfter = false;
+      adv.needsHurryUp = false;
+      adv.needsRunoff = false;
+      if (this.state.lastResult) {
+        this.state.lastResult.needsHurryUp = false;
+        this.state.lastResult.clockNote = `TIMEOUT CALLED (${f.playerTimeouts} LEFT)`;
+      }
+      if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      this.audio.playAudible();
+      this._updateHUD();
+    }
+
+    _applyFullClockRunoff(sec) {
+      const f = this.state.full;
+      const prev = f.clockSec;
+      const next = Math.max(0, prev - sec);
+      if (
+        (f.quarter === 2 || f.quarter === 4) &&
+        !f.twoMinWarningDone &&
+        prev > FULL_GAME.TWO_MIN_WARNING &&
+        next <= FULL_GAME.TWO_MIN_WARNING
+      ) {
+        f.twoMinWarningDone = true;
+        f.clockSec = FULL_GAME.TWO_MIN_WARNING;
+        f.clockRunning = false;
+        return true; // Hit 2-minute warning!
+      }
+      f.clockSec = next;
+      return false;
+    }
+
+    _resolveFullTurn(result) {
+      const f = this.state.full;
+      if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+
+      // 2-Point Conversion resolution
+      if (f.isTwoPtAttempt) {
+        f.stats.playerTwoPtAtt += 1;
+        f.clockRunning = false;
+        const good = result.type === 'COMPLETE' && result.isTouchdown;
+        if (good) {
+          f.playerScore += 2;
+          f.stats.playerTwoPtMade += 1;
+          result.label = '2-PT CONVERSION GOOD!';
+          result.fullHeadlineSub = '+2 PTS';
+          result.isTwoPtGood = true;
+        } else {
+          result.label = '2-PT CONVERSION FAILED';
+          result.fullHeadlineSub = 'NO GOOD';
+        }
+        result.fullPrompt = 'KICKOFF TO CPU';
+        f.pendingAdvance = { type: 'after_two_pt', good };
+        return;
+      }
+
+      const inHurryWindow = this._isFullHurryUpWindow();
+
+      if (result.type === 'COMPLETE') {
+        const rawYards = result.breakdown ? result.breakdown.yards : 0;
+        const gained = Math.max(0, Math.round(rawYards));
+        f.stats.playerPassYards += gained;
+
+        if (result.isTouchdown) {
+          f.playerScore += 6;
+          f.stats.playerTds += 1;
+          f.clockRunning = false;
+          result.clockNote = 'TOUCHDOWN!';
+          result.fullPrompt = 'EXTRA POINT / 2-PT';
+          f.pendingAdvance = { type: 'touchdown' };
+          return;
+        }
+
+        const cx = result.impactPoint ? result.impactPoint.x : FIELD.WIDTH / 2;
+        const nearSideline =
+          cx <= GAME.SIDELINE_CLOCK_STOP_YDS ||
+          cx >= FIELD.WIDTH - GAME.SIDELINE_CLOCK_STOP_YDS;
+        const nextYardLine = Math.min(99, this.state.yardLine + gained);
+        const nextQbX = clamp(cx, FIELD.HASH_LEFT, FIELD.HASH_RIGHT);
+        const gotFirstDown = gained >= this.state.yardsToGo;
+        let nextDown = gotFirstDown ? 1 : this.state.down + 1;
+        let nextYardsToGo = gotFirstDown
+          ? Math.min(10, 100 - nextYardLine)
+          : Math.max(1, this.state.yardsToGo - gained);
+
+        if (gotFirstDown) {
+          result.callouts = result.callouts || [];
+          if (!result.callouts.includes('FIRST DOWN!')) {
+            result.callouts.unshift('FIRST DOWN!');
+            result.callouts = result.callouts.slice(0, 2);
+          }
+        }
+
+        if (nextDown > 4) {
+          f.clockRunning = false;
+          result.clockNote = 'TURNOVER ON DOWNS!';
+          result.fullPrompt = 'CPU TAKES OVER';
+          f.pendingAdvance = {
+            type: 'turnover',
+            cpuStartYard: Math.max(1, 100 - nextYardLine),
+          };
+          return;
+        }
+
+        if (nearSideline) {
+          f.clockRunning = false;
+          result.clockNote = 'OUT OF BOUNDS — CLOCK STOPPED';
+          result.needsHurryUp = false;
+          f.pendingAdvance = {
+            type: 'next_play',
+            nextYardLine,
+            nextDown,
+            nextYardsToGo,
+            nextQbX,
+            clockRunningAfter: false,
+            needsHurryUp: false,
+            needsRunoff: false,
+          };
+        } else {
+          f.clockRunning = true;
+          const useHurryUp = inHurryWindow;
+          result.needsHurryUp = useHurryUp;
+          result.clockNote = useHurryUp
+            ? 'IN BOUNDS — HURRY UP!'
+            : 'IN BOUNDS — 20s CLOCK RUNOFF';
+          f.pendingAdvance = {
+            type: 'next_play',
+            nextYardLine,
+            nextDown,
+            nextYardsToGo,
+            nextQbX,
+            clockRunningAfter: true,
+            needsHurryUp: useHurryUp,
+            needsRunoff: !useHurryUp,
+          };
+          if (f.playerTimeouts > 0 && this.timeoutPopupEl && this.callTimeoutBtn) {
+            this.callTimeoutBtn.textContent = `CALL TIMEOUT (${f.playerTimeouts} LEFT)`;
+            this.timeoutPopupEl.classList.remove('hidden');
+          }
+        }
+      } else if (result.type === 'INTERCEPTION') {
+        f.clockRunning = false;
+        const pickY = result.impactPoint ? Math.max(0, Math.round(result.impactPoint.y)) : 5;
+        const absPick = clamp(this.state.yardLine + pickY, 1, 99);
+        const cpuStart = Math.max(1, 100 - absPick);
+        result.clockNote = `INTERCEPTED — CPU BALL AT OWN ${cpuStart}`;
+        result.fullPrompt = 'CPU TAKES OVER';
+        f.pendingAdvance = { type: 'turnover', cpuStartYard: cpuStart };
+      } else {
+        // INCOMPLETE / KNOCKDOWN / LASER_DESTROYED / SACK
+        const isSack = result.type === 'SACK';
+        let nextYardLine = this.state.yardLine;
+        let nextYardsToGo = this.state.yardsToGo;
+        if (isSack) {
+          nextYardLine = Math.max(1, this.state.yardLine - GAME.DRILL_SACK_YARD_LOSS);
+          nextYardsToGo = this.state.yardsToGo + (this.state.yardLine - nextYardLine);
+        }
+        const nextDown = this.state.down + 1;
+        if (nextDown > 4) {
+          f.clockRunning = false;
+          result.clockNote = 'TURNOVER ON DOWNS!';
+          result.fullPrompt = 'CPU TAKES OVER';
+          f.pendingAdvance = {
+            type: 'turnover',
+            cpuStartYard: Math.max(1, 100 - nextYardLine),
+          };
+          return;
+        }
+
+        if (isSack) {
+          f.clockRunning = true;
+          const useHurryUp = inHurryWindow;
+          result.clockNote = useHurryUp
+            ? `-${GAME.DRILL_SACK_YARD_LOSS} YDS • CLOCK RUNNING`
+            : `-${GAME.DRILL_SACK_YARD_LOSS} YDS • 20s CLOCK RUNOFF`;
+          f.pendingAdvance = {
+            type: 'next_play',
+            nextYardLine,
+            nextDown,
+            nextYardsToGo,
+            nextQbX: this.qb.x,
+            clockRunningAfter: true,
+            needsHurryUp: false,
+            needsRunoff: !useHurryUp,
+          };
+          if (f.playerTimeouts > 0 && this.timeoutPopupEl && this.callTimeoutBtn) {
+            this.callTimeoutBtn.textContent = `CALL TIMEOUT (${f.playerTimeouts} LEFT)`;
+            this.timeoutPopupEl.classList.remove('hidden');
+          }
+        } else {
+          f.clockRunning = false;
+          result.clockNote = 'CLOCK STOPPED';
+          f.pendingAdvance = {
+            type: 'next_play',
+            nextYardLine,
+            nextDown,
+            nextYardsToGo,
+            nextQbX: this.qb.x,
+            clockRunningAfter: false,
+            needsHurryUp: false,
+            needsRunoff: false,
+          };
+        }
+      }
+    }
+
+    _advanceFullAfterResult() {
+      const f = this.state.full;
+      if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      const adv = f.pendingAdvance;
+      f.pendingAdvance = null;
+      if (!adv) {
+        this._enterFullPreSnapOr4thDown();
+        return;
+      }
+
+      if (adv.type === 'after_two_pt') {
+        f.isTwoPtAttempt = false;
+        this._afterPlayerScoringDrive(6 + (adv.good ? 2 : 0), true);
+        return;
+      }
+
+      if (adv.type === 'touchdown') {
+        // Check NFL OT immediate walk-off win (e.g., player TD after CPU got 0 or 3, or sudden death)
+        if (f.ot.active && f.ot.cpuPossessed && f.playerScore > f.cpuScore) {
+          this._showEndScreen();
+          return;
+        }
+        this._showFullPatModal();
+        return;
+      }
+
+      if (adv.type === 'turnover') {
+        if (f.clockSec <= 0) {
+          this._handleFullQuarterExpired();
+          return;
+        }
+        if (this._checkFullOtAfterPlayerEmpty()) return;
+        this._startCpuDrive(adv.cpuStartYard);
+        return;
+      }
+
+      // Normal next play
+      let hitTwoMinWarning = false;
+      if (adv.needsRunoff) {
+        hitTwoMinWarning = this._applyFullClockRunoff(FULL_GAME.CLOCK_RUNOFF_SEC);
+      }
+      this._updateDrillClockHUD();
+
+      if (f.clockSec <= 0) {
+        this.state.yardLine = adv.nextYardLine;
+        this.state.down = adv.nextDown;
+        this.state.yardsToGo = adv.nextYardsToGo;
+        this.qb.x = adv.nextQbX;
+        this._handleFullQuarterExpired();
+        return;
+      }
+
+      if (hitTwoMinWarning) {
+        this.state.yardLine = adv.nextYardLine;
+        this.state.down = adv.nextDown;
+        this.state.yardsToGo = adv.nextYardsToGo;
+        this.qb.x = adv.nextQbX;
+        this.state.turn += 1;
+        this._showDecisionModal({
+          kicker: `Q${f.quarter} • 2:00`,
+          title: 'TWO-MINUTE WARNING',
+          desc: 'Clock stopped cleanly at 2:00. Hurry-up clock rules are now active!',
+          buttons: [
+            {
+              label: 'CONTINUE',
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                this._enterFullPreSnapOr4thDown();
+              },
+            },
+          ],
+        });
+        return;
+      }
+
+      if (adv.needsHurryUp && adv.nextDown < 4) {
+        this._startHurryUp(adv);
+        return;
+      }
+
+      this.state.yardLine = adv.nextYardLine;
+      this.state.down = adv.nextDown;
+      this.state.yardsToGo = adv.nextYardsToGo;
+      this.qb.x = adv.nextQbX;
+      this.qb.y = DEFAULT_QB.y;
+      this.state.turn += 1;
+      this._enterFullPreSnapOr4thDown();
+    }
+
+    _afterPlayerScoringDrive(pointsJustScored, isTd) {
+      const f = this.state.full;
+      if (f.ot.active) {
+        if (!f.ot.playerPossessed) {
+          f.ot.playerPossessed = true;
+          f.ot.playerFirstScore = pointsJustScored;
+          if (f.ot.cpuPossessed) {
+            // Both teams have now possessed in OT
+            if (f.playerScore !== f.cpuScore) {
+              this._showEndScreen();
+              return;
+            }
+            // Still tied -> sudden death continues!
+          }
+        } else {
+          // Sudden death score wins!
+          this._showEndScreen();
+          return;
+        }
+      }
+      if (f.clockSec <= 0) {
+        this._handleFullQuarterExpired();
+        return;
+      }
+      this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
+    }
+
+    _checkFullOtAfterPlayerEmpty() {
+      const f = this.state.full;
+      if (!f.ot.active) return false;
+      f.ot.playerPossessed = true;
+      if (f.ot.cpuPossessed && f.cpuScore > f.playerScore) {
+        this._showEndScreen();
+        return true;
+      }
+      return false;
+    }
+
+    _handleFullQuarterExpired() {
+      const f = this.state.full;
+      f.clockRunning = false;
+      if (f.quarter === 1 || f.quarter === 3) {
+        const finishedQ = f.quarter;
+        f.quarter += 1;
+        f.clockSec = FULL_GAME.QUARTER_DURATION;
+        f.twoMinWarningDone = false;
+        this._flipQuarterWind();
+        this._updateHUD();
+        this._saveFullGame();
+        const windMsg =
+          this.state.wind && this.state.wind.mph > 0
+            ? ' Sides and wind direction have flipped!'
+            : ' Teams switch sides of the field.';
+        this._showDecisionModal({
+          kicker: `END OF QUARTER ${finishedQ}`,
+          title: `START OF Q${f.quarter}`,
+          desc: `YOU ${f.playerScore} – ${f.cpuScore} CPU. You keep possession at ${formatYardLine(this.state.yardLine)}.${windMsg}`,
+          buttons: [
+            {
+              label: `START Q${f.quarter}`,
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                this._enterFullPreSnapOr4thDown();
+              },
+            },
+          ],
+        });
+        return;
+      }
+
+      if (f.quarter === 2) {
+        f.quarter = 3;
+        f.clockSec = FULL_GAME.QUARTER_DURATION;
+        f.twoMinWarningDone = false;
+        f.playerTimeouts = FULL_GAME.TIMEOUTS_PER_HALF;
+        f.cpuTimeouts = FULL_GAME.TIMEOUTS_PER_HALF;
+        this._flipQuarterWind();
+        const secondHalfReceiver = f.firstHalfReceiver === 'player' ? 'cpu' : 'player';
+        this._updateHUD();
+        this._saveFullGame();
+        this._showDecisionModal({
+          kicker: 'HALFTIME',
+          title: `YOU ${f.playerScore} – ${f.cpuScore} CPU`,
+          desc:
+            secondHalfReceiver === 'player'
+              ? 'Timeouts reset (3 each) and wind flips. You receive the 2nd-half kickoff!'
+              : 'Timeouts reset (3 each) and wind flips. CPU receives the 2nd-half kickoff!',
+          buttons: [
+            {
+              label: 'START 2ND HALF',
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                if (secondHalfReceiver === 'player') {
+                  this._startPlayerFullDrive(FULL_GAME.KICKOFF_YARD_LINE);
+                } else {
+                  this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
+                }
+              },
+            },
+          ],
+        });
+        return;
+      }
+
+      if (f.quarter === 4) {
+        if (f.playerScore === f.cpuScore) {
+          this._startFullOvertime();
+          return;
+        }
+        this._showEndScreen();
+        return;
+      }
+
+      // OT clock expired -> Game Over (winner or tie)
+      this._showEndScreen();
+    }
+
+    _startFullOvertime() {
+      const f = this.state.full;
+      f.quarter = 5;
+      f.clockSec = FULL_GAME.OT_DURATION;
+      f.clockRunning = false;
+      f.twoMinWarningDone = false;
+      f.playerTimeouts = 2;
+      f.cpuTimeouts = 2;
+      f.ot = {
+        active: true,
+        playerPossessed: false,
+        cpuPossessed: false,
+        playerFirstScore: 0,
+        cpuFirstScore: 0,
+      };
+      this._flipQuarterWind();
+      this._updateHUD();
+      this._saveFullGame();
+      this._startFullCoinToss(true);
+    }
+
+    _startCpuDrive(startYardLine) {
+      const f = this.state.full;
+      f.possession = 'cpu';
+      f.awaitingAction = 'cpu_drive';
+      f.cpuStartYard = clamp(Math.round(startYardLine), 1, 99);
+      f.clockRunning = false;
+      this._saveFullGame();
+
+      const sim = global.QBFullGame.simulateCpuDrive({
+        startYardLine: f.cpuStartYard,
+        difficulty: this.state.difficulty,
+        quarter: f.quarter,
+        clockSec: f.clockSec,
+        cpuScore: f.cpuScore,
+        playerScore: f.playerScore,
+        cpuTimeouts: f.cpuTimeouts,
+        twoMinWarningDone: f.twoMinWarningDone,
+        otState: f.ot.active
+          ? {
+              active: true,
+              playerScoredTd: f.ot.playerPossessed && f.ot.playerFirstScore >= 6,
+              cpuPossessed: f.ot.cpuPossessed,
+              mustScore: f.ot.playerPossessed && f.playerScore > f.cpuScore,
+            }
+          : null,
+        wind: this.state.wind,
+      });
+
+      this._activeCpuSim = {
+        sim,
+        index: 0,
+        startScoreCpu: f.cpuScore,
+      };
+
+      if (this.cpuDriveTitleEl) {
+        this.cpuDriveTitleEl.textContent = `CPU BALL AT OWN ${f.cpuStartYard}`;
+      }
+      if (this.cpuDriveScoreEl) {
+        this.cpuDriveScoreEl.textContent = `YOU ${f.playerScore} – ${f.cpuScore} CPU`;
+      }
+      if (this.cpuDriveClockEl) {
+        this.cpuDriveClockEl.textContent = `${f.quarter <= 4 ? `Q${f.quarter}` : 'OT'} ${formatClock(f.clockSec)}`;
+      }
+      if (this.cpuFieldBarEl) this.cpuFieldBarEl.style.width = `${f.cpuStartYard}%`;
+      if (this.cpuFieldBallEl) this.cpuFieldBallEl.style.left = `${f.cpuStartYard}%`;
+      if (this.cpuDriveLogEl) this.cpuDriveLogEl.innerHTML = '';
+      if (this.cpuDriveSummaryEl) this.cpuDriveSummaryEl.classList.add('hidden');
+      if (this.cpuDriveSkipBtn) this.cpuDriveSkipBtn.classList.remove('hidden');
+      if (this.cpuDriveContinueBtn) this.cpuDriveContinueBtn.classList.add('hidden');
+      if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.remove('hidden');
+
+      if (this._cpuDriveTimer) clearInterval(this._cpuDriveTimer);
+      const count = Math.max(1, sim.plays.length);
+      const stepMs = clamp(Math.round(3800 / count), 340, 720);
+
+      const tickPlay = () => {
+        if (!this._activeCpuSim) return;
+        const { sim: s, index } = this._activeCpuSim;
+        if (index < s.plays.length) {
+          this._renderCpuPlayItem(s.plays[index]);
+          this._activeCpuSim.index += 1;
+        }
+        if (this._activeCpuSim.index >= s.plays.length) {
+          this._completeCpuDriveTickerView();
+        }
+      };
+
+      tickPlay();
+      if (this._activeCpuSim && this._activeCpuSim.index < sim.plays.length) {
+        this._cpuDriveTimer = setInterval(tickPlay, stepMs);
+      }
+    }
+
+    _renderCpuPlayItem(play) {
+      const f = this.state.full;
+      const pct = clamp(play.yardLine, 0, 100);
+      if (this.cpuFieldBarEl) this.cpuFieldBarEl.style.width = `${pct}%`;
+      if (this.cpuFieldBallEl) this.cpuFieldBallEl.style.left = `${pct}%`;
+      if (this.cpuDriveClockEl) {
+        const qLbl = play.quarterAfter <= 4 ? `Q${play.quarterAfter}` : 'OT';
+        this.cpuDriveClockEl.textContent = `${qLbl} ${formatClock(play.clockAfter)}`;
+      }
+      if (play.isScoring && this.cpuDriveScoreEl && this._activeCpuSim) {
+        const newCpu = this._activeCpuSim.startScoreCpu + this._activeCpuSim.sim.pointsScored;
+        this.cpuDriveScoreEl.textContent = `YOU ${f.playerScore} – ${newCpu} CPU`;
+      }
+      if (this.cpuDriveLogEl) {
+        const div = document.createElement('div');
+        div.className = 'cpu-play-item';
+        div.dataset.tone = play.tone || 'neutral';
+        const qLbl = play.quarterAfter <= 4 ? `Q${play.quarterAfter}` : 'OT';
+        div.innerHTML = `<span>${play.text}</span><span class="cpu-play-time">${qLbl} ${formatClock(play.clockAfter)}</span>`;
+        this.cpuDriveLogEl.appendChild(div);
+        this.cpuDriveLogEl.scrollTop = this.cpuDriveLogEl.scrollHeight;
+      }
+    }
+
+    _skipCpuDriveTicker() {
+      if (!this._activeCpuSim) return;
+      if (this._cpuDriveTimer) {
+        clearInterval(this._cpuDriveTimer);
+        this._cpuDriveTimer = null;
+      }
+      const { sim } = this._activeCpuSim;
+      while (this._activeCpuSim.index < sim.plays.length) {
+        this._renderCpuPlayItem(sim.plays[this._activeCpuSim.index]);
+        this._activeCpuSim.index += 1;
+      }
+      this._completeCpuDriveTickerView();
+    }
+
+    _completeCpuDriveTickerView() {
+      if (this._cpuDriveTimer) {
+        clearInterval(this._cpuDriveTimer);
+        this._cpuDriveTimer = null;
+      }
+      if (!this._activeCpuSim) return;
+      const { sim } = this._activeCpuSim;
+      if (this.cpuDriveSummaryEl) {
+        this.cpuDriveSummaryEl.textContent = sim.summaryText;
+        this.cpuDriveSummaryEl.classList.remove('hidden');
+      }
+      if (this.cpuDriveSkipBtn) this.cpuDriveSkipBtn.classList.add('hidden');
+      if (this.cpuDriveContinueBtn) this.cpuDriveContinueBtn.classList.remove('hidden');
+    }
+
+    _finishCpuDriveTicker() {
+      if (!this._activeCpuSim) return;
+      const { sim } = this._activeCpuSim;
+      this._activeCpuSim = null;
+      if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
+
+      const f = this.state.full;
+      f.cpuScore += sim.pointsScored;
+      f.quarter = sim.endQuarter;
+      f.clockSec = sim.endClockSec;
+      f.cpuTimeouts = sim.endCpuTimeouts;
+      f.twoMinWarningDone = sim.endTwoMinWarningDone;
+      f.awaitingAction = null;
+
+      for (let i = 0; i < (sim.windFlips || 0); i++) {
+        this._flipQuarterWind();
+      }
+
+      if (sim.cpuStatsDelta) {
+        f.stats.cpuPlays += sim.cpuStatsDelta.plays;
+        f.stats.cpuYards += sim.cpuStatsDelta.yards;
+        f.stats.cpuTds += sim.cpuStatsDelta.tds;
+        f.stats.cpuFgs += sim.cpuStatsDelta.fgs;
+        f.stats.cpuTurnovers += sim.cpuStatsDelta.turnovers;
+      }
+      this._updateHUD();
+
+      // Check OT outcomes after CPU possession
+      if (f.ot.active) {
+        if (!f.ot.cpuPossessed) {
+          f.ot.cpuPossessed = true;
+          f.ot.cpuFirstScore = sim.pointsScored;
+          if (f.ot.playerPossessed && f.cpuScore !== f.playerScore) {
+            this._showEndScreen();
+            return;
+          }
+        } else if (sim.pointsScored > 0) {
+          this._showEndScreen();
+          return;
+        }
+      }
+
+      if (sim.halfEnded || sim.gameEnded || f.clockSec <= 0) {
+        this._handleFullQuarterExpired();
+        return;
+      }
+
+      this._startPlayerFullDrive(sim.playerStartYard);
+    }
+
+    _showFullEndScreen() {
+      if (global.QBFullGame) global.QBFullGame.FullGameStorage.clear();
+      const f = this.state.full;
+      const diffLabel = DIFFICULTIES[this.state.difficulty].label;
+      const weatherTag =
+        this.state.weatherMode !== 'off'
+          ? `  •  ${WEATHER.MODES[this.state.weatherMode].label}`
+          : '';
+      const otTag = f.quarter >= 5 ? ' (OT)' : '';
+
+      const outcomeTitle =
+        f.playerScore > f.cpuScore
+          ? 'VICTORY!'
+          : f.playerScore < f.cpuScore
+          ? 'DEFEAT'
+          : 'FINAL — TIE';
+
+      this.endTitleEl.textContent = outcomeTitle;
+      this.endMetaEl.textContent = `FULL GAME${otTag}  •  ${diffLabel}${weatherTag}`;
+      this.finalScoreEl.textContent = `${f.playerScore} – ${f.cpuScore}`;
+      this.finalScoreMaxEl.textContent = 'YOU vs CPU';
+
+      const total = this.state.turnScores.length;
+      const completions = this.state.turnScores.filter((t) => t.type === 'COMPLETE');
+      const ints = this.state.turnScores.filter((t) => t.type === 'INTERCEPTION').length;
+      const compPct = total > 0 ? Math.round((completions.length / total) * 100) : 0;
+      const puntAvg =
+        f.stats.playerPunts > 0
+          ? (f.stats.playerPuntYards / f.stats.playerPunts).toFixed(1)
+          : '--';
+
+      const stats = [
+        { label: 'PASSING', value: `${completions.length}/${total} (${compPct}%)` },
+        { label: 'PASS YDS', value: String(f.stats.playerPassYards) },
+        { label: 'PASS TDS', value: String(f.stats.playerTds) },
+        { label: 'INTS', value: String(ints) },
+        { label: 'FG', value: `${f.stats.playerFgMade}/${f.stats.playerFgAtt}` },
+        { label: 'PAT / 2PT', value: `${f.stats.playerPatMade}/${f.stats.playerPatAtt} • ${f.stats.playerTwoPtMade}/${f.stats.playerTwoPtAtt}` },
+        { label: 'PUNT AVG', value: puntAvg },
+        { label: 'CPU YDS', value: `${f.stats.cpuYards} (${f.stats.cpuTds} TD)` },
+      ];
+
+      this.sessionStatsEl.innerHTML = '';
+      for (const s of stats) {
+        const cell = document.createElement('div');
+        cell.className = 'stat-cell';
+        cell.innerHTML = `<span class="stat-label">${s.label}</span><span class="stat-value">${s.value}</span>`;
+        this.sessionStatsEl.appendChild(cell);
+      }
+
+      this.turnBreakdownEl.innerHTML = '';
+
+      this.state.endScreenTimestamp = performance.now();
+      this.playAgainBtn.disabled = true;
+      this.endMenuBtn.disabled = true;
+      if (this._endLockoutTimer) clearTimeout(this._endLockoutTimer);
+      this._endLockoutTimer = setTimeout(() => {
+        this._endLockoutTimer = null;
+        this.playAgainBtn.disabled = false;
+        this.endMenuBtn.disabled = false;
+      }, GAME.END_SCREEN_LOCKOUT_MS);
+
+      this.endOverlayEl.classList.remove('hidden');
     }
   }
 

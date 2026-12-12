@@ -37,6 +37,7 @@
     { id: '3WR_1TE', label: '3 WR • 1 TE' },
     { id: '4WR', label: '4 WR' },
     { id: '2WR_2TE', label: '2 WR • 2 TE' },
+    { id: 'GOAL_LINE', label: 'GOAL LINE / SHORT' },
   ];
 
   // 48 plays total: 12 plays per formation (3WR, 3WR_1TE, 4WR, 2WR_2TE)
@@ -570,6 +571,111 @@
         te('te-db-l', 'TE CHECK', [{ x: 19.5, y: 0 }, { x: 19.5, y: 7 }, { x: 22.0, y: 7 }], 7.3, 0.74, 0.98),
         te('te-db-r', 'TE SEAM', [{ x: 33.5, y: 0 }, { x: 33.5, y: 16 }, { x: 30.0, y: 55 }], 7.6, 0.70, 0.98),
         wr('wr-db-r', 'DEEP POST', [{ x: 45.5, y: 0 }, { x: 45.5, y: 17 }, { x: 25.0, y: 55 }], 8.8, 0.75, 0.94),
+      ],
+    },
+
+    // =========================================================================
+    // GOAL LINE / SHORT YARDAGE (8 plays — used inside the 5, 2-PT, & short yardage)
+    // =========================================================================
+    {
+      id: 'gl-slant-flat',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL SLANT / FLAT',
+      receivers: [
+        wr('gl-sf-l', 'QUICK SLANT', [{ x: 8.5, y: 0 }, { x: 8.5, y: 3.0 }, { x: 26.0, y: 9.0 }], 8.3, 0.88, 0.97),
+        te('gl-sf-te', 'TE FLAT', [{ x: 19.5, y: 0 }, { x: 19.5, y: 2.0 }, { x: LEFT_SIDE + 1.5, y: 4.5 }], 7.6, 0.82, 0.98),
+        wr('gl-sf-r', 'PYLON FADE', [{ x: 44.5, y: 0 }, { x: 44.5, y: 4.0 }, { x: RIGHT_SIDE - 1.0, y: 11.0 }], 8.5, 0.82, 0.96),
+      ],
+    },
+    {
+      id: 'gl-mesh-rub',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL MESH RUB',
+      receivers: [
+        wr('gl-mr-l', 'MESH L', [{ x: 11.0, y: 0 }, { x: 11.0, y: 3.0 }, { x: 42.0, y: 4.5 }], 8.3, 0.88, 0.97),
+        wr('gl-mr-r', 'MESH R', [{ x: 42.0, y: 0 }, { x: 42.0, y: 4.5 }, { x: 11.0, y: 5.5 }], 8.3, 0.88, 0.97),
+        te('gl-mr-te', 'TE STICK', [{ x: 33.5, y: 0 }, { x: 33.5, y: 6.0 }, { x: 35.5, y: 5.5 }], 7.5, 0.80, 0.98),
+        wr('gl-mr-cor', 'BACK CORNER', [{ x: 7.5, y: 0 }, { x: 7.5, y: 5.0 }, { x: LEFT_SIDE + 1.0, y: 10.5 }], 8.4, 0.83, 0.96),
+      ],
+    },
+    {
+      id: 'gl-fade-out',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL FADE / SPEED OUT',
+      receivers: [
+        wr('gl-fo-l', 'BACK FADE', [{ x: 8.0, y: 0 }, { x: 8.0, y: 4.0 }, { x: LEFT_SIDE + 1.0, y: 11.0 }], 8.6, 0.82, 0.96),
+        wr('gl-fo-s', 'SPEED OUT', [{ x: 18.5, y: 0 }, { x: 18.5, y: 3.5 }, { x: LEFT_SIDE + 1.5, y: 4.0 }], 8.3, 0.90, 0.97),
+        te('gl-fo-te', 'TE SIT', [{ x: 33.0, y: 0 }, { x: 33.0, y: 5.5 }, { x: 28.0, y: 6.5 }], 7.5, 0.80, 0.98),
+        wr('gl-fo-r', 'IN SLANT', [{ x: 44.5, y: 0 }, { x: 44.5, y: 3.0 }, { x: 29.0, y: 8.5 }], 8.3, 0.88, 0.97),
+      ],
+    },
+    {
+      id: 'gl-whip-stick',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL WHIP / STICK',
+      receivers: [
+        wr('gl-ws-l', 'WHIP OUT', [{ x: 14.0, y: 0 }, { x: 14.0, y: 3.5 }, { x: 18.5, y: 4.5 }, { x: LEFT_SIDE + 1.5, y: 5.5 }], 8.2, 0.92, 0.97),
+        te('gl-ws-te', 'TE CORNER', [{ x: 33.5, y: 0 }, { x: 33.5, y: 5.5 }, { x: RIGHT_SIDE - 1.5, y: 10.5 }], 7.6, 0.80, 0.98),
+        wr('gl-ws-r', 'QUICK FLAT', [{ x: 44.5, y: 0 }, { x: 44.5, y: 2.5 }, { x: RIGHT_SIDE - 1.0, y: 3.5 }], 8.2, 0.88, 0.97),
+      ],
+    },
+    {
+      id: 'gl-bunch-pick',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL BUNCH PICK',
+      receivers: [
+        wr('gl-bp-l', 'BACKSIDE SLANT', [{ x: 8.0, y: 0 }, { x: 8.0, y: 3.0 }, { x: 23.0, y: 8.0 }], 8.3, 0.88, 0.97),
+        wr('gl-bp-in', 'POINT SLANT', [{ x: 33.5, y: 0 }, { x: 33.5, y: 3.0 }, { x: 21.0, y: 7.0 }], 8.3, 0.88, 0.97),
+        wr('gl-bp-mid', 'CORNER PYLON', [{ x: 38.5, y: 0 }, { x: 38.5, y: 5.0 }, { x: RIGHT_SIDE - 1.0, y: 10.5 }], 8.5, 0.84, 0.96),
+        wr('gl-bp-out', 'WHEEL FLAT', [{ x: 44.0, y: 0 }, { x: 44.0, y: 2.0 }, { x: RIGHT_SIDE - 1.0, y: 3.5 }, { x: RIGHT_SIDE - 1.0, y: 9.5 }], 8.3, 0.88, 0.97),
+      ],
+    },
+    {
+      id: 'gl-double-slant',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL DOUBLE SLANT',
+      receivers: [
+        wr('gl-ds-l1', 'OUTER SLANT', [{ x: 8.0, y: 0 }, { x: 8.0, y: 3.0 }, { x: 22.0, y: 8.0 }], 8.3, 0.88, 0.97),
+        wr('gl-ds-l2', 'SLOT FLAT', [{ x: 17.5, y: 0 }, { x: 17.5, y: 2.5 }, { x: LEFT_SIDE + 1.5, y: 4.5 }], 8.2, 0.89, 0.97),
+        wr('gl-ds-r2', 'SLOT FLAT R', [{ x: 35.5, y: 0 }, { x: 35.5, y: 2.5 }, { x: RIGHT_SIDE - 1.5, y: 4.5 }], 8.2, 0.89, 0.97),
+        wr('gl-ds-r1', 'OUTER SLANT R', [{ x: 45.0, y: 0 }, { x: 45.0, y: 3.0 }, { x: 31.0, y: 8.0 }], 8.3, 0.88, 0.97),
+      ],
+    },
+    {
+      id: 'gl-te-leak',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL TE LEAK',
+      receivers: [
+        wr('gl-tl-l', 'QUICK HITCH', [{ x: 8.5, y: 0 }, { x: 8.5, y: 5.5 }, { x: 10.5, y: 4.5 }], 8.1, 0.88, 0.97),
+        te('gl-tl-te1', 'TE LEAK', [{ x: 19.5, y: 0 }, { x: 19.5, y: 2.5 }, { x: 41.0, y: 5.0 }], 7.7, 0.82, 0.98),
+        te('gl-tl-te2', 'TE POST', [{ x: 33.5, y: 0 }, { x: 33.5, y: 5.0 }, { x: 26.5, y: 10.5 }], 7.6, 0.80, 0.98),
+        wr('gl-tl-r', 'CORNER FADE', [{ x: 45.0, y: 0 }, { x: 45.0, y: 4.5 }, { x: RIGHT_SIDE - 1.0, y: 10.5 }], 8.5, 0.83, 0.96),
+      ],
+    },
+    {
+      id: 'gl-pivot-corner',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL PIVOT / CORNER',
+      receivers: [
+        wr('gl-pc-l', 'PIVOT OUT', [{ x: 15.0, y: 0 }, { x: 15.0, y: 4.0 }, { x: 20.0, y: 5.0 }, { x: LEFT_SIDE + 2.0, y: 6.0 }], 8.2, 0.91, 0.97),
+        wr('gl-pc-r', 'PYLON CORNER', [{ x: 38.0, y: 0 }, { x: 38.0, y: 5.0 }, { x: RIGHT_SIDE - 1.0, y: 10.5 }], 8.5, 0.84, 0.96),
+        te('gl-pc-te', 'TE DRAG', [{ x: 33.0, y: 0 }, { x: 33.0, y: 2.5 }, { x: 12.0, y: 4.5 }], 7.5, 0.82, 0.98),
       ],
     },
   ];

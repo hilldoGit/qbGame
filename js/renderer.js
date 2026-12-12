@@ -187,7 +187,11 @@
       ctx.restore(); // End world-space camera transform
 
       // --- SCREEN-SPACE UI PASS (crisp & unzoomed) ---
-      if (state.phase === 'PRE_SNAP' && state.mode === 'drill' && state.downDistanceText) {
+      if (
+        state.phase === 'PRE_SNAP' &&
+        (state.mode === 'drill' || state.mode === 'full') &&
+        state.downDistanceText
+      ) {
         this._drawPreSnapDownDistance(ctx, state);
       } else if (state.phase === 'PLAYING') {
         this._drawCountdown(ctx, state.sackTimer, state.isBlitz);
@@ -219,7 +223,7 @@
     }
 
     _getPlayableTopY(state) {
-      if (state && state.mode === 'drill') {
+      if (state && (state.mode === 'drill' || state.mode === 'full')) {
         const goalLineY = GAME.DRILL_GOAL_LINE_YARD - (state.yardLine || GAME.DRILL_START_YARD);
         return Math.min(FIELD.PLAYABLE_DEPTH, goalLineY + GAME.DRILL_END_ZONE_DEPTH);
       }
@@ -227,7 +231,7 @@
     }
 
     _drawField(ctx, state) {
-      const isDrill = state && state.mode === 'drill';
+      const isDrill = state && (state.mode === 'drill' || state.mode === 'full');
       const yardLine = isDrill ? (state.yardLine || GAME.DRILL_START_YARD) : 0;
       const goalLineY = isDrill ? GAME.DRILL_GOAL_LINE_YARD - yardLine : Infinity;
       const endZoneBackY = isDrill ? goalLineY + GAME.DRILL_END_ZONE_DEPTH : Infinity;
@@ -1225,7 +1229,7 @@
       const audHint = !isCompact && state.audiblesRemaining > 0 ? '  •  [A] AUDIBLE' : '';
       const actionVerb = isCompact ? 'TAP TO SNAP' : 'CLICK TO SNAP';
       let prefix = state.playName;
-      if (state.mode === 'drill' && state.downDistanceText) {
+      if ((state.mode === 'drill' || state.mode === 'full') && state.downDistanceText) {
         prefix = `${state.downDistanceText}  •  ${state.playName}`;
       }
 
@@ -1301,10 +1305,30 @@
               : '#ffffff';
       ctx.fillText(result.label, cx, cy - bandH * 0.17, maxTextW);
 
-      // 3. Points
+      // 3. Points (Full Game shows yardage / football points instead of arcade score)
       let ptsText = '0';
       let ptsColor = 'rgba(255, 255, 255, 0.55)';
-      if (result.points > 0) {
+      if (state.mode === 'full') {
+        if (result.fullHeadlineSub) {
+          ptsText = result.fullHeadlineSub;
+          ptsColor =
+            result.type === 'INTERCEPTION' || result.type === 'SACK'
+              ? '#ef4444'
+              : result.isTouchdown || result.isTwoPtGood
+                ? '#22c55e'
+                : '#ffffff';
+        } else if (result.type === 'COMPLETE' && result.breakdown) {
+          const yds = Math.round(result.breakdown.yards);
+          ptsText = result.isTouchdown ? '+6 PTS — TOUCHDOWN!' : `+${yds} YDS`;
+          ptsColor = result.isTouchdown ? '#22c55e' : '#ffffff';
+        } else {
+          ptsText = result.clockNote || '';
+          ptsColor =
+            result.type === 'INTERCEPTION' || result.type === 'SACK'
+              ? '#ef4444'
+              : 'rgba(255, 255, 255, 0.72)';
+        }
+      } else if (result.points > 0) {
         ptsText = `+${result.points.toLocaleString()}`;
         ptsColor = result.isTouchdown ? '#22c55e' : '#ffffff';
       } else if (result.points < 0) {
@@ -1319,13 +1343,19 @@
       // 4 & 5. Breakdown detail + Catch Placement Zone on separate rows
       if (result.type === 'COMPLETE' && result.breakdown) {
         const b = result.breakdown;
-        const bonusNote = b.topLineBonus ? ' (50YD MAX)' : '';
         const yacNote = b.yacYards >= 0.4 ? ` (+${b.yacYards.toFixed(1)} YAC)` : '';
-        const tdNote = b.tdBonus > 0 ? `  •  TD +${b.tdBonus.toLocaleString()}` : '';
-        const windNote = b.windBonus > 0 ? `  •  WIND +${b.windBonus}` : '';
-        const laserNote = b.superDefenderBonus > 0 ? `  •  LASER +${b.superDefenderBonus}` : '';
         const typeTag = result.throwType ? `${result.throwType}  •  ` : '';
-        const detail = `${typeTag}${b.yards.toFixed(1)} YDS${yacNote}  •  DIST +${b.distancePoints}${bonusNote}  •  ACC +${b.accuracyPoints}${laserNote}${tdNote}${windNote}`;
+        let detail;
+        if (state.mode === 'full') {
+          const clkTag = result.clockNote ? `  •  ${result.clockNote}` : '';
+          detail = `${typeTag}${b.yards.toFixed(1)} YDS${yacNote}${clkTag}`;
+        } else {
+          const bonusNote = b.topLineBonus ? ' (50YD MAX)' : '';
+          const tdNote = b.tdBonus > 0 ? `  •  TD +${b.tdBonus.toLocaleString()}` : '';
+          const windNote = b.windBonus > 0 ? `  •  WIND +${b.windBonus}` : '';
+          const laserNote = b.superDefenderBonus > 0 ? `  •  LASER +${b.superDefenderBonus}` : '';
+          detail = `${typeTag}${b.yards.toFixed(1)} YDS${yacNote}  •  DIST +${b.distancePoints}${bonusNote}  •  ACC +${b.accuracyPoints}${laserNote}${tdNote}${windNote}`;
+        }
         ctx.font = `600 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
         ctx.fillText(detail, cx, cy + bandH * 0.21, maxTextW);
@@ -1337,7 +1367,7 @@
         }
       }
 
-      if (result.clockNote && result.type !== 'COMPLETE') {
+      if (result.clockNote && result.type !== 'COMPLETE' && state.mode !== 'full') {
         ctx.font = `700 ${subSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
         ctx.fillStyle =
           result.type === 'SACK' || result.endsDrillGame ? '#ef4444' : '#22c55e';
@@ -1349,6 +1379,14 @@
       let prompt = `${verb} FOR NEXT TURN`;
       if (state.mode === 'classic' && state.turn >= state.totalTurns) {
         prompt = `${verb} FOR FINAL SUMMARY`;
+      } else if (state.mode === 'full') {
+        if (result.fullPrompt) {
+          prompt = `${result.fullPrompt} — ${verb} TO CONTINUE`;
+        } else if (result.needsHurryUp) {
+          prompt = `CLOCK PAUSED — ${verb} TO HURRY UP`;
+        } else {
+          prompt = `${verb} FOR NEXT PLAY`;
+        }
       } else if (state.mode === 'drill') {
         if (result.endsDrillGame) {
           prompt = `${result.endsDrillGame} — ${verb} FOR SUMMARY`;
