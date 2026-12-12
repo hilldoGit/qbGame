@@ -634,8 +634,7 @@ body {
   }
 
   #hud-audible-btn,
-  #hud-pump-btn,
-  #hud-fullscreen-btn {
+  #hud-pump-btn {
     display: none !important;
   }
 
