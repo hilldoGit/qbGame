@@ -5412,6 +5412,14 @@
       if (this.cpuDriveContinueBtn) this.cpuDriveContinueBtn.classList.add('hidden');
       if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.remove('hidden');
 
+      this._syncCpuHudHeader({
+        down: 1,
+        yardsToGo: Math.min(10, 100 - f.cpuStartYard),
+        yardLine: f.cpuStartYard,
+        clockAfter: f.clockSec,
+        quarterAfter: f.quarter,
+      });
+
       if (this._cpuDriveTimer) {
         clearTimeout(this._cpuDriveTimer);
         this._cpuDriveTimer = null;
@@ -5521,7 +5529,41 @@
         startScoreCpu: f.cpuScore,
       };
       this._updateHUD();
+      this._syncCpuHudHeader({
+        down: play.down,
+        yardsToGo: play.yardsToGo,
+        yardLine: play.yardLine,
+        clockAfter: restoredClock,
+        quarterAfter: play.quarterAfter,
+      });
       this._cpuDriveTimer = setTimeout(() => this._stepCpuDriveTicker(), 850);
+    }
+
+    _syncCpuHudHeader(play) {
+      const f = this.state.full;
+      if (!f || !play) return;
+      const qLbl = play.quarterAfter <= 4 ? `Q${play.quarterAfter}` : 'OT';
+      if (this.hudClockEl && Number.isFinite(play.clockAfter)) {
+        this.hudClockEl.textContent = `${qLbl} ${formatClock(play.clockAfter)}`;
+      }
+      if (this.hudTurnEl && Number.isFinite(play.yardLine)) {
+        const clampedYd = clamp(Math.round(play.yardLine), 1, 99);
+        const spotText =
+          play.yardLine >= 100
+            ? 'END ZONE'
+            : play.yardLine <= 0
+            ? 'OWN EZ'
+            : formatYardLine(clampedYd);
+        const ddText =
+          play.down && play.down <= 4
+            ? formatDownDistance(play.down, play.yardsToGo || 10, clampedYd)
+            : 'CPU DRIVE';
+        this.hudTurnEl.textContent = `CPU ${ddText}  •  ${spotText}  •  TO: ${f.playerTimeouts}`;
+      }
+      if (play.isScoring && this.hudScoreEl && this._activeCpuSim) {
+        const newCpu = this._activeCpuSim.startScoreCpu + this._activeCpuSim.sim.pointsScored;
+        this.hudScoreEl.textContent = `YOU ${f.playerScore} – ${newCpu} CPU`;
+      }
     }
 
     _renderCpuPlayItem(play) {
@@ -5537,6 +5579,7 @@
         const newCpu = this._activeCpuSim.startScoreCpu + this._activeCpuSim.sim.pointsScored;
         this.cpuDriveScoreEl.textContent = `YOU ${f.playerScore} – ${newCpu} CPU`;
       }
+      this._syncCpuHudHeader(play);
       if (this.cpuDriveLogEl) {
         const div = document.createElement('div');
         div.className = 'cpu-play-item';
