@@ -245,25 +245,37 @@
       const yardLine = isDrill ? (state.yardLine || GAME.DRILL_START_YARD) : 0;
       const goalLineY = isDrill ? GAME.DRILL_GOAL_LINE_YARD - yardLine : Infinity;
       const endZoneBackY = isDrill ? goalLineY + GAME.DRILL_END_ZONE_DEPTH : Infinity;
-      const playableTopY = this._getPlayableTopY(state);
+      const isLongRun = Boolean(
+        isDrill &&
+          state.run &&
+          state.run.outcome &&
+          state.run.outcome.isHugeBreakaway &&
+          (state.phase === 'RPO_RUN' || state.phase === 'TURN_RESULT')
+      );
+      const effectiveViewMaxY = isLongRun
+        ? Math.max(FIELD.VIEW_MAX_Y, endZoneBackY + 3.0)
+        : FIELD.VIEW_MAX_Y;
+      const playableTopY = isLongRun
+        ? Math.max(this._getPlayableTopY(state), endZoneBackY)
+        : this._getPlayableTopY(state);
 
-      const leftSide = this.worldToCanvas(0, FIELD.VIEW_MAX_Y).x;
-      const rightSide = this.worldToCanvas(FIELD.WIDTH, FIELD.VIEW_MAX_Y).x;
+      const leftSide = this.worldToCanvas(0, effectiveViewMaxY).x;
+      const rightSide = this.worldToCanvas(FIELD.WIDTH, effectiveViewMaxY).x;
       const fieldPxW = rightSide - leftSide;
 
       const topBoundY = this.worldToCanvas(0, playableTopY).y;
       const losYPos = this.worldToCanvas(0, 0).y;
-      const viewTopY = this.worldToCanvas(0, FIELD.VIEW_MAX_Y).y;
+      const viewTopY = this.worldToCanvas(0, effectiveViewMaxY).y;
       const viewBotY = this.worldToCanvas(0, FIELD.VIEW_MIN_Y).y;
 
       // Subtle out-of-bounds top zone above playable top boundary
       ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
       ctx.fillRect(leftSide, viewTopY, fieldPxW, topBoundY - viewTopY);
 
-      // In 2-Minute Drill, draw the End Zone when visible
-      if (isDrill && goalLineY <= FIELD.VIEW_MAX_Y) {
+      // In 2-Minute Drill / Full Game, draw the End Zone when visible
+      if (isDrill && goalLineY <= effectiveViewMaxY) {
         const ezBottomY = this.worldToCanvas(0, goalLineY).y;
-        const ezTopY = this.worldToCanvas(0, Math.min(endZoneBackY, FIELD.VIEW_MAX_Y)).y;
+        const ezTopY = this.worldToCanvas(0, Math.min(endZoneBackY, effectiveViewMaxY)).y;
         const ezHeight = ezBottomY - ezTopY;
 
         if (ezHeight > 0) {
@@ -363,12 +375,12 @@
           ctx.stroke();
         }
 
-        // Back of end zone or 40-yd playable top boundary
+        // Back of end zone or playable top boundary
         ctx.beginPath();
         ctx.moveTo(leftSide, topBoundY);
         ctx.lineTo(rightSide, topBoundY);
         ctx.strokeStyle =
-          endZoneBackY <= FIELD.PLAYABLE_DEPTH
+          endZoneBackY <= playableTopY
             ? 'rgba(34, 197, 94, 0.72)'
             : 'rgba(255, 255, 255, 0.78)';
         ctx.lineWidth = 2.2;
