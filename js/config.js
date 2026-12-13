@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '2.2',
+    VERSION: '2.3',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -306,21 +306,15 @@
   };
 
   const RPO = {
-    HANDOFF_WINDOW_SEC: 0.95,      // Post-snap window to hand off to RB
-    RB_CLICK_RADIUS_YDS: 3.4,      // Generous click/tap radius around RB for handoff
+    HANDOFF_WINDOW_SEC: 1.05,      // Post-snap window to hand off to RB
+    RB_CLICK_RADIUS_YDS: 3.6,      // Generous click/tap radius around RB for handoff
     RB_RADIUS: 0.85,               // RB collision/render radius (yds)
-    RB_SPEED: 8.15,                // Base RB running speed (yds/sec)
-    RB_TURN_RATE: 8.0,             // Smooth cutback turn speed (rad/sec)
-    JUKE_DURATION: 0.36,           // Juke burst duration (sec)
-    JUKE_BURST_MULT: 1.24,         // Speed multiplier during juke burst
-    JUKE_EVADE_RADIUS: 2.55,       // Radius within which tacklers get shaken on juke
-    JUKE_FREEZE_SEC: 0.50,         // How long shaken defenders freeze
-    TACKLE_RADIUS: 1.25,           // Distance at which a defender tackles the RB
-    BLOCK_SHED_MIN_SEC: 0.72,      // Fastest D-line block shed time
-    BLOCK_SHED_MAX_SEC: 1.55,      // Slowest D-line block shed time
-    FUMBLE_SWARM_CHANCE: 0.04,     // Fumble risk when hit by 2+ tacklers at once (Medium/Hard)
+    GAP_DECISION_SEC: 2.4,         // Max time to pick Left / Middle / Right gap
+    METER_BASE_SPEED: 1.45,        // Base cursor sweeps per second across timing bar
+    RB_RUN_SPEED: 9.2,             // Visual sprint speed during run-out animation
+    FUMBLE_RED_CHANCE: 0.06,       // Small fumble risk on a RED miss into a crowded box (Medium/Hard)
     POINTS_PER_YARD: 14,           // Points per rushing yard in Drill/Practice
-    JUKE_BONUS_POINTS: 75,         // Bonus points for breaking a tackle with juke
+    BREAK_TACKLE_BONUS: 100,       // Bonus points for hitting GREEN sweet spot
   };
 
   const DEFAULT_QB = {

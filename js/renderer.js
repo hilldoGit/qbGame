@@ -162,7 +162,7 @@
       }
 
       if (state.phase === 'RPO_RUN' && state.run) {
-        this._drawRunUnderlay(ctx, state.run);
+        this._drawRunUnderlay(ctx, state.run, state.hoverPoint);
       }
 
       this._drawDefenders(ctx, state);
@@ -890,9 +890,9 @@
           ctx.beginPath();
           ctx.arc(rbPos.x, rbPos.y, rbR + 4, 0, Math.PI * 2);
           ctx.strokeStyle =
-            state.run && state.run.jukeTimer > 0
-              ? 'rgba(56, 189, 248, 0.95)'
-              : 'rgba(34, 197, 94, 0.85)';
+            state.run && state.run.timingTier === 'GREEN'
+              ? 'rgba(34, 197, 94, 0.95)'
+              : 'rgba(56, 189, 248, 0.85)';
           ctx.lineWidth = 2.2;
           ctx.stroke();
         }
@@ -978,11 +978,11 @@
       }
     }
 
-    _drawRunUnderlay(ctx, run) {
+    _drawRunUnderlay(ctx, run, hoverPoint = null) {
       const rb = run.rb;
       if (!rb) return;
 
-      // RB run trail
+      // RB run trail during RUN_OUT
       if (rb.trail && rb.trail.length > 1) {
         ctx.save();
         ctx.beginPath();
@@ -991,38 +991,16 @@
           if (i === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
         }
-        ctx.strokeStyle = 'rgba(34, 197, 94, 0.55)';
-        ctx.lineWidth = Math.max(2.2, this.scale * 0.22);
+        ctx.strokeStyle =
+          run.timingTier === 'GREEN'
+            ? 'rgba(34, 197, 94, 0.78)'
+            : run.timingTier === 'RED'
+            ? 'rgba(239, 68, 68, 0.55)'
+            : 'rgba(234, 179, 8, 0.65)';
+        ctx.lineWidth = Math.max(2.4, this.scale * 0.24);
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.stroke();
-        ctx.restore();
-      }
-
-      // Dashed cutback guide line & target reticle
-      if (run.targetPoint) {
-        const rbPos = this.worldToCanvas(rb.x, rb.y);
-        const tp = this.worldToCanvas(run.targetPoint.x, run.targetPoint.y);
-        ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([5, 5]);
-        ctx.beginPath();
-        ctx.moveTo(rbPos.x, rbPos.y);
-        ctx.lineTo(tp.x, tp.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        if (run.cutFx) {
-          const alpha = run.cutFx.timer / Math.max(0.01, run.cutFx.duration);
-          const expand = (1 - alpha) * this.scale * 1.4;
-          const cp = this.worldToCanvas(run.cutFx.x, run.cutFx.y);
-          ctx.beginPath();
-          ctx.arc(cp.x, cp.y, this.scale * 0.5 + expand, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(56, 189, 248, ${(alpha * 0.85).toFixed(3)})`;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-        }
         ctx.restore();
       }
 
@@ -1050,36 +1028,110 @@
           const r = dl.radius * this.scale;
           ctx.beginPath();
           ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-          ctx.fillStyle = dl.freezeTimer > 0 ? '#1e293b' : '#18181b';
+          ctx.fillStyle = '#18181b';
           ctx.fill();
-          ctx.strokeStyle = dl.shed
-            ? 'rgba(239, 68, 68, 0.95)'
-            : 'rgba(239, 68, 68, 0.55)';
-          ctx.lineWidth = dl.shed ? 2.2 : 1.5;
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+          ctx.lineWidth = 1.6;
           ctx.stroke();
         }
+        ctx.restore();
+      }
+
+      // GAP_SELECT: draw 3 glowing clickable gap arrows (LEFT / MIDDLE / RIGHT)
+      if (run.stage === 'GAP_SELECT' && run.lanes) {
+        let hoveredId = null;
+        if (hoverPoint) {
+          let bestDx = Infinity;
+          for (const lane of run.lanes) {
+            const dx = Math.abs(hoverPoint.x - lane.x);
+            if (dx < bestDx) {
+              bestDx = dx;
+              hoveredId = lane.id;
+            }
+          }
+        }
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.01);
+
+        for (const lane of run.lanes) {
+          const isHov = lane.id === hoveredId;
+          const base = this.worldToCanvas(lane.x, 0.5);
+          const tip = this.worldToCanvas(lane.x, 7.2);
+          const headW = Math.max(12, this.scale * 1.6);
+          const headH = Math.max(12, this.scale * 1.5);
+
+          ctx.save();
+          // Subtle lane highlight column
+          const colW = Math.max(36, this.scale * 5.8);
+          ctx.fillStyle = isHov
+            ? 'rgba(56, 189, 248, 0.22)'
+            : `rgba(56, 189, 248, ${(0.08 + pulse * 0.05).toFixed(3)})`;
+          ctx.fillRect(base.x - colW / 2, tip.y - 6, colW, base.y - tip.y + 12);
+
+          // Arrow shaft
+          ctx.strokeStyle = isHov ? '#38bdf8' : 'rgba(56, 189, 248, 0.78)';
+          ctx.lineWidth = isHov ? 4.5 : 3.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(base.x, base.y);
+          ctx.lineTo(tip.x, tip.y + headH * 0.5);
+          ctx.stroke();
+
+          // Arrowhead
+          ctx.fillStyle = isHov ? '#38bdf8' : 'rgba(56, 189, 248, 0.85)';
+          ctx.beginPath();
+          ctx.moveTo(tip.x, tip.y);
+          ctx.lineTo(tip.x - headW / 2, tip.y + headH);
+          ctx.lineTo(tip.x + headW / 2, tip.y + headH);
+          ctx.closePath();
+          ctx.fill();
+
+          // Label pill under arrow
+          const label = `${lane.label} [${lane.keyHint}]`;
+          ctx.font = `900 ${Math.max(10, Math.round(this.scale * 0.9))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          const tw = ctx.measureText(label).width;
+          ctx.fillStyle = isHov ? '#38bdf8' : 'rgba(0, 0, 0, 0.78)';
+          ctx.fillRect(base.x - tw / 2 - 6, base.y + 4, tw + 12, 18);
+          ctx.fillStyle = isHov ? '#000000' : '#ffffff';
+          ctx.fillText(label, base.x, base.y + 7);
+          ctx.restore();
+        }
+      } else if (run.stage === 'TIMING' && run.selectedLane) {
+        // Highlight selected lane arrow while timing meter sweeps
+        const lane = run.selectedLane;
+        const base = this.worldToCanvas(lane.x, 0.5);
+        const tip = this.worldToCanvas(lane.x, 6.8);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(34, 197, 94, 0.75)';
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(base.x, base.y);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.stroke();
         ctx.restore();
       }
     }
 
     _drawRunOverlay(ctx, run) {
-      if (run.jukeFx) {
-        const fx = run.jukeFx;
+      if (run.breakFx && run.rb) {
+        const fx = run.breakFx;
         const alpha = fx.timer / Math.max(0.01, fx.duration);
-        const expand = (1 - alpha) * this.scale * 2.4;
-        const p = this.worldToCanvas(fx.x, fx.y);
+        const expand = (1 - alpha) * this.scale * 2.5;
+        const p = this.worldToCanvas(run.rb.x, run.rb.y);
         ctx.save();
         ctx.beginPath();
         ctx.arc(p.x, p.y, this.scale * 1.0 + expand, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(56, 189, 248, ${(alpha * 0.9).toFixed(3)})`;
-        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = `rgba(34, 197, 94, ${(alpha * 0.92).toFixed(3)})`;
+        ctx.lineWidth = 2.8;
         ctx.stroke();
 
         ctx.font = `900 ${Math.max(11, Math.round(this.scale * 1.05))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
-        ctx.fillStyle = `rgba(56, 189, 248, ${Math.min(1, alpha * 1.2).toFixed(3)})`;
-        ctx.fillText(fx.brokeTackle ? 'ANKLE BREAKER!' : 'JUKE!', p.x, p.y - this.scale * 1.4);
+        ctx.fillStyle = `rgba(34, 197, 94, ${Math.min(1, alpha * 1.25).toFixed(3)})`;
+        ctx.fillText(fx.label || 'BROKEN TACKLE!', p.x, p.y - this.scale * 1.4);
         ctx.restore();
       }
     }
@@ -1087,26 +1139,109 @@
     _drawRunBanner(ctx, run) {
       const isCompact = this.cssWidth < 500;
       const cx = this.cssWidth / 2;
-      const topY = isCompact ? 22 : 28;
-      const jukeText = run.jukeUsed ? 'JUKE USED' : isCompact ? 'TAP JUKE' : 'SPACE / RIGHT-CLICK: JUKE';
-      const cutText = isCompact ? 'TAP FIELD TO CUT' : 'CLICK FIELD TO CUT';
-      const label = `${cutText}  •  ${jukeText}`;
 
-      ctx.save();
-      ctx.font = `800 ${isCompact ? 11 : 13}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const tw = ctx.measureText(label).width;
-      const padX = 14;
-      const boxH = isCompact ? 24 : 28;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-      ctx.fillRect(cx - tw / 2 - padX, topY - boxH / 2, tw + padX * 2, boxH);
-      ctx.strokeStyle = run.jukeUsed ? 'rgba(255, 255, 255, 0.25)' : 'rgba(56, 189, 248, 0.65)';
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(cx - tw / 2 - padX, topY - boxH / 2, tw + padX * 2, boxH);
-      ctx.fillStyle = run.jukeUsed ? 'rgba(255, 255, 255, 0.78)' : '#38bdf8';
-      ctx.fillText(label, cx, topY);
-      ctx.restore();
+      if (run.stage === 'GAP_SELECT') {
+        const topY = isCompact ? 24 : 30;
+        const label = isCompact
+          ? 'PICK GAP: TAP LEFT • MIDDLE • RIGHT'
+          : 'READ THE DEFENSE — CLICK GAP OR PRESS [1] LEFT  [2] MID  [3] RIGHT';
+        ctx.save();
+        ctx.font = `800 ${isCompact ? 11 : 13}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tw = Math.min(this.cssWidth - 28, ctx.measureText(label).width);
+        const boxW = tw + 28;
+        const boxH = isCompact ? 32 : 36;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
+        ctx.fillRect(cx - boxW / 2, topY - boxH / 2, boxW, boxH);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(cx - boxW / 2, topY - boxH / 2, boxW, boxH);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(label, cx, topY - 3, this.cssWidth - 36);
+
+        // Mini countdown bar along bottom of pill
+        const ratio = Math.max(0, Math.min(1, run.gapTimer / 2.4));
+        ctx.fillStyle = ratio < 0.3 ? '#ef4444' : '#38bdf8';
+        ctx.fillRect(cx - boxW / 2 + 2, topY + boxH / 2 - 4, (boxW - 4) * ratio, 3);
+        ctx.restore();
+        return;
+      }
+
+      if (run.stage === 'TIMING') {
+        // Bold horizontal Break-Tackle Timing Meter near bottom center
+        const barW = Math.min(360, this.cssWidth - 36);
+        const barH = isCompact ? 26 : 30;
+        const barX = cx - barW / 2;
+        const barY = this.cssHeight - (isCompact ? 84 : 104);
+
+        ctx.save();
+        // Card backdrop
+        const cardPadX = 16;
+        const cardTop = barY - 38;
+        const cardH = barH + 66;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.86)';
+        ctx.fillRect(barX - cardPadX, cardTop, barW + cardPadX * 2, cardH);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(barX - cardPadX, cardTop, barW + cardPadX * 2, cardH);
+
+        // Header showing box read (OPEN LANE! / BALANCED BOX / STACKED BOX!)
+        const boxColor =
+          run.boxLabel === 'OPEN LANE!'
+            ? '#22c55e'
+            : run.boxLabel === 'STACKED BOX!'
+            ? '#ef4444'
+            : '#eab308';
+        ctx.font = `900 ${isCompact ? 12 : 14}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = boxColor;
+        ctx.fillText(
+          `${run.selectedLane ? run.selectedLane.label : 'RUN'}  •  ${run.boxLabel}`,
+          cx,
+          barY - 19
+        );
+
+        // Red base bar
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
+        ctx.fillRect(barX, barY, barW, barH);
+
+        // Yellow solid zone
+        const yLeft = Math.max(0, run.sweetSpot - run.yellowHalf);
+        const yRight = Math.min(1, run.sweetSpot + run.yellowHalf);
+        ctx.fillStyle = 'rgba(234, 179, 8, 0.88)';
+        ctx.fillRect(barX + yLeft * barW, barY, (yRight - yLeft) * barW, barH);
+
+        // Green break-tackle sweet spot
+        const gLeft = Math.max(0, run.sweetSpot - run.greenHalf);
+        const gRight = Math.min(1, run.sweetSpot + run.greenHalf);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(barX + gLeft * barW, barY, (gRight - gLeft) * barW, barH);
+
+        // Bar border
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(barX, barY, barW, barH);
+
+        // Sweeping cursor needle
+        const needleX = barX + run.meterPos * barW;
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = '#ffffff';
+        ctx.shadowBlur = 10;
+        ctx.fillRect(needleX - 3, barY - 5, 6, barH + 10);
+        ctx.shadowBlur = 0;
+
+        // Bottom prompt
+        ctx.font = `700 ${isCompact ? 10 : 12}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+        ctx.fillText(
+          isCompact ? 'TAP ANYWHERE TO HIT THE HOLE!' : 'CLICK OR PRESS SPACE TO HIT THE HOLE!',
+          cx,
+          barY + barH + 16
+        );
+        ctx.restore();
+      }
     }
 
     _drawAimPreview(ctx, pt) {
