@@ -2430,21 +2430,21 @@
 
       const diffId = this.state.difficulty;
       const diffWidth =
-        diffId === 'no_defense' ? 1.55 : diffId === 'easy' ? 1.18 : diffId === 'hard' ? 0.74 : 0.94;
+        diffId === 'no_defense' ? 1.45 : diffId === 'easy' ? 1.04 : diffId === 'hard' ? 0.72 : 0.88;
       const diffSpeed =
-        diffId === 'no_defense' ? 0.75 : diffId === 'easy' ? 0.90 : diffId === 'hard' ? 1.22 : 1.05;
+        diffId === 'no_defense' ? 0.75 : diffId === 'easy' ? 0.90 : diffId === 'hard' ? 1.24 : 1.06;
 
       // Box density controls how forgiving the break-tackle timing window is
       const effectiveLoad = lane.load + (timedOut ? 0.65 : 0);
-      const isLight = effectiveLoad < 1.25;
-      const isStacked = effectiveLoad >= 2.35;
+      const isLight = effectiveLoad < 1.05;
+      const isStacked = effectiveLoad >= 2.25;
       run.boxLabel = isLight ? 'OPEN LANE!' : isStacked ? 'STACKED BOX!' : 'BALANCED BOX';
 
-      const loadWidthMult = isLight ? 1.28 : isStacked ? 0.58 : 0.94;
+      const loadWidthMult = isLight ? 1.06 : isStacked ? 0.54 : 0.86;
       run.sweetSpot = 0.42 + Math.random() * 0.16;
-      run.greenHalf = clamp(0.075 * diffWidth * loadWidthMult, 0.032, 0.13);
-      run.yellowHalf = clamp(0.195 * diffWidth * loadWidthMult, 0.095, 0.28);
-      run.meterSpeed = RPO.METER_BASE_SPEED * diffSpeed * (0.88 + Math.min(2.6, effectiveLoad) * 0.14);
+      run.greenHalf = clamp(0.058 * diffWidth * loadWidthMult, 0.026, 0.088);
+      run.yellowHalf = clamp(0.16 * diffWidth * loadWidthMult, 0.085, 0.22);
+      run.meterSpeed = RPO.METER_BASE_SPEED * diffSpeed * (0.90 + Math.min(2.6, effectiveLoad) * 0.14);
       run.meterPos = 0.02;
       run.meterDir = 1;
       run.meterCycles = 0;
@@ -2468,32 +2468,85 @@
         : 'RED';
       run.timingTier = tier;
 
-      const isLight = lane.load < 1.25;
-      const isStacked = lane.load >= 2.35;
+      const diffId = this.state.difficulty;
+      const isLight = lane.load < 1.05;
+      const isStacked = lane.load >= 2.25;
       const randRange = (a, b) => a + Math.random() * (b - a);
 
-      let rawYards;
-      if (tier === 'GREEN') {
-        if (this.state.difficulty === 'no_defense') rawYards = randRange(18, 35);
-        else if (isLight) rawYards = randRange(10, 23);
-        else if (isStacked) rawYards = randRange(4, 8);
-        else rawYards = randRange(7, 15);
-      } else if (tier === 'YELLOW') {
-        if (this.state.difficulty === 'no_defense') rawYards = randRange(9, 16);
-        else if (isLight) rawYards = randRange(4, 8);
-        else if (isStacked) rawYards = randRange(0, 3);
-        else rawYards = randRange(2, 5.5);
-      } else {
-        if (this.state.difficulty === 'no_defense') rawYards = randRange(3, 6);
-        else if (isLight) rawYards = randRange(1, 3);
-        else if (isStacked || this.state.isBlitz) rawYards = randRange(-3, 0);
-        else rawYards = randRange(-1, 1.5);
-      }
+      // Big-run (explosive breakaway) likelihood scales down with difficulty
+      const bigRunProbOpen =
+        diffId === 'easy' ? 0.28 : diffId === 'medium' ? 0.18 : diffId === 'hard' ? 0.09 : 0.80;
+      const bigRunProbBal =
+        diffId === 'easy' ? 0.15 : diffId === 'medium' ? 0.10 : diffId === 'hard' ? 0.04 : 0.60;
+      // Rare "TO THE HOUSE!" huge breakaway TD on Open Lane + GREEN (5% Easy, 3.5% Medium, 2% Hard)
+      const hugeRunProbOpen =
+        diffId === 'easy' ? 0.05 : diffId === 'medium' ? 0.035 : diffId === 'hard' ? 0.02 : 0.10;
 
       const isDriveMode = this.state.mode === 'full' || this.state.mode === 'drill';
       const goalLineY = isDriveMode
         ? GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine
         : FIELD.PLAYABLE_DEPTH;
+
+      let rawYards;
+      let isHugeBreakaway = false;
+      if (tier === 'GREEN') {
+        if (diffId === 'no_defense') {
+          rawYards = randRange(18, 35);
+        } else if (isLight) {
+          if (Math.random() < hugeRunProbOpen) {
+            isHugeBreakaway = true;
+            rawYards = goalLineY + 1;
+          } else if (Math.random() < bigRunProbOpen) {
+            rawYards =
+              diffId === 'easy'
+                ? randRange(13, 21)
+                : diffId === 'medium'
+                ? randRange(12, 19)
+                : randRange(10, 16);
+          } else {
+            rawYards =
+              diffId === 'easy'
+                ? randRange(7.5, 12)
+                : diffId === 'medium'
+                ? randRange(6.5, 11)
+                : randRange(5, 9);
+          }
+        } else if (isStacked) {
+          rawYards =
+            diffId === 'easy'
+              ? randRange(3, 6)
+              : diffId === 'medium'
+              ? randRange(2.5, 5.5)
+              : randRange(2, 4);
+        } else {
+          const isBig = Math.random() < bigRunProbBal;
+          if (isBig) {
+            rawYards =
+              diffId === 'easy'
+                ? randRange(11, 17)
+                : diffId === 'medium'
+                ? randRange(10, 15)
+                : randRange(8.5, 13);
+          } else {
+            rawYards =
+              diffId === 'easy'
+                ? randRange(5.5, 9.5)
+                : diffId === 'medium'
+                ? randRange(5, 8.5)
+                : randRange(4, 7);
+          }
+        }
+      } else if (tier === 'YELLOW') {
+        if (diffId === 'no_defense') rawYards = randRange(9, 16);
+        else if (isLight) rawYards = diffId === 'hard' ? randRange(3, 6) : randRange(4, 7.5);
+        else if (isStacked) rawYards = randRange(0, 2.5);
+        else rawYards = diffId === 'hard' ? randRange(1.5, 4.5) : randRange(2, 5);
+      } else {
+        if (diffId === 'no_defense') rawYards = randRange(3, 6);
+        else if (isLight) rawYards = randRange(0.5, 2.5);
+        else if (isStacked || this.state.isBlitz) rawYards = randRange(-3, 0);
+        else rawYards = randRange(-1.5, 1);
+      }
 
       let yardsGained = Math.round(rawYards);
       let isTouchdown = false;
@@ -2548,6 +2601,7 @@
       run.outcome = {
         yardsGained,
         isTouchdown,
+        isHugeBreakaway,
         outOfBounds,
         fumble,
         tier,
@@ -2555,7 +2609,11 @@
       };
       run.stage = 'RUN_OUT';
 
-      if (tier === 'GREEN') {
+      if (isHugeBreakaway) {
+        run.breakFx = { timer: 0.9, duration: 0.9, label: 'TO THE HOUSE!!' };
+        this.audio.playPumpFake();
+        this._triggerFx({ shake: 5, flashColor: 'rgba(34, 197, 94, 0.28)' });
+      } else if (tier === 'GREEN') {
         run.breakFx = { timer: 0.65, duration: 0.65, label: 'BROKEN TACKLE!' };
         this.audio.playPumpFake();
         this._triggerFx({ shake: 3, flashColor: 'rgba(34, 197, 94, 0.16)' });
@@ -2622,7 +2680,9 @@
       if (run.stage === 'RUN_OUT') {
         const rb = run.rb;
         const sprintSpeed =
-          run.timingTier === 'GREEN'
+          run.outcome && run.outcome.isHugeBreakaway
+            ? Math.max(RPO.RB_RUN_SPEED * 1.65, run.pathTotal / 1.85)
+            : run.timingTier === 'GREEN'
             ? RPO.RB_RUN_SPEED * 1.25
             : run.timingTier === 'RED'
             ? RPO.RB_RUN_SPEED * 0.78
@@ -2681,7 +2741,7 @@
     _resolveRpoRun(outcome) {
       const run = this.state.run;
       const rb = run.rb;
-      const { yardsGained, isTouchdown, outOfBounds, fumble, tier, boxLabel } = outcome;
+      const { yardsGained, isTouchdown, isHugeBreakaway, outOfBounds, fumble, tier, boxLabel } = outcome;
       const impactPoint = { x: rb.x, y: rb.y };
 
       if (fumble) {
@@ -2697,7 +2757,9 @@
       }
 
       const callouts = [];
-      if (tier === 'GREEN') {
+      if (isHugeBreakaway) {
+        callouts.push('TO THE HOUSE!!');
+      } else if (tier === 'GREEN') {
         callouts.push('BROKEN TACKLE!');
       } else if (boxLabel === 'OPEN LANE!' && yardsGained >= 5) {
         callouts.push('GREAT READ!');
