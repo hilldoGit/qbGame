@@ -151,6 +151,11 @@
     ZONE_SAFETY_DROP_YDS: 3.5,   // Steps back safety takes into deep zone after snap
     ZONE_SAFETY_RADIUS: 11.5,    // Zone awareness radius for safeties
     ZONE_SAFETY_SHADOW_MAX_SEC: 1.5, // Max time safety shadows a WR before returning to zone
+    ZONE_SAFETY_DEEP_SHADOW_MAX_SEC: 3.6, // Extended shadow when trailing a deep route
+    ZONE_SAFETY_DEEP_ROUTE_MIN_Y: 16.0,   // Route depth threshold considered a deep threat
+    ZONE_SAFETY_DEEP_CUSHION_Y: 2.1,      // Over-the-top cushion when trailing deep routes
+    ZONE_SAFETY_BOX_DEPTH_Y: 8.2,         // Shallower pre-snap depth when playing run support
+    ZONE_SAFETY_BOX_REACT_DELAY: 0.62,    // Delay before a box safety recognizes pass and chases deep
     ZONE_SAFETY_SPEED: 8.6,      // Safety zone movement speed (yds/sec)
     ZONE_RETURN_SPEED_MULT: 0.72,// Speed multiplier when drifting back to zone anchor
     ZONE_BALL_CHASE_DELAY: 0.15, // Brief read delay before zone defenders break on a thrown ball
@@ -189,9 +194,9 @@
     medium: {
       id: 'medium',
       label: 'MEDIUM',
-      description: 'Tighter coverage (40% Green, 40% Yellow, 20% Red) + 40% BLITZ!! chance (3s timer, 1 guaranteed Green).',
+      description: 'Tighter coverage (25% Green, 55% Yellow, 20% Red) + 40% BLITZ!! chance (3s timer, 1 guaranteed Green).',
       hasCoverage: true,
-      coverageProbs: { green: 0.40, yellow: 0.40, red: 0.20 },
+      coverageProbs: { green: 0.25, yellow: 0.55, red: 0.20 },
       maxRedPerPlay: 2,
       blitzChance: 0.40,
       blitzGuaranteesGreen: true,
@@ -300,6 +305,24 @@
     },
   };
 
+  const RPO = {
+    HANDOFF_WINDOW_SEC: 0.95,      // Post-snap window to hand off to RB
+    RB_CLICK_RADIUS_YDS: 3.4,      // Generous click/tap radius around RB for handoff
+    RB_RADIUS: 0.85,               // RB collision/render radius (yds)
+    RB_SPEED: 8.15,                // Base RB running speed (yds/sec)
+    RB_TURN_RATE: 8.0,             // Smooth cutback turn speed (rad/sec)
+    JUKE_DURATION: 0.36,           // Juke burst duration (sec)
+    JUKE_BURST_MULT: 1.24,         // Speed multiplier during juke burst
+    JUKE_EVADE_RADIUS: 2.55,       // Radius within which tacklers get shaken on juke
+    JUKE_FREEZE_SEC: 0.50,         // How long shaken defenders freeze
+    TACKLE_RADIUS: 1.25,           // Distance at which a defender tackles the RB
+    BLOCK_SHED_MIN_SEC: 0.72,      // Fastest D-line block shed time
+    BLOCK_SHED_MAX_SEC: 1.55,      // Slowest D-line block shed time
+    FUMBLE_SWARM_CHANCE: 0.04,     // Fumble risk when hit by 2+ tacklers at once (Medium/Hard)
+    POINTS_PER_YARD: 14,           // Points per rushing yard in Drill/Practice
+    JUKE_BONUS_POINTS: 75,         // Bonus points for breaking a tackle with juke
+  };
+
   const DEFAULT_QB = {
     id: 'qb1',
     name: 'QB',
@@ -323,6 +346,7 @@
     ROUTE_LINES,
     COVERAGE_COLORS,
     SUPER_DEFENDERS,
+    RPO,
     DEFAULT_QB,
     FORMATIONS: [],
     PLAYBOOK: [], // Populated by js/playbook.js

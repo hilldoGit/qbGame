@@ -38,6 +38,9 @@
         pause: pt.pause || 0,
       }));
 
+      this.maxRouteY = this.route.reduce((m, pt) => Math.max(m, pt.y), 0);
+      this.isDeepRoute = this.maxRouteY >= DEFENSE.ZONE_SAFETY_DEEP_ROUTE_MIN_Y;
+
       this.reset();
     }
 
@@ -443,6 +446,18 @@
       this.zoneCooldownTimer = 0;
       this.zoneBallReactTimer = 0;
 
+      // Safety adaptive AI mindset:
+      // - 'deep': prioritize trailing receivers running deep routes
+      // - 'jump_short': baited by short-pass streak to jump underneath routes
+      // - 'run_box': plays shallower for run support, then reacts late to chase deep on pass
+      this.safetyMode = opts.safetyMode || 'deep';
+      this.safetySide = opts.safetySide || 'mid'; // 'left' | 'right' | 'mid'
+      this.boxReactTimer =
+        this.role === 'safety' && this.safetyMode === 'run_box'
+          ? DEFENSE.ZONE_SAFETY_BOX_REACT_DELAY
+          : 0;
+      this.zoneDeepTrailActive = false;
+
       // Blitzer state (timed to reach QB as blitz timer expires)
       this.blitzTargetX = FIELD.WIDTH / 2;
       this.blitzTargetY = -5.5;
@@ -610,9 +625,15 @@
         this.zoneShadowTimer += dt;
         const wr = this.zoneTargetWr;
         const wrDistFromAnchor = Math.hypot(wr.x - this.zoneAnchorX, wr.y - anchorY);
+        const maxShadowSec = this.zoneDeepTrailActive
+          ? DEFENSE.ZONE_SAFETY_DEEP_SHADOW_MAX_SEC
+          : this.zoneShadowMaxSec;
+        const maxRange = this.zoneDeepTrailActive
+          ? this.zoneRadius * 2.1
+          : this.zoneRadius * 1.25;
         const expired =
-          this.zoneShadowTimer >= this.zoneShadowMaxSec ||
-          wrDistFromAnchor > this.zoneRadius * 1.25 ||
+          this.zoneShadowTimer >= maxShadowSec ||
+          (!this.zoneDeepTrailActive && wrDistFromAnchor > maxRange) ||
           !wr.isEligible(playableTopY);
 
         if (expired) {
@@ -620,13 +641,131 @@
           this.zoneCooldownTimer = 1.2;
           this.zoneTargetWr = null;
           this.zoneShadowTimer = 0;
+          this.zoneDeepTrailActive = false;
           this.zonePhase = 'return';
         } else {
           const speedFactor = this._stepTurnSpeedFactor(dt);
-          const cushionY = this.role === 'safety' ? 1.4 : 0.7;
+          const cushionY =
+            this.role === 'safety'
+              ? this.zoneDeepTrailActive
+                ? DEFENSE.ZONE_SAFETY_DEEP_CUSHION_Y
+                : 1.4
+              : 0.7;
           const tx = clamp(wr.x, minX, maxX);
           const ty = clamp(wr.y + cushionY, 1.5, playableTopY - 0.5);
-          this._moveToward(tx, ty, this.speed * speedFactor, dt);
+          const trailMult = this.zoneDeepTrailActive ? 1.04 : 1.0;
+          this._moveToward(tx, ty, this.speed * trailMult * speedFactor, dt);
+          return;
+        }
+      }
+
+      // Safety-specific adaptive reads:
+      // 1) 'run_box': play shallow for run key first, then react late and sprint to chase a deep receiver
+      if (this.role === 'safety' && this.safetyMode === 'run_box') {
+        if (this.boxReactTimer > 0) {
+          this.boxReactTimer = Math.max(0, this.boxReactTimer - dt);
+          // Creep slightly toward LOS / box while reading RPO mesh
+          this._moveToward(this.startX, Math.max(4.5, this.startY - 1.2), this.speed * 0.42, dt);
+          return;
+        }
+        // Now recognized pass — turn and chase the deepest threat on our side!
+        let deepWr = null;
+        let bestScore = Infinity;
+        for (const wr of receivers) {
+          if (!wr.isEligible(playableTopY) || wr.id === this.zoneCooldownWrId) continue;
+          if (!wr.isDeepRoute && wr.y < 10) continue;
+          const sidePenalty =
+            this.safetySide === 'left' && wr.x > FIELD.WIDTH * 0.62
+              ? 14
+              : this.safetySide === 'right' && wr.x < FIELD.WIDTH * 0.38
+              ? 14
+              : 0;
+          const score = Math.hypot(wr.x - this.x, wr.y - this.y) + sidePenalty - wr.y * 0.45;
+          if (score < bestScore) {
+            bestScore = score;
+            deepWr = wr;
+          }
+        }
+        if (deepWr) {
+          this.zoneTargetWr = deepWr;
+          this.zoneShadowTimer = 0;
+          this.zoneDeepTrailActive = true;
+          this.zonePhase = 'cover';
+          this._applyTurnPenaltyToPoint(deepWr.x, deepWr.y + 2.0);
+          const speedFactor = this._stepTurnSpeedFactor(dt);
+          this._moveToward(
+            clamp(deepWr.x, minX, maxX),
+            clamp(deepWr.y + DEFENSE.ZONE_SAFETY_DEEP_CUSHION_Y, 1.5, playableTopY - 0.5),
+            this.speed * 1.04 * speedFactor,
+            dt
+          );
+          return;
+        }
+      }
+
+      // 2) 'jump_short': baited by consecutive short passes -> look to cut off a shorter route
+      if (this.role === 'safety' && this.safetyMode === 'jump_short') {
+        let shortWr = null;
+        let bestDist = this.zoneRadius * 1.35;
+        for (const wr of receivers) {
+          if (!wr.isEligible(playableTopY) || wr.id === this.zoneCooldownWrId) continue;
+          if (wr.isDeepRoute && wr.y > 13.5) continue;
+          if (wr.y < 3.0) continue;
+          const d = Math.hypot(wr.x - this.x, wr.y - Math.min(11.0, this.startY));
+          if (d < bestDist) {
+            bestDist = d;
+            shortWr = wr;
+          }
+        }
+        if (shortWr) {
+          this.zoneTargetWr = shortWr;
+          this.zoneShadowTimer = 0;
+          this.zoneDeepTrailActive = false;
+          this.zonePhase = 'cover';
+          this._applyTurnPenaltyToPoint(shortWr.x, shortWr.y);
+          const speedFactor = this._stepTurnSpeedFactor(dt);
+          this._moveToward(
+            clamp(shortWr.x, minX, maxX),
+            clamp(shortWr.y + 0.8, 1.5, playableTopY - 0.5),
+            this.speed * speedFactor,
+            dt
+          );
+          return;
+        }
+      }
+
+      // 3) Default Safety ('deep'): proactively trail deeper routes to prevent big plays
+      if (this.role === 'safety' && this.safetyMode === 'deep') {
+        let deepWr = null;
+        let bestMetric = Infinity;
+        for (const wr of receivers) {
+          if (!wr.isEligible(playableTopY) || wr.id === this.zoneCooldownWrId) continue;
+          if (!wr.isDeepRoute || wr.y < 5.5) continue;
+          // Respect half-field responsibility when 2 safeties are deep
+          if (this.safetySide === 'left' && wr.x > FIELD.WIDTH * 0.62) continue;
+          if (this.safetySide === 'right' && wr.x < FIELD.WIDTH * 0.38) continue;
+          const dx = Math.abs(wr.x - this.zoneAnchorX);
+          if (dx > this.zoneRadius * 1.65) continue;
+          // Prioritize receivers climbing deepest and closest horizontally
+          const metric = dx * 0.9 - wr.y * 0.65;
+          if (metric < bestMetric) {
+            bestMetric = metric;
+            deepWr = wr;
+          }
+        }
+        if (deepWr) {
+          this.zoneTargetWr = deepWr;
+          this.zoneShadowTimer = 0;
+          this.zoneDeepTrailActive = true;
+          this.zonePhase = 'cover';
+          this._applyTurnPenaltyToPoint(deepWr.x, deepWr.y + DEFENSE.ZONE_SAFETY_DEEP_CUSHION_Y);
+          const speedFactor = this._stepTurnSpeedFactor(dt);
+          this._moveToward(
+            clamp(deepWr.x, minX, maxX),
+            clamp(deepWr.y + DEFENSE.ZONE_SAFETY_DEEP_CUSHION_Y, 1.5, playableTopY - 0.5),
+            this.speed * 1.04 * speedFactor,
+            dt
+          );
           return;
         }
       }
@@ -647,6 +786,7 @@
       if (bestWr) {
         this.zoneTargetWr = bestWr;
         this.zoneShadowTimer = 0;
+        this.zoneDeepTrailActive = this.role === 'safety' && bestWr.isDeepRoute;
         this.zonePhase = 'cover';
         this._applyTurnPenaltyToPoint(bestWr.x, bestWr.y);
         const speedFactor = this._stepTurnSpeedFactor(dt);
@@ -660,6 +800,34 @@
           ? this.speed * 0.65
           : this.speed * DEFENSE.ZONE_RETURN_SPEED_MULT;
       this._moveToward(this.zoneAnchorX, anchorY, dropSpeed, dt);
+    }
+
+    updateRunPursuit(dt, rb, playableTopY = FIELD.PLAYABLE_DEPTH) {
+      if (this.freezeTimer > 0) {
+        this.freezeTimer = Math.max(0, this.freezeTimer - dt);
+        this.isMoving = false;
+        return;
+      }
+      if (!rb) return;
+      const dist = Math.hypot(rb.x - this.x, rb.y - this.y);
+      // Pursuit angle: lead the RB slightly based on distance and RB velocity
+      const leadSec = clamp(dist / Math.max(6.0, this.speed * 1.4), 0, 0.55);
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      const tx = clamp(rb.x + (rb.vx || 0) * leadSec, minX, maxX);
+      const ty = clamp(rb.y + (rb.vy || 0) * leadSec, -8, playableTopY);
+
+      // Box safeties & LBs fire downhill quickly; CBs react slightly slower in run support
+      let pursuitMult = 0.92;
+      if (this.behavior === 'blitz') pursuitMult = 0.96;
+      else if (this.role === 'lb') pursuitMult = 0.96;
+      else if (this.role === 'safety') {
+        pursuitMult = this.safetyMode === 'run_box' ? 1.02 : 0.95;
+      } else if (this.role === 'cb') {
+        pursuitMult = 0.88;
+      }
+      const speedFactor = this._stepTurnSpeedFactor(dt);
+      this._moveToward(tx, ty, this.speed * pursuitMult * speedFactor, dt);
     }
 
     update(dt, context = null) {

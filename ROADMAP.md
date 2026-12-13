@@ -47,6 +47,7 @@
 - **Custom Roster & Upgrades:** Spend earned points between games to upgrade individual QB (`throwSpeed`, read speed) and WR/TE (`speed`, `agility`, `catch`, press release) attributes, plus choose team archetypes.
 
 ### TBD / Backlog
+- **RPO Run Alternate (Option C):** If the current Option A (Vision & Cutback + 1 Juke) run mechanic doesn't feel fun enough on iteration, explore **Option C (Strategic Gap Read + Timing Window)** — pre-snap gap selection (Left / Inside / Right) paired with a timing-meter break-tackle window at the hole whose width scales with defensive box count.
 - **Colorblind-Friendly Coverage Option:** Pair coverage colors with distinct geometric ring/shape indicators.
 - **General UX Polish Ideas:** Controls quick-help (`?` modal), `localStorage` high scores & remembered menu settings, Pause/Resume (`P`/`Esc`) overlay, pre-snap route name labels & formation HUD tag, and keyboard/touch Pump Fake binding (`Q`/`Shift`).
 - **Integrate Fading Play Lines into Difficulty:** Optionally tie `ROUTE_LINES` fade timing into higher difficulty tiers once tuned.

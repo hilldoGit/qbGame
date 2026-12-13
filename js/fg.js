@@ -504,9 +504,12 @@
         const isTouchback = landingYard >= 100;
         const cpuStartYard = isTouchback ? 20 : Math.max(1, 100 - landingYard);
 
-        // Visual flight on our canvas (y = kickYards down toward y = 0 end zone back)
-        const distToGoal = 100 - this.singleKick.yardLine;
-        const visualYards = Math.min(this.kickYards + 2, puntYards);
+        // True field coordinates for punt: 0 = own goal line, 100 = opp goal line
+        const losYard = this.singleKick.yardLine;
+        const punterYard = Math.max(-8, losYard - 13);
+        const startY = punterYard + 2.2;
+        const endY = Math.min(109.5, landingYard);
+        const distToGoal = 100 - losYard;
         const apexFt = clamp(28.0 + puntYards * 0.45, 24.0, 56.0);
         const duration = clamp(1.35 + puntYards * 0.018, 1.35, 2.55);
 
@@ -519,7 +522,9 @@
           isPunt: true,
           elapsed: 0,
           duration,
-          totalRange: visualYards,
+          totalRange: Math.max(10, endY - startY),
+          startY,
+          endY,
           carryYards: puntYards,
           puntYards,
           landingYard,
@@ -538,11 +543,11 @@
           xAtPosts: 0,
           zAtPosts: 0,
           x: 0,
-          y: this.kickYards,
-          z: 1.5,
+          y: startY,
+          z: 2.5,
           deflectVx: 0,
           deflectVy: 0,
-          trail: [{ x: 0, y: this.kickYards, z: 1.5 }],
+          trail: [{ x: 0, y: startY, z: 2.5 }],
         };
         return;
       }
@@ -889,15 +894,21 @@
           }
         } else {
           const clampedT = f.isPunt ? Math.min(1.0, t) : Math.min(1.18, t);
-          const dist = clampedT * f.totalRange;
-          const forward = dist * Math.cos(f.launchAngleRad);
-          const windRatio = f.tCrossbar > 0 ? clamp(clampedT / f.tCrossbar, 0, 1.35) : clampedT;
-          const windX = (f.windDriftX || 0) * windRatio * windRatio;
-          const lateral = dist * Math.sin(f.launchAngleRad) + windX;
+          if (f.isPunt) {
+            f.x = 0;
+            f.y = f.startY + clampedT * (f.endY - f.startY);
+            f.z = Math.max(0, 4 * f.apexFt * clampedT * (1 - clampedT));
+          } else {
+            const dist = clampedT * f.totalRange;
+            const forward = dist * Math.cos(f.launchAngleRad);
+            const windRatio = f.tCrossbar > 0 ? clamp(clampedT / f.tCrossbar, 0, 1.35) : clampedT;
+            const windX = (f.windDriftX || 0) * windRatio * windRatio;
+            const lateral = dist * Math.sin(f.launchAngleRad) + windX;
 
-          f.x = lateral;
-          f.y = this.kickYards - forward;
-          f.z = Math.max(0, 4 * f.apexFt * clampedT * (1 - clampedT));
+            f.x = lateral;
+            f.y = this.kickYards - forward;
+            f.z = Math.max(0, 4 * f.apexFt * clampedT * (1 - clampedT));
+          }
 
           if (f.trail.length < 120) {
             f.trail.push({ x: f.x, y: f.y, z: f.z });
@@ -953,7 +964,13 @@
 
     _syncScoreboard() {
       if (this.distEl) {
-        this.distEl.textContent = `${this.kickYards} YD`;
+        if (this.singleKick && this.singleKick.kind === 'punt') {
+          const yd = Math.round(this.singleKick.yardLine);
+          this.distEl.textContent =
+            yd === 50 ? '50 YD' : yd < 50 ? `OWN ${yd}` : `OPP ${100 - yd}`;
+        } else {
+          this.distEl.textContent = `${this.kickYards} YD`;
+        }
       }
       if (this.madeEl) {
         this.madeEl.textContent = String(this.kicksMade);
@@ -999,6 +1016,35 @@
     }
 
     _getCamera() {
+      const isPunt = Boolean(this.singleKick && this.singleKick.kind === 'punt');
+      if (isPunt) {
+        const losYard = this.singleKick.yardLine;
+        const punterYard = Math.max(-8, losYard - 13);
+        const viewBotYard = punterYard - 5.5;
+        const viewTopYard = Math.min(110.5, Math.max(losYard + 58, punterYard + 68));
+        const worldH = viewTopYard - viewBotYard;
+        const pxPerYdY = this.cssHeight / worldH;
+        const minWorldW = FIELD_HALF_W * 2 + 4;
+        const pxPerYdX = this.cssWidth / minWorldW;
+        const scale = Math.min(pxPerYdY, pxPerYdX);
+        const centerX = this.cssWidth / 2;
+        const usedH = worldH * scale;
+        const topOffset = (this.cssHeight - usedH) / 2;
+
+        return {
+          isPunt: true,
+          losYard,
+          punterYard,
+          viewBotYard,
+          viewTopYard,
+          scale,
+          worldToScreen: (wx, fieldYard) => ({
+            x: centerX + wx * scale,
+            y: topOffset + (viewTopYard - fieldYard) * scale,
+          }),
+        };
+      }
+
       // Frame from behind the goalposts (y = -7) to behind the kicker (y = kickYards + 9)
       const yTop = -7.5;
       const yBot = this.kickYards + 9.0;
@@ -1015,6 +1061,7 @@
       const topOffset = (this.cssHeight - usedH) / 2;
 
       return {
+        isPunt: false,
         scale,
         yTop,
         worldToScreen: (wx, wy) => ({
@@ -1078,6 +1125,11 @@
     }
 
     _drawField(ctx, cam) {
+      if (cam.isPunt) {
+        this._drawPuntField(ctx, cam);
+        return;
+      }
+
       const leftEdge = cam.worldToScreen(-FIELD_HALF_W, 0).x;
       const rightEdge = cam.worldToScreen(FIELD_HALF_W, 0).x;
       const fieldW = rightEdge - leftEdge;
@@ -1167,6 +1219,135 @@
       ctx.save();
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
       ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(leftEdge, losY);
+      ctx.lineTo(rightEdge, losY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    _drawPuntField(ctx, cam) {
+      const leftEdge = cam.worldToScreen(-FIELD_HALF_W, 0).x;
+      const rightEdge = cam.worldToScreen(FIELD_HALF_W, 0).x;
+      const fieldW = rightEdge - leftEdge;
+      const topY = cam.worldToScreen(0, Math.min(110, cam.viewTopYard)).y;
+      const botY = cam.worldToScreen(0, Math.max(-10, cam.viewBotYard)).y;
+
+      // Opponent end zone (100..110) — only drawn if in view!
+      if (cam.viewTopYard > 100) {
+        const ezBackY = cam.worldToScreen(0, Math.min(110, cam.viewTopYard)).y;
+        const oppGoalY = cam.worldToScreen(0, 100).y;
+        ctx.fillStyle = 'rgba(34, 197, 94, 0.10)';
+        ctx.fillRect(leftEdge, ezBackY, fieldW, oppGoalY - ezBackY);
+        if (cam.viewTopYard >= 104) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.font = `900 ${Math.max(11, Math.round(cam.scale * 3.0))}px system-ui, -apple-system, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('END ZONE', (leftEdge + rightEdge) / 2, (ezBackY + oppGoalY) / 2);
+          ctx.restore();
+        }
+      }
+
+      // Own end zone (-10..0) — only drawn if punting backed up near own goal line!
+      if (cam.viewBotYard < 0) {
+        const ownGoalY = cam.worldToScreen(0, 0).y;
+        const ownBackY = cam.worldToScreen(0, Math.max(-10, cam.viewBotYard)).y;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+        ctx.fillRect(leftEdge, ownGoalY, fieldW, ownBackY - ownGoalY);
+        if (cam.viewBotYard <= -4) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+          ctx.font = `900 ${Math.max(10, Math.round(cam.scale * 2.6))}px system-ui, -apple-system, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('OWN END ZONE', (leftEdge + rightEdge) / 2, (ownGoalY + ownBackY) / 2);
+          ctx.restore();
+        }
+      }
+
+      // Yard lines every 5 yards across true field coordinates (0..100)
+      const minLine = Math.max(0, Math.ceil(cam.viewBotYard / 5) * 5);
+      const maxLine = Math.min(100, Math.floor(cam.viewTopYard / 5) * 5);
+      for (let yd = minLine; yd <= maxLine; yd += 5) {
+        const py = cam.worldToScreen(0, yd).y;
+        const isGoal = yd === 0 || yd === 100;
+        const isFifty = yd === 50;
+        const isMajor = yd % 10 === 0;
+
+        ctx.strokeStyle = isGoal
+          ? 'rgba(255, 255, 255, 0.82)'
+          : isFifty
+          ? 'rgba(255, 255, 255, 0.44)'
+          : isMajor
+          ? 'rgba(255, 255, 255, 0.28)'
+          : 'rgba(255, 255, 255, 0.13)';
+        ctx.lineWidth = isGoal ? 2.4 : isFifty ? 1.8 : isMajor ? 1.4 : 1;
+
+        ctx.beginPath();
+        ctx.moveTo(leftEdge, py);
+        ctx.lineTo(rightEdge, py);
+        ctx.stroke();
+
+        if (isMajor && yd > 0 && yd < 100) {
+          const displayNum = yd <= 50 ? yd : 100 - yd;
+          ctx.fillStyle = isFifty ? 'rgba(255, 255, 255, 0.34)' : 'rgba(255, 255, 255, 0.22)';
+          ctx.font = `800 ${Math.max(9, Math.round(cam.scale * 1.75))}px system-ui, sans-serif`;
+          ctx.textBaseline = 'middle';
+          const numInset = Math.min(fieldW * 0.16, cam.scale * 7.5);
+          ctx.textAlign = 'left';
+          ctx.fillText(String(displayNum), leftEdge + numInset, py - 1);
+          ctx.textAlign = 'right';
+          ctx.fillText(String(displayNum), rightEdge - numInset, py - 1);
+        }
+      }
+
+      // Hash marks every 1 yard inside playable field (1..99)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 1;
+      const hashLen = Math.max(2.5, cam.scale * 0.45);
+      const lx = cam.worldToScreen(-HASH_HALF_W, 0).x;
+      const rx = cam.worldToScreen(HASH_HALF_W, 0).x;
+      const minHash = Math.max(1, Math.ceil(cam.viewBotYard));
+      const maxHash = Math.min(99, Math.floor(cam.viewTopYard));
+      for (let yd = minHash; yd <= maxHash; yd += 1) {
+        if (yd % 5 === 0) continue;
+        const py = cam.worldToScreen(0, yd).y;
+        ctx.beginPath();
+        ctx.moveTo(lx - hashLen, py);
+        ctx.lineTo(lx + hashLen, py);
+        ctx.moveTo(rx - hashLen, py);
+        ctx.lineTo(rx + hashLen, py);
+        ctx.stroke();
+      }
+
+      // Sidelines & end lines (only draw back end lines if visible)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(leftEdge, topY);
+      ctx.lineTo(leftEdge, botY);
+      ctx.moveTo(rightEdge, topY);
+      ctx.lineTo(rightEdge, botY);
+      if (cam.viewTopYard >= 110) {
+        const oppBackY = cam.worldToScreen(0, 110).y;
+        ctx.moveTo(leftEdge, oppBackY);
+        ctx.lineTo(rightEdge, oppBackY);
+      }
+      if (cam.viewBotYard <= -10) {
+        const ownBackY = cam.worldToScreen(0, -10).y;
+        ctx.moveTo(leftEdge, ownBackY);
+        ctx.lineTo(rightEdge, ownBackY);
+      }
+      ctx.stroke();
+
+      // Blue dashed Line of Scrimmage at actual yardLine
+      const losY = cam.worldToScreen(0, cam.losYard).y;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 1.8;
       ctx.setLineDash([6, 5]);
       ctx.beginPath();
       ctx.moveTo(leftEdge, losY);
@@ -1269,6 +1450,56 @@
     }
 
     _drawPlayers(ctx, cam) {
+      if (cam.isPunt) {
+        const losY = cam.losYard;
+        const punterY = cam.punterYard;
+        const rush = this.rushProgress;
+
+        // 7 Punt-protection O-line + 1 personal protector (upback) — NO holder
+        const oLine = [
+          { x: 0, y: losY - 0.6 },
+          { x: -1.7, y: losY - 0.75 },
+          { x: 1.7, y: losY - 0.75 },
+          { x: -3.5, y: losY - 1.0 },
+          { x: 3.5, y: losY - 1.0 },
+          { x: -5.4, y: losY - 1.5 },
+          { x: 5.4, y: losY - 1.5 },
+          { x: 2.0, y: losY - 5.0 }, // Personal protector (upback)
+        ];
+        for (const ol of oLine) {
+          this._drawCirclePlayer(ctx, cam, ol.x, ol.y - rush * 0.55, 0.72, '#ffffff', '#000000', '');
+        }
+
+        // 6 Defensive punt rushers across LOS
+        const dLine = [
+          { x: -0.9, y: losY + 0.9, dx: 0.1, dy: -1.4 },
+          { x: 0.9, y: losY + 0.9, dx: -0.1, dy: -1.4 },
+          { x: -2.7, y: losY + 0.95, dx: 0.25, dy: -1.7 },
+          { x: 2.7, y: losY + 0.95, dx: -0.25, dy: -1.7 },
+          { x: -5.6, y: losY + 1.1, dx: 1.3, dy: -3.6 },
+          { x: 5.6, y: losY + 1.1, dx: -1.3, dy: -3.6 },
+        ];
+        for (const dl of dLine) {
+          this._drawCirclePlayer(
+            ctx,
+            cam,
+            dl.x + dl.dx * rush,
+            dl.y + dl.dy * rush,
+            0.7,
+            '#18181b',
+            'rgba(239, 68, 68, 0.78)',
+            ''
+          );
+        }
+
+        // Punter steps forward to punt the ball out of his hands
+        const t = clamp(this.kickAnim, 0, 1);
+        const ease = t * t;
+        const py = punterY + ease * 2.2;
+        this._drawCirclePlayer(ctx, cam, 0, py, 0.92, '#ffffff', '#38bdf8', 'P');
+        return;
+      }
+
       const losY = this.kickYards - 7.0;
       const rush = this.rushProgress;
 
@@ -1409,7 +1640,14 @@
     }
 
     _drawBallOnTee(ctx, cam) {
-      const p = cam.worldToScreen(0, this.kickYards);
+      let p;
+      if (cam.isPunt) {
+        const t = clamp(this.kickAnim, 0, 1);
+        const ease = t * t;
+        p = cam.worldToScreen(0.55, cam.punterYard + 0.85 + ease * 2.2);
+      } else {
+        p = cam.worldToScreen(0, this.kickYards);
+      }
       const rx = Math.max(3.2, cam.scale * 0.36);
       const ry = Math.max(5.0, cam.scale * 0.56);
 

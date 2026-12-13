@@ -161,8 +161,16 @@
         this._drawYacTrail(ctx, state.yac);
       }
 
+      if (state.phase === 'RPO_RUN' && state.run) {
+        this._drawRunUnderlay(ctx, state.run);
+      }
+
       this._drawDefenders(ctx, state);
       this._drawPlayers(ctx, state);
+
+      if (state.phase === 'RPO_RUN' && state.run) {
+        this._drawRunOverlay(ctx, state.run);
+      }
 
       if (state.phase === 'YAC_RUN' && state.yac) {
         this._drawYacCarrierOverlay(ctx, state.yac);
@@ -198,6 +206,8 @@
         if (state.isBlitz) {
           this._drawBlitzBanner(ctx, state.postSnapElapsed);
         }
+      } else if (state.phase === 'RPO_RUN' && state.run) {
+        this._drawRunBanner(ctx, state.run);
       } else if (state.phase === 'HURRY_UP') {
         this._drawHurryUpBanner(ctx);
       } else if (state.phase === 'TURN_RESULT' && state.lastResult) {
@@ -853,6 +863,70 @@
       }
       ctx.restore();
 
+      // Draw Running Back (RPO option in backfield / active ball carrier)
+      if (state.rb && state.phase !== 'HURRY_UP') {
+        const rb = state.rb;
+        const rbPos = this.worldToCanvas(rb.x, rb.y);
+        const rbR = (rb.radius || 0.85) * this.scale;
+        const isCarrying = state.phase === 'RPO_RUN';
+        const isRpoWindow = state.phase === 'PLAYING' && rb.rpoOpen;
+
+        ctx.save();
+        // Pulsing cyan ring during RPO handoff window so player clearly sees they can click RB to hand off
+        if (isRpoWindow) {
+          const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.014);
+          ctx.beginPath();
+          ctx.arc(rbPos.x, rbPos.y, rbR + 5 + pulse * 4, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(56, 189, 248, ${(0.55 + pulse * 0.4).toFixed(3)})`;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          ctx.font = `800 ${Math.max(9, Math.round(this.scale * 0.78))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillText('RUN', rbPos.x, rbPos.y - rbR - 7);
+        } else if (isCarrying) {
+          ctx.beginPath();
+          ctx.arc(rbPos.x, rbPos.y, rbR + 4, 0, Math.PI * 2);
+          ctx.strokeStyle =
+            state.run && state.run.jukeTimer > 0
+              ? 'rgba(56, 189, 248, 0.95)'
+              : 'rgba(34, 197, 94, 0.85)';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        ctx.arc(rbPos.x, rbPos.y, rbR, 0, Math.PI * 2);
+        ctx.fillStyle = isCarrying ? '#22c55e' : '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = isRpoWindow ? '#38bdf8' : '#000000';
+        ctx.lineWidth = isRpoWindow ? 1.8 : 1.2;
+        ctx.stroke();
+
+        if (rbR >= 6) {
+          ctx.fillStyle = '#000000';
+          ctx.font = `900 ${Math.max(8, Math.round(rbR * 0.95))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('RB', rbPos.x, rbPos.y + 0.5);
+        }
+
+        if (isCarrying) {
+          const heldX = rbPos.x + rbR * 0.9;
+          const heldY = rbPos.y - rbR * 0.35;
+          ctx.beginPath();
+          ctx.ellipse(heldX, heldY, rbR * 0.42, rbR * 0.26, -Math.PI / 4, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       // Draw Receivers (WR & TE)
       const playableTopY = this._getPlayableTopY(state);
       for (const wr of state.receivers) {
@@ -902,6 +976,137 @@
         }
         ctx.restore();
       }
+    }
+
+    _drawRunUnderlay(ctx, run) {
+      const rb = run.rb;
+      if (!rb) return;
+
+      // RB run trail
+      if (rb.trail && rb.trail.length > 1) {
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i < rb.trail.length; i++) {
+          const p = this.worldToCanvas(rb.trail[i].x, rb.trail[i].y);
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        }
+        ctx.strokeStyle = 'rgba(34, 197, 94, 0.55)';
+        ctx.lineWidth = Math.max(2.2, this.scale * 0.22);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Dashed cutback guide line & target reticle
+      if (run.targetPoint) {
+        const rbPos = this.worldToCanvas(rb.x, rb.y);
+        const tp = this.worldToCanvas(run.targetPoint.x, run.targetPoint.y);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(rbPos.x, rbPos.y);
+        ctx.lineTo(tp.x, tp.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (run.cutFx) {
+          const alpha = run.cutFx.timer / Math.max(0.01, run.cutFx.duration);
+          const expand = (1 - alpha) * this.scale * 1.4;
+          const cp = this.worldToCanvas(run.cutFx.x, run.cutFx.y);
+          ctx.beginPath();
+          ctx.arc(cp.x, cp.y, this.scale * 0.5 + expand, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(56, 189, 248, ${(alpha * 0.85).toFixed(3)})`;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Draw O-line blockers & D-line rushers in the trenches
+      if (run.oLine) {
+        ctx.save();
+        for (const ol of run.oLine) {
+          const p = this.worldToCanvas(ol.x, ol.y);
+          const r = ol.radius * this.scale;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.fill();
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (run.dLine) {
+        ctx.save();
+        for (const dl of run.dLine) {
+          const p = this.worldToCanvas(dl.x, dl.y);
+          const r = dl.radius * this.scale;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = dl.freezeTimer > 0 ? '#1e293b' : '#18181b';
+          ctx.fill();
+          ctx.strokeStyle = dl.shed
+            ? 'rgba(239, 68, 68, 0.95)'
+            : 'rgba(239, 68, 68, 0.55)';
+          ctx.lineWidth = dl.shed ? 2.2 : 1.5;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    _drawRunOverlay(ctx, run) {
+      if (run.jukeFx) {
+        const fx = run.jukeFx;
+        const alpha = fx.timer / Math.max(0.01, fx.duration);
+        const expand = (1 - alpha) * this.scale * 2.4;
+        const p = this.worldToCanvas(fx.x, fx.y);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, this.scale * 1.0 + expand, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(alpha * 0.9).toFixed(3)})`;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        ctx.font = `900 ${Math.max(11, Math.round(this.scale * 1.05))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = `rgba(56, 189, 248, ${Math.min(1, alpha * 1.2).toFixed(3)})`;
+        ctx.fillText(fx.brokeTackle ? 'ANKLE BREAKER!' : 'JUKE!', p.x, p.y - this.scale * 1.4);
+        ctx.restore();
+      }
+    }
+
+    _drawRunBanner(ctx, run) {
+      const isCompact = this.cssWidth < 500;
+      const cx = this.cssWidth / 2;
+      const topY = isCompact ? 22 : 28;
+      const jukeText = run.jukeUsed ? 'JUKE USED' : isCompact ? 'TAP JUKE' : 'SPACE / RIGHT-CLICK: JUKE';
+      const cutText = isCompact ? 'TAP FIELD TO CUT' : 'CLICK FIELD TO CUT';
+      const label = `${cutText}  •  ${jukeText}`;
+
+      ctx.save();
+      ctx.font = `800 ${isCompact ? 11 : 13}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(label).width;
+      const padX = 14;
+      const boxH = isCompact ? 24 : 28;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      ctx.fillRect(cx - tw / 2 - padX, topY - boxH / 2, tw + padX * 2, boxH);
+      ctx.strokeStyle = run.jukeUsed ? 'rgba(255, 255, 255, 0.25)' : 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(cx - tw / 2 - padX, topY - boxH / 2, tw + padX * 2, boxH);
+      ctx.fillStyle = run.jukeUsed ? 'rgba(255, 255, 255, 0.78)' : '#38bdf8';
+      ctx.fillText(label, cx, topY);
+      ctx.restore();
     }
 
     _drawAimPreview(ctx, pt) {
@@ -1260,7 +1465,7 @@
       ctx.fillRect(0, cy - bandH / 2, this.cssWidth, bandH);
 
       ctx.strokeStyle =
-        result.type === 'INTERCEPTION'
+        result.type === 'INTERCEPTION' || result.type === 'FUMBLE'
           ? 'rgba(239, 68, 68, 0.45)'
           : result.type === 'LASER_DESTROYED'
             ? 'rgba(255, 77, 46, 0.7)'
