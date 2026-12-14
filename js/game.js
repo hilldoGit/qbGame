@@ -1214,7 +1214,7 @@
         this.state.mode === 'practice'
           ? 99
           : this.state.mode === 'full'
-            ? FULL_GAME.AUDIBLES_PER_DRIVE
+            ? FULL_GAME.AUDIBLES_PER_PLAY
             : this.state.mode === 'drill'
               ? 3
               : Math.max(1, Math.ceil(this.selectedTurns / 3));
@@ -1268,8 +1268,8 @@
       this.state.audiblesRemaining -= 1;
       this.audio.playAudible();
       const lockForm =
-        (this.state.mode === 'drill' && this.state.drillClockRunning) ||
-        (this.state.mode === 'full' && this._isFullHurryUpWindow() && this.state.full && this.state.full.clockRunning)
+        this.state.mode === 'full' ||
+        (this.state.mode === 'drill' && this.state.drillClockRunning)
           ? this.state.playFormation
           : null;
       this._setupTurn(true, lockForm);
@@ -1870,6 +1870,9 @@
     _setupTurn(isAudible = false, requiredFormation = null) {
       if (!isAudible) {
         this._rollTurnWind();
+        if (this.state.mode === 'full') {
+          this.state.audiblesRemaining = FULL_GAME.AUDIBLES_PER_PLAY;
+        }
       }
       const playData = this._buildTurnPlay(
         isAudible,
@@ -1882,6 +1885,9 @@
 
     _startHurryUp(adv) {
       this._rollTurnWind();
+      if (this.state.mode === 'full') {
+        this.state.audiblesRemaining = FULL_GAME.AUDIBLES_PER_PLAY;
+      }
       // Keep the same personnel grouping while the clock is running
       const nextPlay = this._buildTurnPlay(
         false,
@@ -4715,7 +4721,7 @@
       this.state.yardLine = clamp(Math.round(startYardLine), 1, 99);
       this.state.down = 1;
       this.state.yardsToGo = Math.min(10, 100 - this.state.yardLine);
-      this.state.audiblesRemaining = FULL_GAME.AUDIBLES_PER_DRIVE;
+      this.state.audiblesRemaining = FULL_GAME.AUDIBLES_PER_PLAY;
       this.state.shortPassStreak = 0;
       this.state.runStreak = 0;
       this.qb.x = DEFAULT_QB.x;

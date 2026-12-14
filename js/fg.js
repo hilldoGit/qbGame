@@ -232,27 +232,27 @@
 
       const handleActionPress = (e) => {
         if (!this.isActive()) return;
+        if (this.phase !== 'AIM' && this.phase !== 'POWER' && this.phase !== 'CONTACT') return;
         e.preventDefault();
         this._handleTap();
       };
 
-      if (this.actionBtn) {
-        this.actionBtn.addEventListener('pointerdown', handleActionPress);
-      }
-
-      if (this.canvas) {
-        this.canvas.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0 && e.pointerType === 'mouse') return;
-          handleActionPress(e);
-        });
-      }
-
-      if (this.meterWrapEl) {
-        this.meterWrapEl.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0 && e.pointerType === 'mouse') return;
-          handleActionPress(e);
-        });
-      }
+      // Allow tapping anywhere on screen to lock Aim / Power / Contact
+      global.addEventListener('pointerdown', (e) => {
+        if (!this.isActive()) return;
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        const target = e.target;
+        if (
+          target &&
+          target.closest &&
+          target.closest(
+            '#fg-close-btn, #fg-play-again-btn, #fg-menu-btn, #hud-menu-btn, #hud-sfx-btn, #hud-fullscreen-btn'
+          )
+        ) {
+          return;
+        }
+        handleActionPress(e);
+      });
 
       global.addEventListener('resize', () => {
         if (this.isActive()) this._resizeCanvas();
@@ -802,7 +802,7 @@
             if (this.phase !== 'RESULT_GOOD' || !this.puntChallenge) return;
             this.puntChallenge.index += 1;
             this._setupKick();
-          }, 1300);
+          }, 1850);
         }
         return;
       }
@@ -829,7 +829,7 @@
               isTouchback: isTb,
               cpuStartYard: f.cpuStartYard,
             });
-          }, 1350);
+          }, 2100);
           return;
         }
 
@@ -874,7 +874,7 @@
             outcome: f.outcome,
             isDoink: f.isDoink,
           });
-        }, 1450);
+        }, isGood ? 2500 : 2900);
         return;
       }
 

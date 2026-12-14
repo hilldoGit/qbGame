@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '2.5',
+    VERSION: '2.51',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -73,7 +73,7 @@
     FG_SNAP_HOLD_YDS: 17,        // 7-yd snap/hold + 10-yd end zone
     SHORT_YARDAGE_YARD_LINE: 95, // Inside opponent's 5 -> goal-line play pool
     SHORT_YARDAGE_TO_GO: 3,      // <= 3 yds to go -> mix in short-yardage plays
-    AUDIBLES_PER_DRIVE: 2,
+    AUDIBLES_PER_PLAY: 2,
     SAVE_STORAGE_KEY: 'qbGame.fullGameSave',
     SAVE_SCHEMA_VERSION: 1,
   };
