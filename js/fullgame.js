@@ -474,11 +474,13 @@
           tone = 'good';
         } else if (passRoll < profile.sackChance + profile.passCompProb) {
           const isExplosive = Math.random() < profile.explosiveChance;
-          gained = isExplosive
+          const rawGained = isExplosive
             ? Math.round(randRange(18, 36))
             : Math.round(clamp(randRange(2, profile.passMean * 1.7), 1, 24));
-          clockStops = hurryUp && Math.random() < 0.45;
-          desc = isExplosive
+          // Cap credited yards at the goal line (yards deep in end zone don't count)
+          gained = Math.min(rawGained, 100 - yardLine);
+          clockStops = hurryUp && Math.random() < 0.45 && yardLine + gained < 100;
+          desc = isExplosive && gained >= 15
             ? `Big pass completion for +${gained} yds!`
             : `Pass complete for +${gained} yds${clockStops ? ' (OB)' : ''}`;
           tone = isExplosive ? 'warn' : 'neutral';
@@ -490,20 +492,22 @@
         }
       } else {
         const isExplosive = Math.random() < profile.explosiveChance * 0.7;
-        gained = isExplosive
+        const rawGained = isExplosive
           ? Math.round(randRange(12, 26))
           : Math.round(clamp(randRange(-1, profile.runMean * 2.1), -2, 14));
+        // Cap credited yards at the goal line (yards deep in end zone don't count)
+        gained = Math.min(rawGained, 100 - yardLine);
         desc =
           gained <= 0
             ? `Run stuffed for ${gained} yds`
-            : isExplosive
+            : isExplosive && gained >= 12
             ? `Breakaway run for +${gained} yds!`
             : `Run up the middle for +${gained} yds`;
         tone = gained <= 0 ? 'good' : isExplosive ? 'warn' : 'neutral';
       }
 
       const newYardLine = yardLine + gained;
-      totalYards += gained;
+      totalYards += newYardLine <= 0 ? -yardLine : gained;
 
       // CPU Safety! Sacked or tackled in own end zone -> Player +2 pts & free-kick punt from CPU 20
       if (newYardLine <= 0) {

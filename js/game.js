@@ -49,6 +49,16 @@
     return Math.round(n).toLocaleString('en-US');
   }
 
+  function isPassAttemptType(type) {
+    return (
+      type === 'COMPLETE' ||
+      type === 'INCOMPLETE' ||
+      type === 'INTERCEPTION' ||
+      type === 'KNOCKDOWN' ||
+      type === 'LASER_DESTROYED'
+    );
+  }
+
   function shuffleArray(arr) {
     const copy = arr.slice();
     for (let i = copy.length - 1; i > 0; i--) {
@@ -334,6 +344,30 @@
         }
         if (e.button !== 0) return;
         this._handlePointerDown(e);
+      });
+
+      // Allow tapping anywhere on screen to lock the run quality meter during RPO_RUN TIMING
+      window.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (
+          this.state.paused ||
+          this.state.phase !== 'RPO_RUN' ||
+          !this.state.run ||
+          this.state.run.stage !== 'TIMING'
+        ) {
+          return;
+        }
+        // Let utility HUD buttons (Menu/Pause, SFX, Fullscreen) still work normally
+        const target = e.target;
+        if (
+          target &&
+          target.closest &&
+          target.closest('#hud-menu-btn, #hud-sfx-btn, #hud-fullscreen-btn, .overlay:not(.hidden)')
+        ) {
+          return;
+        }
+        if (performance.now() < (this.state.run.timingReadyAt || 0)) return;
+        this._lockRunTiming(false);
       });
 
       this.canvas.addEventListener('pointermove', (e) => {
@@ -1034,9 +1068,15 @@
       }
 
       if (!this.pauseStatsEl) return;
-      const total = this.state.turnScores.length;
-      const completions = this.state.turnScores.filter((t) => t.type === 'COMPLETE');
-      const compPct = total > 0 ? Math.round((completions.length / total) * 100) : 0;
+      const passAttempts = this.state.turnScores.filter((t) => isPassAttemptType(t.type));
+      const completions = passAttempts.filter((t) => t.type === 'COMPLETE');
+      const runs = this.state.turnScores.filter((t) => t.type === 'RUN' || t.type === 'FUMBLE');
+      const rushYds = Math.round(runs.reduce((sum, t) => sum + (t.yards || 0), 0));
+      const rushAvg = runs.length > 0 ? (rushYds / runs.length).toFixed(1) : '0.0';
+      const compPct =
+        passAttempts.length > 0
+          ? Math.round((completions.length / passAttempts.length) * 100)
+          : 0;
       const avgYds =
         completions.length > 0
           ? (
@@ -1048,9 +1088,11 @@
       this.pauseStatsEl.innerHTML = '';
       const cells = [
         { label: 'SCORE', value: formatNumber(this.state.score) },
-        { label: 'COMP', value: `${completions.length}/${total}` },
+        { label: 'COMP', value: `${completions.length}/${passAttempts.length}` },
         { label: 'CMP%', value: `${compPct}%` },
-        { label: 'AVG YDS', value: avgYds },
+        { label: 'PASS AVG', value: avgYds },
+        { label: 'RUSH', value: `${runs.length} ATT • ${rushYds} YDS` },
+        { label: 'RUSH AVG', value: rushAvg },
       ];
       for (const c of cells) {
         const cell = document.createElement('div');
@@ -2323,9 +2365,8 @@
             }
           }
           this._selectRunGap(bestLane.id, false);
-        } else if (run.stage === 'TIMING') {
-          this._lockRunTiming(false);
         }
+        // Note: TIMING lock is handled globally via window pointerdown so tapping anywhere on screen works
         return;
       }
 
@@ -2462,6 +2503,7 @@
       run.meterPos = 0.02;
       run.meterDir = 1;
       run.meterCycles = 0;
+      run.timingReadyAt = performance.now() + 120;
 
       this.audio.playTick(false);
       this._updateHUD();
@@ -3126,11 +3168,17 @@
       this.finalScoreMaxEl.textContent =
         this.state.mode === 'drill' ? 'PTS' : `/ ${formatNumber(maxPossible)}`;
 
-      // Compute detailed session stats
-      const total = this.state.turnScores.length;
-      const completions = this.state.turnScores.filter((t) => t.type === 'COMPLETE');
+      // Compute detailed session stats (only pass attempts count toward COMP/CMP%)
+      const passAttempts = this.state.turnScores.filter((t) => isPassAttemptType(t.type));
+      const completions = passAttempts.filter((t) => t.type === 'COMPLETE');
+      const runs = this.state.turnScores.filter((t) => t.type === 'RUN' || t.type === 'FUMBLE');
+      const rushYds = Math.round(runs.reduce((sum, t) => sum + (t.yards || 0), 0));
+      const rushAvg = runs.length > 0 ? (rushYds / runs.length).toFixed(1) : '0.0';
       const ints = this.state.turnScores.filter((t) => t.type === 'INTERCEPTION').length;
-      const compPct = total > 0 ? Math.round((completions.length / total) * 100) : 0;
+      const compPct =
+        passAttempts.length > 0
+          ? Math.round((completions.length / passAttempts.length) * 100)
+          : 0;
       const avgYds =
         completions.length > 0
           ? (
@@ -3150,10 +3198,12 @@
       else if (pctOfMax >= 0.35) grade = 'C';
 
       const stats = [
-        { label: 'COMP', value: `${completions.length}/${total} (${compPct}%)` },
-        { label: 'AVG YDS', value: avgYds },
+        { label: 'COMP', value: `${completions.length}/${passAttempts.length} (${compPct}%)` },
+        { label: 'PASS AVG', value: avgYds },
         { label: 'LONGEST', value: longest },
         { label: 'INTS', value: String(ints) },
+        { label: 'RUSH', value: `${runs.length} ATT • ${rushYds} YDS` },
+        { label: 'RUSH AVG', value: rushAvg },
         {
           label: 'GRADE',
           value: grade,
@@ -4167,7 +4217,9 @@
         (finalY >= yardsToGoal - 0.35 ||
           this.state.yardLine + Math.round(finalY) >= GAME.DRILL_GOAL_LINE_YARD);
 
-      const scoring = this._computeScore(finalY, dist, z, isTouchdown, yacYards);
+      // End zone is the last yard: cap credited yards at the goal line on TDs
+      const creditedY = isTouchdown ? yardsToGoal : finalY;
+      const scoring = this._computeScore(creditedY, dist, z, isTouchdown, yacYards);
       const callouts = [];
       if (isTouchdown) {
         callouts.push(
@@ -4415,9 +4467,16 @@
 
     _showDecisionModal({ kicker = 'FULL GAME', title = '', desc = '', buttons = [] }) {
       if (!this.decisionOverlayEl) return;
+      if (this._decisionLockoutTimer) {
+        clearTimeout(this._decisionLockoutTimer);
+        this._decisionLockoutTimer = null;
+      }
+      const openedAt = performance.now();
+      const LOCKOUT_MS = 420;
       if (this.decisionKickerEl) this.decisionKickerEl.textContent = kicker;
       if (this.decisionTitleEl) this.decisionTitleEl.textContent = title;
       if (this.decisionDescEl) this.decisionDescEl.textContent = desc;
+      const createdBtns = [];
       if (this.decisionActionsEl) {
         this.decisionActionsEl.innerHTML = '';
         for (const b of buttons) {
@@ -4425,13 +4484,22 @@
           btn.type = 'button';
           btn.className = b.primary ? 'primary-btn' : 'secondary-btn';
           btn.textContent = b.label;
+          btn.disabled = true;
           btn.addEventListener('click', () => {
+            if (performance.now() - openedAt < LOCKOUT_MS) return;
             if (typeof b.onClick === 'function') b.onClick();
           });
           this.decisionActionsEl.appendChild(btn);
+          createdBtns.push(btn);
         }
       }
       this.decisionOverlayEl.classList.remove('hidden');
+      this._decisionLockoutTimer = setTimeout(() => {
+        this._decisionLockoutTimer = null;
+        for (const btn of createdBtns) {
+          btn.disabled = false;
+        }
+      }, LOCKOUT_MS);
     }
 
     _hideDecisionModal() {
@@ -4892,12 +4960,15 @@
       if (result.type === 'COMPLETE' || result.type === 'RUN') {
         const rawYards = result.breakdown ? result.breakdown.yards : 0;
         const isRun = result.type === 'RUN';
-        const gained = isRun ? Math.round(rawYards) : Math.max(0, Math.round(rawYards));
+        const maxYardsToGoal = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
+        const rawGained = isRun ? Math.round(rawYards) : Math.max(0, Math.round(rawYards));
+        const gained = Math.min(rawGained, maxYardsToGoal);
+        const statYards = isRun ? Math.max(-this.state.yardLine, gained) : gained;
         if (isRun) {
-          f.stats.playerRushYards = (f.stats.playerRushYards || 0) + gained;
+          f.stats.playerRushYards = (f.stats.playerRushYards || 0) + statYards;
           f.stats.playerRushAtt = (f.stats.playerRushAtt || 0) + 1;
         } else {
-          f.stats.playerPassYards += gained;
+          f.stats.playerPassYards += statYards;
         }
 
         // Safety on a run tackled in own end zone!
@@ -5408,9 +5479,19 @@
         this.cpuDriveSummaryEl.classList.add('hidden');
       }
       if (this.cpuDriveTimeoutBtn) this.cpuDriveTimeoutBtn.classList.add('hidden');
-      if (this.cpuDriveSkipBtn) this.cpuDriveSkipBtn.classList.remove('hidden');
+      if (this.cpuDriveSkipBtn) {
+        this.cpuDriveSkipBtn.classList.remove('hidden');
+        this.cpuDriveSkipBtn.disabled = true;
+      }
       if (this.cpuDriveContinueBtn) this.cpuDriveContinueBtn.classList.add('hidden');
       if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.remove('hidden');
+
+      this._cpuModalLockoutUntil = performance.now() + 420;
+      if (this._cpuLockoutTimer) clearTimeout(this._cpuLockoutTimer);
+      this._cpuLockoutTimer = setTimeout(() => {
+        this._cpuLockoutTimer = null;
+        if (this.cpuDriveSkipBtn) this.cpuDriveSkipBtn.disabled = false;
+      }, 420);
 
       this._syncCpuHudHeader({
         down: 1,
@@ -5593,6 +5674,7 @@
 
     _skipCpuDriveTicker() {
       if (!this._activeCpuSim) return;
+      if (performance.now() < (this._cpuModalLockoutUntil || 0)) return;
       if (this._cpuDriveTimer) {
         clearTimeout(this._cpuDriveTimer);
         this._cpuDriveTimer = null;
@@ -5619,11 +5701,21 @@
         this.cpuDriveSummaryEl.classList.remove('hidden');
       }
       if (this.cpuDriveSkipBtn) this.cpuDriveSkipBtn.classList.add('hidden');
-      if (this.cpuDriveContinueBtn) this.cpuDriveContinueBtn.classList.remove('hidden');
+      if (this.cpuDriveContinueBtn) {
+        this.cpuDriveContinueBtn.classList.remove('hidden');
+        this.cpuDriveContinueBtn.disabled = true;
+        this._cpuContinueLockoutUntil = performance.now() + 380;
+        if (this._cpuContinueLockoutTimer) clearTimeout(this._cpuContinueLockoutTimer);
+        this._cpuContinueLockoutTimer = setTimeout(() => {
+          this._cpuContinueLockoutTimer = null;
+          if (this.cpuDriveContinueBtn) this.cpuDriveContinueBtn.disabled = false;
+        }, 380);
+      }
     }
 
     _finishCpuDriveTicker() {
       if (!this._activeCpuSim) return;
+      if (performance.now() < (this._cpuContinueLockoutUntil || 0)) return;
       const { sim } = this._activeCpuSim;
       this._activeCpuSim = null;
       if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
@@ -5699,19 +5791,27 @@
       this.finalScoreEl.textContent = `${f.playerScore} – ${f.cpuScore}`;
       this.finalScoreMaxEl.textContent = 'YOU vs CPU';
 
-      const total = this.state.turnScores.length;
-      const completions = this.state.turnScores.filter((t) => t.type === 'COMPLETE');
+      const passAttempts = this.state.turnScores.filter((t) => isPassAttemptType(t.type));
+      const completions = passAttempts.filter((t) => t.type === 'COMPLETE');
       const ints = this.state.turnScores.filter((t) => t.type === 'INTERCEPTION').length;
-      const compPct = total > 0 ? Math.round((completions.length / total) * 100) : 0;
+      const compPct =
+        passAttempts.length > 0
+          ? Math.round((completions.length / passAttempts.length) * 100)
+          : 0;
+      const rushAtt = f.stats.playerRushAtt || 0;
+      const rushYds = f.stats.playerRushYards || 0;
+      const rushAvg = rushAtt > 0 ? (rushYds / rushAtt).toFixed(1) : '0.0';
       const puntAvg =
         f.stats.playerPunts > 0
           ? (f.stats.playerPuntYards / f.stats.playerPunts).toFixed(1)
           : '--';
 
       const stats = [
-        { label: 'PASSING', value: `${completions.length}/${total} (${compPct}%)` },
+        { label: 'PASSING', value: `${completions.length}/${passAttempts.length} (${compPct}%)` },
         { label: 'PASS YDS', value: String(f.stats.playerPassYards) },
-        { label: 'PASS TDS', value: String(f.stats.playerTds) },
+        { label: 'RUSHING', value: `${rushAtt} ATT • ${rushYds} YDS` },
+        { label: 'RUSH AVG', value: `${rushAvg} YDS` },
+        { label: 'TOTAL TDS', value: String(f.stats.playerTds) },
         { label: 'INTS', value: String(ints) },
         { label: 'FG', value: `${f.stats.playerFgMade}/${f.stats.playerFgAtt}` },
         { label: 'PAT / 2PT', value: `${f.stats.playerPatMade}/${f.stats.playerPatAtt} • ${f.stats.playerTwoPtMade}/${f.stats.playerTwoPtAtt}` },

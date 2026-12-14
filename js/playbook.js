@@ -165,6 +165,46 @@
         wr('wr-sp-corner', 'DEEP CORNER', [{ x: 44.5, y: 0 }, { x: 44.5, y: 16 }, { x: RIGHT_SIDE - 1, y: 38 }], 8.6, 0.78, 0.95),
       ],
     },
+    {
+      id: '3wr-quick-slants',
+      formation: '3WR',
+      name: 'QUICK SLANTS & FLAT',
+      receivers: [
+        wr('wr-qs-l', 'SLANT', [{ x: 8.0, y: 0 }, { x: 8.0, y: 5 }, { x: 25.0, y: 14 }], 8.3, 0.86, 0.96),
+        wr('wr-qs-flat', 'QUICK FLAT', [{ x: 18.5, y: 0 }, { x: 18.5, y: 4 }, { x: LEFT_SIDE + 1.5, y: 5 }], 8.2, 0.88, 0.97),
+        wr('wr-qs-r', 'SLANT', [{ x: 45.0, y: 0 }, { x: 45.0, y: 5 }, { x: 28.0, y: 15 }], 8.3, 0.86, 0.96),
+      ],
+    },
+    {
+      id: '3wr-double-curls-dig',
+      formation: '3WR',
+      name: 'DOUBLE CURLS & DIG',
+      receivers: [
+        wr('wr-dcd-l', 'CURL', [{ x: 8.0, y: 0 }, { x: 8.0, y: 12 }, { x: 10.5, y: 10 }], 8.1, 0.85, 0.97),
+        wr('wr-dcd-dig', 'MID DIG', [{ x: 20.0, y: 0 }, { x: 20.0, y: 14 }, { x: 38.0, y: 14 }], 8.3, 0.81, 0.96),
+        wr('wr-dcd-r', 'CURL', [{ x: 45.0, y: 0 }, { x: 45.0, y: 12 }, { x: 42.5, y: 10 }], 8.1, 0.85, 0.97),
+      ],
+    },
+    {
+      id: '3wr-triangle-spot',
+      formation: '3WR',
+      name: 'TRIANGLE SPOT',
+      receivers: [
+        wr('wr-ts-snag', 'SNAG', [{ x: 9.0, y: 0 }, { x: 9.0, y: 7 }, { x: 14.0, y: 8 }], 8.1, 0.87, 0.97),
+        wr('wr-ts-out', 'MID OUT', [{ x: 19.5, y: 0 }, { x: 19.5, y: 12 }, { x: LEFT_SIDE + 1.5, y: 15 }], 8.3, 0.82, 0.96),
+        wr('wr-ts-drag', 'SHALLOW', [{ x: 44.5, y: 0 }, { x: 44.5, y: 5.5 }, { x: 14.0, y: 7 }], 8.2, 0.86, 0.97),
+      ],
+    },
+    {
+      id: '3wr-bench-outs',
+      formation: '3WR',
+      name: 'BENCH DOUBLE OUT',
+      receivers: [
+        wr('wr-bo-l', 'SPEED OUT', [{ x: 11.5, y: 0 }, { x: 11.5, y: 10 }, { x: LEFT_SIDE + 1, y: 10 }], 8.2, 0.85, 0.96),
+        wr('wr-bo-sit', 'MIDDLE SIT', [{ x: 24.5, y: 0 }, { x: 24.5, y: 8.5 }, { x: 26.5, y: 7.5 }], 8.0, 0.87, 0.97),
+        wr('wr-bo-r', 'SPEED OUT', [{ x: 41.5, y: 0 }, { x: 41.5, y: 10 }, { x: RIGHT_SIDE - 1, y: 10 }], 8.2, 0.85, 0.96),
+      ],
+    },
 
     // =========================================================================
     // 3 WR • 1 TE (12 plays)
@@ -299,6 +339,50 @@
         wr('wr-sls-curl', 'CURL', [{ x: 19.0, y: 0 }, { x: 19.0, y: 13 }, { x: 21.5, y: 11 }], 8.1, 0.84, 0.96),
         te('te-sls-seam', 'TE SEAM', [{ x: 33.5, y: 0 }, { x: 33.5, y: 55 }], 7.5, 0.70, 0.98),
         wr('wr-sls-outup', 'OUT & UP', [{ x: 45.5, y: 0 }, { x: 45.5, y: 10 }, { x: RIGHT_SIDE, y: 10 }, { x: RIGHT_SIDE, y: 55 }], 8.7, 0.77, 0.94),
+      ],
+    },
+    {
+      id: '3wr1te-slant-flat-sit',
+      formation: '3WR_1TE',
+      name: 'SLANT / FLAT / TE SIT',
+      receivers: [
+        wr('wr-sfs-sl', 'QUICK SLANT', [{ x: 8.0, y: 0 }, { x: 8.0, y: 5 }, { x: 24.0, y: 13 }], 8.3, 0.86, 0.96),
+        wr('wr-sfs-fl', 'SLOT FLAT', [{ x: 18.0, y: 0 }, { x: 18.0, y: 4 }, { x: LEFT_SIDE + 1.5, y: 5 }], 8.2, 0.88, 0.97),
+        te('te-sfs-sit', 'TE SIT', [{ x: 33.0, y: 0 }, { x: 33.0, y: 8.5 }, { x: 29.0, y: 8 }], 7.5, 0.76, 0.98),
+        wr('wr-sfs-dig', 'MID DIG', [{ x: 45.5, y: 0 }, { x: 45.5, y: 14 }, { x: 22.0, y: 14 }], 8.3, 0.81, 0.96),
+      ],
+    },
+    {
+      id: '3wr1te-west-coast-stick',
+      formation: '3WR_1TE',
+      name: 'TE STICK & CURLS',
+      receivers: [
+        wr('wr-wcs-l', 'CURL', [{ x: 7.5, y: 0 }, { x: 7.5, y: 11 }, { x: 10.0, y: 9.5 }], 8.1, 0.86, 0.97),
+        wr('wr-wcs-out', 'QUICK OUT', [{ x: 18.5, y: 0 }, { x: 18.5, y: 6.5 }, { x: LEFT_SIDE + 1.5, y: 6.5 }], 8.2, 0.87, 0.97),
+        te('te-wcs-stk', 'TE STICK', [{ x: 33.5, y: 0 }, { x: 33.5, y: 6.5 }, { x: 36.5, y: 7 }], 7.5, 0.78, 0.98),
+        wr('wr-wcs-r', 'CURL', [{ x: 45.5, y: 0 }, { x: 45.5, y: 11 }, { x: 43.0, y: 9.5 }], 8.1, 0.86, 0.97),
+      ],
+    },
+    {
+      id: '3wr1te-shallow-levels',
+      formation: '3WR_1TE',
+      name: 'SHALLOW LEVELS',
+      receivers: [
+        wr('wr-shl-hi', 'MID IN', [{ x: 7.5, y: 0 }, { x: 7.5, y: 12.5 }, { x: 36.0, y: 12.5 }], 8.3, 0.82, 0.96),
+        wr('wr-shl-lo', 'SHALLOW', [{ x: 18.0, y: 0 }, { x: 18.0, y: 5.5 }, { x: RIGHT_SIDE - 2, y: 6.5 }], 8.2, 0.86, 0.97),
+        te('te-shl-cr', 'TE CROSS', [{ x: 33.5, y: 0 }, { x: 33.5, y: 9 }, { x: 12.0, y: 10.5 }], 7.5, 0.74, 0.98),
+        wr('wr-shl-ht', 'HITCH', [{ x: 45.5, y: 0 }, { x: 45.5, y: 10 }, { x: 43.5, y: 8.5 }], 8.1, 0.86, 0.97),
+      ],
+    },
+    {
+      id: '3wr1te-mid-bench-drag',
+      formation: '3WR_1TE',
+      name: 'MID BENCH & TE DRAG',
+      receivers: [
+        wr('wr-mbd-l', 'BENCH OUT', [{ x: 10.5, y: 0 }, { x: 10.5, y: 12 }, { x: LEFT_SIDE + 1, y: 12 }], 8.2, 0.84, 0.96),
+        wr('wr-mbd-sit', 'SLOT CURL', [{ x: 20.5, y: 0 }, { x: 20.5, y: 10 }, { x: 22.5, y: 8.5 }], 8.1, 0.86, 0.97),
+        te('te-mbd-dr', 'TE DRAG', [{ x: 33.5, y: 0 }, { x: 33.5, y: 5.5 }, { x: 12.0, y: 6.5 }], 7.4, 0.75, 0.98),
+        wr('wr-mbd-r', 'BENCH OUT', [{ x: 42.5, y: 0 }, { x: 42.5, y: 12 }, { x: RIGHT_SIDE - 1, y: 12 }], 8.2, 0.84, 0.96),
       ],
     },
 
@@ -437,6 +521,50 @@
         wr('wr-hm-4', 'DEEP FADE', [{ x: 46.0, y: 0 }, { x: 46.0, y: 14 }, { x: RIGHT_SIDE, y: 55 }], 8.8, 0.74, 0.94),
       ],
     },
+    {
+      id: '4wr-all-hitches',
+      formation: '4WR',
+      name: 'QUICK ALL HITCHES',
+      receivers: [
+        wr('wr-ah-1', 'HITCH', [{ x: 7.5, y: 0 }, { x: 7.5, y: 7 }, { x: 9.0, y: 6 }], 8.2, 0.88, 0.97),
+        wr('wr-ah-2', 'MID SIT', [{ x: 19.0, y: 0 }, { x: 19.0, y: 10 }, { x: 21.0, y: 9 }], 8.1, 0.86, 0.97),
+        wr('wr-ah-3', 'MID SIT', [{ x: 34.0, y: 0 }, { x: 34.0, y: 10 }, { x: 32.0, y: 9 }], 8.1, 0.86, 0.97),
+        wr('wr-ah-4', 'HITCH', [{ x: 45.5, y: 0 }, { x: 45.5, y: 7 }, { x: 44.0, y: 6 }], 8.2, 0.88, 0.97),
+      ],
+    },
+    {
+      id: '4wr-double-slants-flats',
+      formation: '4WR',
+      name: 'DOUBLE SLANTS & FLATS',
+      receivers: [
+        wr('wr-dsf-1', 'SLANT', [{ x: 7.5, y: 0 }, { x: 7.5, y: 5 }, { x: 24.5, y: 14 }], 8.3, 0.86, 0.96),
+        wr('wr-dsf-2', 'FLAT', [{ x: 18.0, y: 0 }, { x: 18.0, y: 4 }, { x: LEFT_SIDE + 1.5, y: 5 }], 8.2, 0.88, 0.97),
+        wr('wr-dsf-3', 'FLAT', [{ x: 35.0, y: 0 }, { x: 35.0, y: 4 }, { x: RIGHT_SIDE - 1.5, y: 5 }], 8.2, 0.88, 0.97),
+        wr('wr-dsf-4', 'SLANT', [{ x: 45.5, y: 0 }, { x: 45.5, y: 5 }, { x: 28.5, y: 14 }], 8.3, 0.86, 0.96),
+      ],
+    },
+    {
+      id: '4wr-mid-cross-curls',
+      formation: '4WR',
+      name: 'MID CROSS & CURLS',
+      receivers: [
+        wr('wr-mcc-1', 'CURL', [{ x: 7.5, y: 0 }, { x: 7.5, y: 12 }, { x: 10.0, y: 10 }], 8.1, 0.85, 0.97),
+        wr('wr-mcc-2', 'CROSS', [{ x: 18.5, y: 0 }, { x: 18.5, y: 8 }, { x: 41.0, y: 10 }], 8.3, 0.84, 0.96),
+        wr('wr-mcc-3', 'MID DIG', [{ x: 34.5, y: 0 }, { x: 34.5, y: 13.5 }, { x: 12.0, y: 13.5 }], 8.3, 0.82, 0.96),
+        wr('wr-mcc-4', 'CURL', [{ x: 45.5, y: 0 }, { x: 45.5, y: 12 }, { x: 43.0, y: 10 }], 8.1, 0.85, 0.97),
+      ],
+    },
+    {
+      id: '4wr-spread-bench',
+      formation: '4WR',
+      name: 'SPREAD BENCH',
+      receivers: [
+        wr('wr-sb-1', 'MID OUT', [{ x: 10.0, y: 0 }, { x: 10.0, y: 12 }, { x: LEFT_SIDE + 1, y: 12 }], 8.2, 0.84, 0.96),
+        wr('wr-sb-2', 'WHIP', [{ x: 19.0, y: 0 }, { x: 19.0, y: 5.5 }, { x: 23.0, y: 7 }, { x: 11.5, y: 7.5 }], 8.2, 0.88, 0.97),
+        wr('wr-sb-3', 'WHIP', [{ x: 34.0, y: 0 }, { x: 34.0, y: 5.5 }, { x: 30.0, y: 7 }, { x: 41.5, y: 7.5 }], 8.2, 0.88, 0.97),
+        wr('wr-sb-4', 'MID OUT', [{ x: 43.0, y: 0 }, { x: 43.0, y: 12 }, { x: RIGHT_SIDE - 1, y: 12 }], 8.2, 0.84, 0.96),
+      ],
+    },
 
     // =========================================================================
     // 2 WR • 2 TE (12 plays)
@@ -571,6 +699,50 @@
         te('te-db-l', 'TE CHECK', [{ x: 19.5, y: 0 }, { x: 19.5, y: 7 }, { x: 22.0, y: 7 }], 7.3, 0.74, 0.98),
         te('te-db-r', 'TE SEAM', [{ x: 33.5, y: 0 }, { x: 33.5, y: 16 }, { x: 30.0, y: 55 }], 7.6, 0.70, 0.98),
         wr('wr-db-r', 'DEEP POST', [{ x: 45.5, y: 0 }, { x: 45.5, y: 17 }, { x: 25.0, y: 55 }], 8.8, 0.75, 0.94),
+      ],
+    },
+    {
+      id: '2wr2te-twin-stick',
+      formation: '2WR_2TE',
+      name: 'TWIN TE STICK',
+      receivers: [
+        wr('wr-tts-l', 'CURL', [{ x: 7.5, y: 0 }, { x: 7.5, y: 11 }, { x: 10.0, y: 9.5 }], 8.2, 0.85, 0.97),
+        te('te-tts-l', 'TE STICK', [{ x: 19.5, y: 0 }, { x: 19.5, y: 6.5 }, { x: 16.5, y: 7 }], 7.5, 0.78, 0.98),
+        te('te-tts-r', 'TE STICK', [{ x: 33.5, y: 0 }, { x: 33.5, y: 6.5 }, { x: 36.5, y: 7 }], 7.5, 0.78, 0.98),
+        wr('wr-tts-r', 'CURL', [{ x: 45.5, y: 0 }, { x: 45.5, y: 11 }, { x: 43.0, y: 9.5 }], 8.2, 0.85, 0.97),
+      ],
+    },
+    {
+      id: '2wr2te-heavy-shallow',
+      formation: '2WR_2TE',
+      name: 'HEAVY SHALLOW CROSS',
+      receivers: [
+        wr('wr-hsc-l', 'SPEED OUT', [{ x: 9.5, y: 0 }, { x: 9.5, y: 9 }, { x: LEFT_SIDE + 1, y: 9 }], 8.2, 0.86, 0.97),
+        te('te-hsc-l', 'TE DRAG', [{ x: 19.5, y: 0 }, { x: 19.5, y: 5 }, { x: 42.0, y: 6.5 }], 7.5, 0.76, 0.98),
+        te('te-hsc-r', 'TE DIG', [{ x: 33.5, y: 0 }, { x: 33.5, y: 12.5 }, { x: 14.0, y: 12.5 }], 7.5, 0.74, 0.98),
+        wr('wr-hsc-r', 'SPEED OUT', [{ x: 43.5, y: 0 }, { x: 43.5, y: 9 }, { x: RIGHT_SIDE - 1, y: 9 }], 8.2, 0.86, 0.97),
+      ],
+    },
+    {
+      id: '2wr2te-bench-slants',
+      formation: '2WR_2TE',
+      name: 'TE BENCH & SLANTS',
+      receivers: [
+        wr('wr-tbs-l', 'BENCH OUT', [{ x: 10.5, y: 0 }, { x: 10.5, y: 12 }, { x: LEFT_SIDE + 1, y: 12 }], 8.2, 0.84, 0.96),
+        te('te-tbs-l', 'TE SLANT', [{ x: 19.5, y: 0 }, { x: 19.5, y: 5.5 }, { x: 33.0, y: 11 }], 7.5, 0.76, 0.98),
+        te('te-tbs-r', 'TE SLANT', [{ x: 33.5, y: 0 }, { x: 33.5, y: 6.5 }, { x: 20.0, y: 12 }], 7.5, 0.76, 0.98),
+        wr('wr-tbs-r', 'BENCH OUT', [{ x: 42.5, y: 0 }, { x: 42.5, y: 12 }, { x: RIGHT_SIDE - 1, y: 12 }], 8.2, 0.84, 0.96),
+      ],
+    },
+    {
+      id: '2wr2te-mid-mesh-hitches',
+      formation: '2WR_2TE',
+      name: 'MID MESH & HITCHES',
+      receivers: [
+        wr('wr-mmh-l', 'HITCH', [{ x: 7.5, y: 0 }, { x: 7.5, y: 8 }, { x: 9.5, y: 7 }], 8.1, 0.87, 0.97),
+        te('te-mmh-l', 'TE MESH', [{ x: 19.5, y: 0 }, { x: 19.5, y: 6 }, { x: 40.0, y: 7.5 }], 7.5, 0.76, 0.98),
+        te('te-mmh-r', 'TE OVER', [{ x: 33.5, y: 0 }, { x: 33.5, y: 9.5 }, { x: 12.5, y: 11 }], 7.5, 0.75, 0.98),
+        wr('wr-mmh-r', 'HITCH', [{ x: 45.5, y: 0 }, { x: 45.5, y: 8 }, { x: 43.5, y: 7 }], 8.1, 0.87, 0.97),
       ],
     },
 

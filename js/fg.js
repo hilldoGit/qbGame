@@ -266,6 +266,7 @@
       this._resizeCanvas();
 
       this._clearTimers();
+      this._openLockoutUntil = performance.now() + 420;
       if (kind === 'punt') {
         // Frame field showing distance to opponent's end zone (clamped 30..65 yds)
         this.kickYards = Math.round(clamp(100 - yardLine + 10, 30, 65));
@@ -397,6 +398,7 @@
     }
 
     _handleTap() {
+      if (performance.now() < (this._openLockoutUntil || 0)) return;
       if (this.phase === 'AIM') {
         this._lockAim();
       } else if (this.phase === 'POWER') {
