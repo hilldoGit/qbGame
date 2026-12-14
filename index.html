@@ -10,12 +10,12 @@
   <meta name="description" content="Minimalist top-down quarterback passing game featuring Full Game mode (4×15:00 quarters, punts, FGs, PAT/2-pt, CPU drives), 2-Minute Drill, and Practice Lab." />
   <meta property="og:title" content="QB Passing Game" />
   <meta property="og:description" content="Top-down quarterback passing game featuring Full Game mode, 2-Minute Drill, FG Kicking, and Practice Lab." />
-  <link rel="manifest" href="manifest.webmanifest?v=2.34" />
+  <link rel="manifest" href="manifest.webmanifest?v=2.4" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000000'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='13' transform='rotate(-30 32 32)' fill='%23ffffff'/%3E%3Cline x1='22' y1='38' x2='42' y2='26' stroke='%23000000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <title>QB Passing Game</title>
-  <link rel="stylesheet" href="styles.css?v=2.34" />
+  <link rel="stylesheet" href="styles.css?v=2.4" />
 </head>
 <body>
   <div id="app">
@@ -47,103 +47,138 @@
         <div class="overlay-card menu-card">
           <div class="menu-header">
             <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
-            <span id="menu-version" class="menu-version">v2.34</span>
+            <span id="menu-version" class="menu-version">v2.4</span>
           </div>
 
-          <div class="menu-section">
-            <div class="menu-label">GAME MODE</div>
-            <div class="difficulty-group" role="radiogroup" aria-label="Game Mode">
-              <button type="button" class="mode-btn active" data-mode="full">FULL GAME</button>
-              <button type="button" class="mode-btn" data-mode="drill">2-MIN DRILL</button>
-              <button type="button" class="mode-btn" data-mode="practice">PRACTICE</button>
+          <div class="menu-tabs" role="tablist" aria-label="Main Menu Tabs">
+            <button type="button" class="menu-tab-btn active" data-menu-tab="play" role="tab" aria-selected="true">PLAY</button>
+            <button type="button" class="menu-tab-btn" data-menu-tab="options" role="tab" aria-selected="false">PLAY OPTIONS</button>
+            <button type="button" class="menu-tab-btn" data-menu-tab="minigames" role="tab" aria-selected="false">MINIGAMES</button>
+          </div>
+
+          <!-- PLAY TAB -->
+          <div id="menu-tab-play" class="menu-tab-panel">
+            <div class="menu-section">
+              <div class="menu-label">GAME MODE</div>
+              <div class="difficulty-group" role="radiogroup" aria-label="Game Mode">
+                <button type="button" class="mode-btn active" data-mode="full">FULL GAME</button>
+                <button type="button" class="mode-btn" data-mode="drill">2-MIN DRILL</button>
+                <button type="button" class="mode-btn" data-mode="practice">PRACTICE</button>
+              </div>
+              <p id="mode-desc" class="difficulty-desc">4×15:00 quarters vs CPU. 30s runoff outside 2:00, hurry-up under 2:00, punts, FGs, PAT/2-pt &amp; auto-save.</p>
             </div>
-            <p id="mode-desc" class="difficulty-desc">4×15:00 quarters vs CPU. 30s runoff outside 2:00, hurry-up under 2:00, punts, FGs, PAT/2-pt &amp; auto-save.</p>
+
+            <div id="resume-full-box" class="resume-full-box hidden">
+              <div class="resume-full-label">SAVED FULL GAME FOUND</div>
+              <div id="resume-full-summary" class="resume-full-summary"></div>
+              <div class="resume-full-actions">
+                <button id="resume-full-btn" class="primary-btn" type="button">RESUME GAME</button>
+                <button id="discard-full-btn" class="secondary-btn" type="button">NEW GAME</button>
+              </div>
+            </div>
+
+            <div class="menu-section">
+              <div class="menu-label">DIFFICULTY</div>
+              <div class="difficulty-group grid-2x2-mobile" role="radiogroup" aria-label="Difficulty">
+                <button type="button" class="diff-btn" data-difficulty="no_defense">NO DEFENSE</button>
+                <button type="button" class="diff-btn active" data-difficulty="easy">EASY</button>
+                <button type="button" class="diff-btn" data-difficulty="medium">MEDIUM</button>
+                <button type="button" class="diff-btn" data-difficulty="hard">HARD</button>
+              </div>
+              <p id="difficulty-desc" class="difficulty-desc">Open receivers, 5s pocket timer.</p>
+            </div>
+
+            <div id="practice-section" class="menu-section hidden">
+              <div class="menu-label">PRACTICE LAB OPTIONS</div>
+              <div class="practice-grid">
+                <label class="practice-field">
+                  <span>PLAY</span>
+                  <select id="practice-play-select"></select>
+                </label>
+                <label class="practice-field">
+                  <span>COVERAGE</span>
+                  <select id="practice-coverage-select">
+                    <option value="auto">AUTO</option>
+                    <option value="green">ALL GREEN</option>
+                    <option value="yellow">ALL YELLOW</option>
+                    <option value="red">ALL RED</option>
+                    <option value="press">ALL PRESS</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div id="play-options-summary" class="play-options-summary hidden" aria-live="polite"></div>
+
+            <button id="start-game-btn" class="primary-btn" type="button">START GAME</button>
           </div>
 
-          <div id="resume-full-box" class="resume-full-box hidden">
-            <div class="resume-full-label">SAVED FULL GAME FOUND</div>
-            <div id="resume-full-summary" class="resume-full-summary"></div>
-            <div class="resume-full-actions">
-              <button id="resume-full-btn" class="primary-btn" type="button">RESUME GAME</button>
-              <button id="discard-full-btn" class="secondary-btn" type="button">NEW GAME</button>
+          <!-- PLAY OPTIONS TAB -->
+          <div id="menu-tab-options" class="menu-tab-panel hidden">
+            <div class="menu-section">
+              <div class="menu-label">WEATHER</div>
+              <div class="difficulty-group" role="radiogroup" aria-label="Weather">
+                <button type="button" class="weather-btn active" data-weather="off">OFF</button>
+                <button type="button" class="weather-btn" data-weather="wind">WIND</button>
+                <button type="button" class="weather-btn" data-weather="torrential">TORRENTIAL</button>
+              </div>
+              <p id="weather-desc" class="difficulty-desc">Calm conditions. No wind drift.</p>
+            </div>
+
+            <div class="menu-section">
+              <div class="menu-label">PLAY LINES</div>
+              <div class="difficulty-group" role="radiogroup" aria-label="Play Lines">
+                <button type="button" class="routelines-btn active" data-routelines="always">ALWAYS ON</button>
+                <button type="button" class="routelines-btn" data-routelines="fade">FADE AFTER 1S</button>
+              </div>
+              <p id="routelines-desc" class="difficulty-desc">Route lines stay visible throughout the play.</p>
+            </div>
+
+            <div class="menu-section">
+              <div class="menu-label">COVERAGE COLORS</div>
+              <div class="difficulty-group" role="radiogroup" aria-label="Coverage Colors">
+                <button type="button" class="coveragecolors-btn active" data-coveragecolors="on">ON</button>
+                <button type="button" class="coveragecolors-btn" data-coveragecolors="off">OFF</button>
+              </div>
+              <p id="coveragecolors-desc" class="difficulty-desc">Receivers reveal Green / Yellow / Red coverage color after the read delay.</p>
+            </div>
+
+            <div class="menu-section">
+              <div class="menu-label">SUPER DEFENDER</div>
+              <div class="difficulty-group" role="radiogroup" aria-label="Super Defender">
+                <button type="button" class="superdef-btn active" data-superdef="off">OFF</button>
+                <button type="button" class="superdef-btn" data-superdef="laser_robot">LASER ROBOT</button>
+              </div>
+              <p id="superdef-desc" class="difficulty-desc">Standard defense only.</p>
             </div>
           </div>
 
-          <div class="menu-section">
-            <div class="menu-label">DIFFICULTY</div>
-            <div class="difficulty-group grid-2x2-mobile" role="radiogroup" aria-label="Difficulty">
-              <button type="button" class="diff-btn" data-difficulty="no_defense">NO DEFENSE</button>
-              <button type="button" class="diff-btn active" data-difficulty="easy">EASY</button>
-              <button type="button" class="diff-btn" data-difficulty="medium">MEDIUM</button>
-              <button type="button" class="diff-btn" data-difficulty="hard">HARD</button>
-            </div>
-            <p id="difficulty-desc" class="difficulty-desc">Open receivers, 5s pocket timer.</p>
-          </div>
+          <!-- MINIGAMES TAB -->
+          <div id="menu-tab-minigames" class="menu-tab-panel hidden">
+            <div class="minigame-list">
+              <div class="minigame-card">
+                <div class="minigame-card-info">
+                  <div class="minigame-card-title">FG KICKING</div>
+                  <div class="minigame-card-desc">Nail Aim, Power &amp; Contact from 20 to 65 yards without missing.</div>
+                </div>
+                <button id="open-fg-btn" class="primary-btn minigame-play-btn" type="button">PLAY</button>
+              </div>
 
-          <div class="menu-section">
-            <div class="menu-label">WEATHER</div>
-            <div class="difficulty-group" role="radiogroup" aria-label="Weather">
-              <button type="button" class="weather-btn active" data-weather="off">OFF</button>
-              <button type="button" class="weather-btn" data-weather="wind">WIND</button>
-              <button type="button" class="weather-btn" data-weather="torrential">TORRENTIAL</button>
-            </div>
-            <p id="weather-desc" class="difficulty-desc">Calm conditions. No wind drift.</p>
-          </div>
+              <div class="minigame-card">
+                <div class="minigame-card-info">
+                  <div class="minigame-card-title">PUNT CHALLENGE</div>
+                  <div class="minigame-card-desc">10 fixed field spots in random order. +10 pts/yd — avoid touchbacks (-200 pts)!</div>
+                </div>
+                <button id="open-punt-btn" class="primary-btn minigame-play-btn" type="button">PLAY</button>
+              </div>
 
-          <div class="menu-section">
-            <div class="menu-label">PLAY LINES</div>
-            <div class="difficulty-group" role="radiogroup" aria-label="Play Lines">
-              <button type="button" class="routelines-btn active" data-routelines="always">ALWAYS ON</button>
-              <button type="button" class="routelines-btn" data-routelines="fade">FADE AFTER 1S</button>
-            </div>
-            <p id="routelines-desc" class="difficulty-desc">Route lines stay visible throughout the play.</p>
-          </div>
-
-          <div class="menu-section">
-            <div class="menu-label">COVERAGE COLORS</div>
-            <div class="difficulty-group" role="radiogroup" aria-label="Coverage Colors">
-              <button type="button" class="coveragecolors-btn active" data-coveragecolors="on">ON</button>
-              <button type="button" class="coveragecolors-btn" data-coveragecolors="off">OFF</button>
-            </div>
-            <p id="coveragecolors-desc" class="difficulty-desc">Receivers reveal Green / Yellow / Red coverage color after the read delay.</p>
-          </div>
-
-          <div class="menu-section">
-            <div class="menu-label">SUPER DEFENDER</div>
-            <div class="difficulty-group" role="radiogroup" aria-label="Super Defender">
-              <button type="button" class="superdef-btn active" data-superdef="off">OFF</button>
-              <button type="button" class="superdef-btn" data-superdef="laser_robot">LASER ROBOT</button>
-            </div>
-            <p id="superdef-desc" class="difficulty-desc">Standard defense only.</p>
-          </div>
-
-          <div id="practice-section" class="menu-section hidden">
-            <div class="menu-label">PRACTICE LAB OPTIONS</div>
-            <div class="practice-grid">
-              <label class="practice-field">
-                <span>PLAY</span>
-                <select id="practice-play-select"></select>
-              </label>
-              <label class="practice-field">
-                <span>COVERAGE</span>
-                <select id="practice-coverage-select">
-                  <option value="auto">AUTO</option>
-                  <option value="green">ALL GREEN</option>
-                  <option value="yellow">ALL YELLOW</option>
-                  <option value="red">ALL RED</option>
-                  <option value="press">ALL PRESS</option>
-                </select>
-              </label>
-            </div>
-          </div>
-
-          <button id="start-game-btn" class="primary-btn" type="button">START GAME</button>
-
-          <div class="menu-minigame-divider">
-            <div class="menu-label">MINIGAMES</div>
-            <div class="menu-minigame-grid">
-              <button id="open-cheer-btn" class="secondary-btn menu-minigame-btn" type="button">CHEER SQUAD</button>
-              <button id="open-fg-btn" class="secondary-btn menu-minigame-btn" type="button">FG KICKING</button>
+              <div class="minigame-card">
+                <div class="minigame-card-info">
+                  <div class="minigame-card-title">CHEER SQUAD</div>
+                  <div class="minigame-card-desc">Watch the sideline signs and repeat the growing pattern as speed ramps up.</div>
+                </div>
+                <button id="open-cheer-btn" class="primary-btn minigame-play-btn" type="button">PLAY</button>
+              </div>
             </div>
           </div>
         </div>
@@ -210,15 +245,15 @@
             </div>
             <div class="cheer-metrics">
               <div class="cheer-metric">
-                <span class="cheer-metric-label">DIST</span>
+                <span id="fg-dist-label" class="cheer-metric-label">DIST</span>
                 <span id="fg-dist" class="cheer-metric-value">20 YD</span>
               </div>
               <div class="cheer-metric">
-                <span class="cheer-metric-label">MADE</span>
+                <span id="fg-made-label" class="cheer-metric-label">MADE</span>
                 <span id="fg-made" class="cheer-metric-value">0</span>
               </div>
               <div class="cheer-metric">
-                <span class="cheer-metric-label">BEST</span>
+                <span id="fg-best-label" class="cheer-metric-label">BEST</span>
                 <span id="fg-best" class="cheer-metric-value">--</span>
               </div>
               <button id="fg-close-btn" class="hud-btn" type="button">MENU</button>
@@ -363,15 +398,15 @@
     </footer>
   </div>
 
-  <script src="js/config.js?v=2.34"></script>
-  <script src="js/playbook.js?v=2.34"></script>
-  <script src="js/audio.js?v=2.34"></script>
-  <script src="js/entities.js?v=2.34"></script>
-  <script src="js/renderer.js?v=2.34"></script>
-  <script src="js/cheer.js?v=2.34"></script>
-  <script src="js/fg.js?v=2.34"></script>
-  <script src="js/fullgame.js?v=2.34"></script>
-  <script src="js/game.js?v=2.34"></script>
+  <script src="js/config.js?v=2.4"></script>
+  <script src="js/playbook.js?v=2.4"></script>
+  <script src="js/audio.js?v=2.4"></script>
+  <script src="js/entities.js?v=2.4"></script>
+  <script src="js/renderer.js?v=2.4"></script>
+  <script src="js/cheer.js?v=2.4"></script>
+  <script src="js/fg.js?v=2.4"></script>
+  <script src="js/fullgame.js?v=2.4"></script>
+  <script src="js/game.js?v=2.4"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       window.addEventListener('load', () => {

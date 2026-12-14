@@ -2,6 +2,23 @@
   'use strict';
 
   const STORAGE_KEY_BEST = 'qbGame.fgBest';
+  const STORAGE_KEY_PUNT_BEST = 'qbGame.puntBest';
+
+  // 10 fixed yard-line spots for Punt Challenge (shuffled randomly each session for consistent max scoring)
+  const PUNT_CHALLENGE_SPOTS = [12, 20, 28, 36, 44, 50, 56, 62, 68, 74];
+  const PUNT_POINTS_PER_YARD = 10;
+  const PUNT_TOUCHBACK_PENALTY = -200;
+
+  function shuffleSpots(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
+  }
 
   const START_YARDS = 20;
   const STEP_YARDS = 5;
@@ -41,6 +58,9 @@
       this.canvas = document.getElementById('fg-canvas');
       this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
 
+      this.distLabelEl = document.getElementById('fg-dist-label');
+      this.madeLabelEl = document.getElementById('fg-made-label');
+      this.bestLabelEl = document.getElementById('fg-best-label');
       this.distEl = document.getElementById('fg-dist');
       this.madeEl = document.getElementById('fg-made');
       this.bestEl = document.getElementById('fg-best');
@@ -72,9 +92,11 @@
       // Game state
       this.phase = 'IDLE'; // IDLE | AIM | POWER | CONTACT | KICKING | FLIGHT | RESULT_GOOD | GAME_OVER | VICTORY
       this.singleKick = null; // null = standalone minigame; { kind: 'fg'|'pat'|'punt', yardLine, wind, onComplete }
+      this.puntChallenge = null; // null or { spots, index, score, touchbacks, totalYards }
       this.kickYards = START_YARDS;
       this.kicksMade = 0;
       this.bestYards = this._loadBest();
+      this.bestPuntScore = this._loadPuntBest();
 
       // Step 1: Aim arrow
       this.aimPhase = 0;       // radians
@@ -136,6 +158,41 @@
       }
     }
 
+    _loadPuntBest() {
+      try {
+        const raw = global.localStorage.getItem(STORAGE_KEY_PUNT_BEST);
+        if (raw === null) return null;
+        const n = parseInt(raw, 10);
+        return Number.isFinite(n) ? n : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    _savePuntBest(score) {
+      if (this.bestPuntScore === null || score > this.bestPuntScore) {
+        this.bestPuntScore = score;
+        try {
+          global.localStorage.setItem(STORAGE_KEY_PUNT_BEST, String(Math.round(score)));
+        } catch (_) {
+          // Ignore storage errors
+        }
+      }
+    }
+
+    _isPuntMode() {
+      return Boolean(
+        this.puntChallenge || (this.singleKick && this.singleKick.kind === 'punt')
+      );
+    }
+
+    _getPuntYardLine() {
+      if (this.puntChallenge) {
+        return this.puntChallenge.spots[this.puntChallenge.index] ?? 25;
+      }
+      return this.singleKick ? this.singleKick.yardLine : 25;
+    }
+
     _schedule(fn, ms) {
       const id = global.setTimeout(() => {
         this._timers.delete(id);
@@ -153,6 +210,9 @@
     }
 
     _getLevel() {
+      if (this.puntChallenge) {
+        return 2; // Steady, consistent meter tempo across all 10 punt spots
+      }
       if (this.singleKick && this.singleKick.kind === 'punt') {
         return 3;
       }
@@ -227,6 +287,7 @@
     open() {
       if (!this.overlayEl) return;
       this.singleKick = null;
+      this.puntChallenge = null;
       if (this.titleEl) this.titleEl.textContent = 'FG KICKING';
       if (this.subtitleEl) this.subtitleEl.textContent = 'AIM • MAX POWER • CONTACT — 20 TO 65 YARDS';
       if (this.closeBtn) this.closeBtn.classList.remove('hidden');
@@ -236,8 +297,39 @@
       this._startLoop();
     }
 
+    openPuntChallenge() {
+      if (!this.overlayEl) return;
+      this.singleKick = null;
+      if (this.titleEl) this.titleEl.textContent = 'PUNT CHALLENGE';
+      if (this.subtitleEl) {
+        this.subtitleEl.textContent = '10 RANDOM SPOTS • +10 PTS/YD • TOUCHBACK -200 PTS';
+      }
+      if (this.closeBtn) this.closeBtn.classList.remove('hidden');
+      this.overlayEl.classList.remove('hidden');
+      this._resizeCanvas();
+      this.startPuntChallenge();
+      this._startLoop();
+    }
+
+    startPuntChallenge() {
+      this._clearTimers();
+      this._openLockoutUntil = performance.now() + 360;
+      this.puntChallenge = {
+        spots: shuffleSpots(PUNT_CHALLENGE_SPOTS),
+        index: 0,
+        score: 0,
+        touchbacks: 0,
+        totalYards: 0,
+      };
+      if (this.resultBarEl) {
+        this.resultBarEl.classList.add('hidden');
+      }
+      this._setupKick();
+    }
+
     openSingleKick({ kind = 'fg', kickYards = 33, yardLine = 25, wind = null, onComplete = null } = {}) {
       if (!this.overlayEl) return;
+      this.puntChallenge = null;
       this.singleKick = {
         kind, // 'fg' | 'pat' | 'punt'
         yardLine,
@@ -297,6 +389,7 @@
       this._stopLoop();
       this.phase = 'IDLE';
       this.singleKick = null;
+      this.puntChallenge = null;
       if (this.overlayEl) {
         this.overlayEl.classList.add('hidden');
       }
@@ -306,6 +399,10 @@
     }
 
     startGame() {
+      if (this.puntChallenge) {
+        this.startPuntChallenge();
+        return;
+      }
       this._clearTimers();
       this.kickYards = START_YARDS;
       this.kicksMade = 0;
@@ -317,7 +414,7 @@
 
     _setupKick() {
       this._clearTimers();
-      const isPunt = Boolean(this.singleKick && this.singleKick.kind === 'punt');
+      const isPunt = this._isPuntMode();
       const isPat = Boolean(this.singleKick && this.singleKick.kind === 'pat');
 
       this.phase = isPunt ? 'POWER' : 'AIM';
@@ -354,14 +451,17 @@
           this.meterBadgeAimEl.style.color = '#38bdf8';
           this.meterBadgeAimEl.classList.add('is-set');
         }
-        const yd = this.singleKick.yardLine;
+        const yd = this._getPuntYardLine();
         const spotText = yd === 50 ? 'THE 50' : yd < 50 ? `OWN ${yd}` : `OPP ${100 - yd}`;
         const toEz = 100 - yd;
-        this._setStatus(`PUNT FROM ${spotText} — SET POWER!`, 'power');
+        const prefix = this.puntChallenge
+          ? `PUNT ${this.puntChallenge.index + 1}/10 FROM ${spotText}`
+          : `PUNT FROM ${spotText}`;
+        this._setStatus(`${prefix} — SET POWER!`, 'power');
         this._setSubstatus(
-          toEz <= 52
-            ? `${toEz} YDS TO END ZONE — DIAL POWER TO AVOID TOUCHBACK`
-            : 'TAP NEAR MAX FOR MAXIMUM DISTANCE'
+          toEz <= 56
+            ? `${toEz} YDS TO END ZONE — DIAL POWER TO AVOID TOUCHBACK (-200)`
+            : `${toEz} YDS TO END ZONE — TAP NEAR MAX FOR BIG POINTS`
         );
         this._setActionButton('SET POWER', 'TAP / SPACE', 'power', false);
       } else {
@@ -492,7 +592,7 @@
       const windCrossMph = wind ? wind.mph * Math.cos(wind.angle) : 0;
       const windTailMph = wind ? wind.mph * Math.sin(wind.angle) : 0;
 
-      if (this.singleKick && this.singleKick.kind === 'punt') {
+      if (this._isPuntMode()) {
         // Punt physics: power bar controls distance directly (so near midfield you can dial it back)
         const rawPowerFactor =
           this.powerVal > POWER_MAX_LINE
@@ -502,12 +602,12 @@
         const basePunt = (14.0 + 41.0 * rawPowerFactor) * contactFactor;
         const windBonus = windTailMph * 0.35;
         const puntYards = Math.round(clamp(basePunt + windBonus, 12, 72));
-        const landingYard = this.singleKick.yardLine + puntYards;
+        const losYard = this._getPuntYardLine();
+        const landingYard = losYard + puntYards;
         const isTouchback = landingYard >= 100;
         const cpuStartYard = isTouchback ? 20 : Math.max(1, 100 - landingYard);
 
         // True field coordinates for punt: 0 = own goal line, 100 = opp goal line
-        const losYard = this.singleKick.yardLine;
         const punterYard = Math.max(-8, losYard - 13);
         const startY = punterYard + 2.2;
         const endY = Math.min(109.5, landingYard);
@@ -658,6 +758,54 @@
 
       const distRounded = Math.min(65.5, f.carryYards).toFixed(1);
       const isGood = f.outcome === 'GOOD';
+
+      if (this.puntChallenge) {
+        const pc = this.puntChallenge;
+        const isTb = f.isTouchback;
+        const pts = isTb ? PUNT_TOUCHBACK_PENALTY : f.puntYards * PUNT_POINTS_PER_YARD;
+        pc.score += pts;
+        pc.totalYards += f.puntYards;
+        if (isTb) pc.touchbacks += 1;
+
+        this.flashColor = isTb ? '#ef4444' : '#22c55e';
+        this.flashTimer = 0.45;
+        if (isTb) {
+          if (this.audio && typeof this.audio.playFgMiss === 'function') {
+            this.audio.playFgMiss();
+          }
+          this._setStatus(`TOUCHBACK! (${PUNT_TOUCHBACK_PENALTY} PTS)`, 'error');
+          this._setSubstatus(`${f.puntYards}-YD PUNT INTO THE END ZONE`);
+        } else {
+          if (this.audio && typeof this.audio.playFgGood === 'function') {
+            this.audio.playFgGood(false);
+          }
+          this._setStatus(`${f.puntYards}-YARD PUNT (+${pts} PTS)`, 'success');
+          this._setSubstatus(`DOWNED AT OPP ${f.cpuStartYard}!`);
+        }
+
+        const isLast = pc.index + 1 >= pc.spots.length;
+        if (isLast) {
+          this._savePuntBest(pc.score);
+          this._syncScoreboard();
+          this.phase = 'VICTORY';
+          const avgYds = (pc.totalYards / pc.spots.length).toFixed(1);
+          const bestStr =
+            this.bestPuntScore !== null ? this.bestPuntScore.toLocaleString('en-US') : '--';
+          this._showResultBar(
+            `FINAL SCORE: ${pc.score.toLocaleString('en-US')} PTS  •  AVG ${avgYds} YDS  •  ${pc.touchbacks} TB  •  BEST: ${bestStr}`
+          );
+        } else {
+          this._syncScoreboard();
+          this.phase = 'RESULT_GOOD';
+          this._setActionButton('NEXT PUNT...', '', 'locked', true);
+          this._schedule(() => {
+            if (this.phase !== 'RESULT_GOOD' || !this.puntChallenge) return;
+            this.puntChallenge.index += 1;
+            this._setupKick();
+          }, 1300);
+        }
+        return;
+      }
 
       if (this.singleKick) {
         if (this.singleKick.kind === 'punt') {
@@ -965,6 +1113,23 @@
     }
 
     _syncScoreboard() {
+      if (this.puntChallenge) {
+        const pc = this.puntChallenge;
+        if (this.distLabelEl) this.distLabelEl.textContent = 'PUNT';
+        if (this.madeLabelEl) this.madeLabelEl.textContent = 'SCORE';
+        if (this.bestLabelEl) this.bestLabelEl.textContent = 'BEST';
+        if (this.distEl) this.distEl.textContent = `${Math.min(pc.index + 1, pc.spots.length)}/${pc.spots.length}`;
+        if (this.madeEl) this.madeEl.textContent = pc.score.toLocaleString('en-US');
+        if (this.bestEl) {
+          this.bestEl.textContent =
+            this.bestPuntScore !== null ? this.bestPuntScore.toLocaleString('en-US') : '--';
+        }
+        return;
+      }
+
+      if (this.distLabelEl) this.distLabelEl.textContent = 'DIST';
+      if (this.madeLabelEl) this.madeLabelEl.textContent = 'MADE';
+      if (this.bestLabelEl) this.bestLabelEl.textContent = 'BEST';
       if (this.distEl) {
         if (this.singleKick && this.singleKick.kind === 'punt') {
           const yd = Math.round(this.singleKick.yardLine);
@@ -1018,9 +1183,9 @@
     }
 
     _getCamera() {
-      const isPunt = Boolean(this.singleKick && this.singleKick.kind === 'punt');
+      const isPunt = this._isPuntMode();
       if (isPunt) {
-        const losYard = this.singleKick.yardLine;
+        const losYard = this._getPuntYardLine();
         const punterYard = Math.max(-8, losYard - 13);
         const viewBotYard = punterYard - 5.5;
         const viewTopYard = Math.min(110.5, Math.max(losYard + 58, punterYard + 68));
@@ -1086,14 +1251,14 @@
       ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
 
       this._drawField(ctx, cam);
-      if (!(this.singleKick && this.singleKick.kind === 'punt')) {
+      if (!this._isPuntMode()) {
         this._drawGoalposts(ctx, cam);
       }
       this._drawPlayers(ctx, cam);
 
       // Draw aim arrow when aiming or locked before launch (not on punts)
       if (
-        !(this.singleKick && this.singleKick.kind === 'punt') &&
+        !this._isPuntMode() &&
         (this.phase === 'AIM' ||
           this.phase === 'POWER' ||
           this.phase === 'CONTACT' ||

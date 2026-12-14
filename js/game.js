@@ -123,6 +123,13 @@
       // Menu elements
       this.menuOverlayEl = document.getElementById('menu-overlay');
       this.menuVersionEl = document.getElementById('menu-version');
+      this.menuTabButtons = Array.from(document.querySelectorAll('.menu-tab-btn'));
+      this.menuTabPanels = {
+        play: document.getElementById('menu-tab-play'),
+        options: document.getElementById('menu-tab-options'),
+        minigames: document.getElementById('menu-tab-minigames'),
+      };
+      this.playOptionsSummaryEl = document.getElementById('play-options-summary');
       this.modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
       this.modeDescEl = document.getElementById('mode-desc');
       this.diffButtons = Array.from(document.querySelectorAll('.diff-btn'));
@@ -141,6 +148,7 @@
       this.startGameBtn = document.getElementById('start-game-btn');
       this.openCheerBtn = document.getElementById('open-cheer-btn');
       this.openFgBtn = document.getElementById('open-fg-btn');
+      this.openPuntBtn = document.getElementById('open-punt-btn');
 
       // Pause screen elements
       this.pauseOverlayEl = document.getElementById('pause-overlay');
@@ -385,6 +393,12 @@
 
       window.addEventListener('keydown', (e) => this._handleKeyDown(e));
 
+      this.menuTabButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectMenuTab(btn.dataset.menuTab);
+        });
+      });
+
       this.modeButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
           this._selectMode(btn.dataset.mode);
@@ -532,6 +546,13 @@
         this.openFgBtn.addEventListener('click', () => {
           this.menuOverlayEl.classList.add('hidden');
           this.fgMinigame.open();
+        });
+      }
+
+      if (this.openPuntBtn && this.fgMinigame) {
+        this.openPuntBtn.addEventListener('click', () => {
+          this.menuOverlayEl.classList.add('hidden');
+          this.fgMinigame.openPuntChallenge();
         });
       }
 
@@ -732,6 +753,12 @@
     _selectMode(modeId) {
       if (!MODES[modeId]) return;
       this.selectedMode = modeId;
+      this.menuTabButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectMenuTab(btn.dataset.menuTab);
+        });
+      });
+
       this.modeButtons.forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.mode === modeId);
       });
@@ -771,6 +798,42 @@
       this.diffDescEl.textContent = DIFFICULTIES[diffId].description;
     }
 
+    _selectMenuTab(tabId) {
+      if (!this.menuTabPanels || !this.menuTabPanels[tabId]) return;
+      this.menuTabButtons.forEach((btn) => {
+        const active = btn.dataset.menuTab === tabId;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      Object.entries(this.menuTabPanels).forEach(([id, panel]) => {
+        if (panel) panel.classList.toggle('hidden', id !== tabId);
+      });
+    }
+
+    _updatePlayOptionsSummary() {
+      if (!this.playOptionsSummaryEl) return;
+      const active = [];
+      if (this.selectedWeather !== 'off' && WEATHER.MODES[this.selectedWeather]) {
+        active.push(`WEATHER: ${WEATHER.MODES[this.selectedWeather].label}`);
+      }
+      if (this.selectedRouteLines !== 'always' && ROUTE_LINES[this.selectedRouteLines]) {
+        active.push(`LINES: ${ROUTE_LINES[this.selectedRouteLines].label}`);
+      }
+      if (this.selectedCoverageColors !== 'on') {
+        active.push('COVERAGE COLORS: OFF');
+      }
+      if (this.selectedSuperDef !== 'off' && SUPER_DEFENDERS.MODES[this.selectedSuperDef]) {
+        active.push(SUPER_DEFENDERS.MODES[this.selectedSuperDef].label);
+      }
+      if (active.length === 0) {
+        this.playOptionsSummaryEl.classList.add('hidden');
+        this.playOptionsSummaryEl.textContent = '';
+      } else {
+        this.playOptionsSummaryEl.textContent = `ACTIVE OPTIONS: ${active.join('  •  ')}`;
+        this.playOptionsSummaryEl.classList.remove('hidden');
+      }
+    }
+
     _selectWeather(weatherId) {
       if (!WEATHER.MODES[weatherId]) return;
       this.selectedWeather = weatherId;
@@ -778,6 +841,7 @@
         btn.classList.toggle('active', btn.dataset.weather === weatherId);
       });
       this.weatherDescEl.textContent = WEATHER.MODES[weatherId].description;
+      this._updatePlayOptionsSummary();
     }
 
     _selectRouteLines(modeId) {
@@ -787,6 +851,7 @@
         btn.classList.toggle('active', btn.dataset.routelines === modeId);
       });
       this.routeLinesDescEl.textContent = ROUTE_LINES[modeId].description;
+      this._updatePlayOptionsSummary();
     }
 
     _selectCoverageColors(modeId) {
@@ -798,6 +863,7 @@
       if (this.coverageColorsDescEl) {
         this.coverageColorsDescEl.textContent = COVERAGE_COLORS[modeId].description;
       }
+      this._updatePlayOptionsSummary();
     }
 
     _selectSuperDef(modeId) {
@@ -809,6 +875,7 @@
       if (this.superDefDescEl) {
         this.superDefDescEl.textContent = SUPER_DEFENDERS.MODES[modeId].description;
       }
+      this._updatePlayOptionsSummary();
     }
 
     _triggerFx({ shake = 0, flashColor = null } = {}) {
