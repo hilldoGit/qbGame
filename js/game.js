@@ -486,7 +486,11 @@
       const handleRunAction = (e) => {
         e.stopPropagation();
         if (this.state.phase === 'PLAYING') {
-          this._triggerRpoHandoff();
+          if (this.state.rb && this.state.rb.rpoOpen) {
+            this._triggerRpoHandoff();
+          } else if (this._canQbScramble()) {
+            this._triggerQbScramble();
+          }
         } else if (this.state.phase === 'RPO_RUN' && this.state.run) {
           if (this.state.run.stage === 'TIMING') {
             this._lockRunTiming(false);
@@ -678,6 +682,12 @@
       if ((e.key === 'h' || e.key === 'H') && phase === 'PLAYING') {
         e.preventDefault();
         this._triggerRpoHandoff();
+        return;
+      }
+
+      if ((e.key === 's' || e.key === 'S') && phase === 'PLAYING') {
+        e.preventDefault();
+        this._triggerQbScramble();
         return;
       }
 
@@ -1826,6 +1836,10 @@
       this.state.phase = 'PRE_SNAP';
       if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
       this._resetCamera(false);
+      this.qb.y = DEFAULT_QB.y;
+      if (this.state.mode === 'practice') {
+        this.qb.x = DEFAULT_QB.x;
+      }
       this.state.playName = playData.playSpec.name;
       this.state.playFormation = playData.playSpec.formation || null;
       this.state.ball = null;
@@ -2185,11 +2199,16 @@
       const showRunHandoff =
         this.state.phase === 'PLAYING' &&
         Boolean(this.state.rb && this.state.rb.rpoOpen);
+      const showScramble = this._canQbScramble();
       const showRunTiming =
         this.state.phase === 'RPO_RUN' &&
         Boolean(this.state.run && this.state.run.stage === 'TIMING');
-      const showRunBtn = showRunHandoff || showRunTiming;
-      const runBtnLabel = showRunTiming ? 'HIT HOLE!' : 'HANDOFF';
+      const showRunBtn = showRunHandoff || showScramble || showRunTiming;
+      const runBtnLabel = showRunTiming
+        ? 'HIT HOLE!'
+        : showScramble
+        ? 'SCRAMBLE'
+        : 'HANDOFF';
       const runBtnDisabled = !showRunBtn;
       if (this.hudRunBtn) {
         this.hudRunBtn.classList.toggle('hidden', !showRunBtn);
@@ -2408,6 +2427,14 @@
             return;
           }
         }
+        // QB Scramble: after RPO window closes, clicking/tapping on or near the QB tucks and runs
+        if (this._canQbScramble()) {
+          const distToQb = Math.hypot(pt.x - this.qb.x, pt.y - this.qb.y);
+          if (distToQb <= RPO.RB_CLICK_RADIUS_YDS) {
+            this._triggerQbScramble();
+            return;
+          }
+        }
         this.state.throwCharge = {
           startTime: now,
           x: pt.x,
@@ -2442,6 +2469,21 @@
       }
     }
 
+    _canQbScramble() {
+      return (
+        !this.state.paused &&
+        this.state.phase === 'PLAYING' &&
+        !this.state.throwCharge &&
+        (!this.state.rb || !this.state.rb.rpoOpen) &&
+        this.state.sackTimer > 0.35
+      );
+    }
+
+    _triggerQbScramble() {
+      if (!this._canQbScramble()) return;
+      this._startRunPlay({ isScramble: true });
+    }
+
     _triggerRpoHandoff() {
       if (
         this.state.paused ||
@@ -2452,9 +2494,13 @@
       ) {
         return;
       }
+      this._startRunPlay({ isScramble: false });
+    }
 
-      const rbState = this.state.rb;
-      rbState.rpoOpen = false;
+    _startRunPlay({ isScramble = false } = {}) {
+      if (this.state.rb) {
+        this.state.rb.rpoOpen = false;
+      }
       this.state.phase = 'RPO_RUN';
       this.state.throwCharge = null;
       this.state.targetPoint = null;
@@ -2476,7 +2522,7 @@
           const proxX = 1 - dx / 10.5;
           const proxY = def.y <= 9.5 ? 1.0 : Math.max(0.25, 1 - (def.y - 9.5) / 10.0);
           let roleWeight = 0.85;
-          if (def.behavior === 'blitz') roleWeight = 1.45;
+          if (def.behavior === 'blitz') roleWeight = isScramble ? 1.7 : 1.45;
           else if (def.role === 'lb') roleWeight = 1.3;
           else if (def.role === 'safety') {
             roleWeight = def.safetyMode === 'run_box' ? 1.4 : 0.45;
@@ -2504,16 +2550,19 @@
               radius: 0.82,
             }));
 
+      const carrierStartX = isScramble ? this.qb.x : this.state.rb.x;
+      const carrierStartY = isScramble ? this.qb.y : this.state.rb.y;
       const rb = {
-        x: rbState.x,
-        y: rbState.y,
+        x: carrierStartX,
+        y: carrierStartY,
         vx: 0,
         vy: 0,
-        radius: RPO.RB_RADIUS,
-        trail: [{ x: rbState.x, y: rbState.y }],
+        radius: isScramble ? this.qb.radius : RPO.RB_RADIUS,
+        trail: [{ x: carrierStartX, y: carrierStartY }],
       };
 
       this.state.run = {
+        isScramble,
         stage: 'GAP_SELECT', // 'GAP_SELECT' | 'TIMING' | 'RUN_OUT'
         rb,
         lanes,
@@ -2592,18 +2641,22 @@
       run.timingTier = tier;
 
       const diffId = this.state.difficulty;
+      const isScramble = Boolean(run.isScramble);
       const isLight = lane.load < 1.05;
       const isStacked = lane.load >= 2.25;
       const randRange = (a, b) => a + Math.random() * (b - a);
 
-      // Big-run (explosive breakaway) likelihood scales down with difficulty
-      const bigRunProbOpen =
-        diffId === 'easy' ? 0.16 : diffId === 'medium' ? 0.10 : diffId === 'hard' ? 0.05 : 0.70;
-      const bigRunProbBal =
-        diffId === 'easy' ? 0.08 : diffId === 'medium' ? 0.05 : diffId === 'hard' ? 0.025 : 0.50;
-      // Rare "TO THE HOUSE!" huge breakaway TD on Open Lane + GREEN (5% Easy, 3.5% Medium, 2% Hard)
-      const hugeRunProbOpen =
-        diffId === 'easy' ? 0.05 : diffId === 'medium' ? 0.035 : diffId === 'hard' ? 0.02 : 0.10;
+      // Big-run (explosive breakaway) likelihood scales down with difficulty (QBs have lower ceiling than RBs)
+      const bigRunProbOpen = isScramble
+        ? diffId === 'easy' ? 0.10 : diffId === 'medium' ? 0.06 : diffId === 'hard' ? 0.03 : 0.45
+        : diffId === 'easy' ? 0.16 : diffId === 'medium' ? 0.10 : diffId === 'hard' ? 0.05 : 0.70;
+      const bigRunProbBal = isScramble
+        ? diffId === 'easy' ? 0.05 : diffId === 'medium' ? 0.03 : diffId === 'hard' ? 0.015 : 0.30
+        : diffId === 'easy' ? 0.08 : diffId === 'medium' ? 0.05 : diffId === 'hard' ? 0.025 : 0.50;
+      // Rare "TO THE HOUSE!" huge breakaway TD on Open Lane + GREEN
+      const hugeRunProbOpen = isScramble
+        ? diffId === 'easy' ? 0.02 : diffId === 'medium' ? 0.01 : diffId === 'hard' ? 0.005 : 0.05
+        : diffId === 'easy' ? 0.05 : diffId === 'medium' ? 0.035 : diffId === 'hard' ? 0.02 : 0.10;
 
       const isDriveMode = this.state.mode === 'full' || this.state.mode === 'drill';
       const goalLineY = isDriveMode
@@ -2685,6 +2738,10 @@
         else rawYards = randRange(-2, 0.5);
       }
 
+      if (isScramble && !isHugeBreakaway && diffId !== 'no_defense') {
+        rawYards = rawYards > 0 ? rawYards * 0.86 : rawYards - 0.5;
+      }
+
       let yardsGained = Math.round(rawYards);
       let isTouchdown = false;
       if (yardsGained >= goalLineY) {
@@ -2711,10 +2768,11 @@
 
       const canFumble =
         tier === 'RED' &&
-        isStacked &&
+        (isStacked || (isScramble && this.state.isBlitz)) &&
         (this.state.difficulty === 'medium' || this.state.difficulty === 'hard') &&
         !isTouchdown;
-      const fumble = canFumble && Math.random() < RPO.FUMBLE_RED_CHANCE;
+      const fumbleProb = isScramble ? 0.12 : RPO.FUMBLE_RED_CHANCE;
+      const fumble = canFumble && Math.random() < fumbleProb;
 
       const rb = run.rb;
       const midY = Math.max(rb.y + 1.5, Math.min(2.2, endY));
@@ -2806,7 +2864,10 @@
           const step = Math.min(d, 2.2 * dt);
           rb.x += (dx / d) * step;
           rb.y += (dy / d) * step;
-          if (this.state.rb) {
+          if (run.isScramble) {
+            this.qb.x = rb.x;
+            this.qb.y = rb.y;
+          } else if (this.state.rb) {
             this.state.rb.x = rb.x;
             this.state.rb.y = rb.y;
           }
@@ -2851,7 +2912,10 @@
         if (!lastPt || Math.hypot(rb.x - lastPt.x, rb.y - lastPt.y) >= 0.4) {
           rb.trail.push({ x: rb.x, y: rb.y });
         }
-        if (this.state.rb) {
+        if (run.isScramble) {
+          this.qb.x = rb.x;
+          this.qb.y = rb.y;
+        } else if (this.state.rb) {
           this.state.rb.x = rb.x;
           this.state.rb.y = rb.y;
         }
@@ -2913,12 +2977,19 @@
       const basePts = Math.max(0, yardsGained) * RPO.POINTS_PER_YARD;
       const totalPts = Math.round(basePts + breakBonus + tdBonus);
 
+      const isScramble = Boolean(run.isScramble);
       const label = isTouchdown
-        ? 'RUSHING TOUCHDOWN!'
+        ? isScramble
+          ? 'QB SCRAMBLE TD!!'
+          : 'RUSHING TOUCHDOWN!'
         : yardsGained > 0
-        ? `RUN FOR +${yardsGained} YD${yardsGained === 1 ? '' : 'S'}`
+        ? isScramble
+          ? `QB SCRAMBLE +${yardsGained} YD${yardsGained === 1 ? '' : 'S'}`
+          : `RUN FOR +${yardsGained} YD${yardsGained === 1 ? '' : 'S'}`
         : yardsGained === 0
         ? 'NO GAIN'
+        : isScramble
+        ? `SCRAMBLE STUFFED (${yardsGained} YDS)`
         : `STUFFED (${yardsGained} YDS)`;
 
       this._resolveTurn({

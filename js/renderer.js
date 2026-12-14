@@ -849,20 +849,54 @@
       const qb = state.qb;
       const qbPos = this.worldToCanvas(qb.x, qb.y);
       const qbR = qb.radius * this.scale;
+      const qbScrambling =
+        state.phase === 'RPO_RUN' && Boolean(state.run && state.run.isScramble);
+      const qbScrambleReady =
+        state.phase === 'PLAYING' &&
+        !state.throwCharge &&
+        (!state.rb || !state.rb.rpoOpen) &&
+        state.sackTimer > 0.35;
 
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(qbPos.x, qbPos.y, qbR + 3, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+      if (qbScrambleReady) {
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.012);
+        ctx.beginPath();
+        ctx.arc(qbPos.x, qbPos.y, qbR + 5 + pulse * 3.5, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(251, 191, 36, ${(0.5 + pulse * 0.4).toFixed(3)})`;
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+
+        ctx.font = `800 ${Math.max(8, Math.round(this.scale * 0.72))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText('SCRAMBLE', qbPos.x, qbPos.y + qbR + 8);
+      } else if (qbScrambling) {
+        ctx.beginPath();
+        ctx.arc(qbPos.x, qbPos.y, qbR + 4, 0, Math.PI * 2);
+        ctx.strokeStyle =
+          state.run && state.run.timingTier === 'GREEN'
+            ? 'rgba(34, 197, 94, 0.95)'
+            : 'rgba(251, 191, 36, 0.9)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(qbPos.x, qbPos.y, qbR + 3, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
 
       ctx.beginPath();
       ctx.arc(qbPos.x, qbPos.y, qbR, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = qbScrambling ? '#22c55e' : '#ffffff';
       ctx.fill();
 
-      if (!state.ball && (state.phase === 'PRE_SNAP' || state.phase === 'PLAYING')) {
+      if (
+        !state.ball &&
+        (state.phase === 'PRE_SNAP' || state.phase === 'PLAYING' || qbScrambling)
+      ) {
         const heldX = qbPos.x + qbR * 0.95;
         const heldY = qbPos.y - qbR * 0.4;
         ctx.beginPath();
@@ -880,7 +914,8 @@
         const rb = state.rb;
         const rbPos = this.worldToCanvas(rb.x, rb.y);
         const rbR = (rb.radius || 0.85) * this.scale;
-        const isCarrying = state.phase === 'RPO_RUN';
+        const isCarrying =
+          state.phase === 'RPO_RUN' && !(state.run && state.run.isScramble);
         const isRpoWindow = state.phase === 'PLAYING' && rb.rpoOpen;
 
         ctx.save();
@@ -1209,8 +1244,13 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = boxColor;
+        const lanePrefix = run.isScramble
+          ? `QB SCRAMBLE ${run.selectedLane ? run.selectedLane.label : ''}`
+          : run.selectedLane
+          ? run.selectedLane.label
+          : 'RUN';
         ctx.fillText(
-          `${run.selectedLane ? run.selectedLane.label : 'RUN'}  •  ${run.boxLabel}`,
+          `${lanePrefix.trim()}  •  ${run.boxLabel}`,
           cx,
           barY - 19
         );

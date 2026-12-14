@@ -47,8 +47,13 @@
 - **Custom Roster & Upgrades:** Spend earned points between games to upgrade individual QB (`throwSpeed`, read speed) and WR/TE (`speed`, `agility`, `catch`, press release) attributes, plus choose team archetypes.
 
 ### TBD / Backlog
-- **QB Scramble:** Allow the QB to tuck the ball and scramble past the LOS when receivers are covered or the pocket breaks down (using the run gap/timing mechanic or live scramble with slide/out-of-bounds options and fumble risk on big hits).
-- **RPO Run Alternate (Option C):** If the current Option A (Vision & Cutback + 1 Juke) run mechanic doesn't feel fun enough on iteration, explore **Option C (Strategic Gap Read + Timing Window)** — pre-snap gap selection (Left / Inside / Right) paired with a timing-meter break-tackle window at the hole whose width scales with defensive box count.
+- **QB Scramble:** Allow the QB to tuck the ball and scramble past the LOS when receivers are covered or the pocket breaks down (distinct from RB RPO run, with slide vs. fight-for-yards fumble tradeoff).
+- **Full Season & Playoff Mode:** Multi-game season schedule leading into a 4-round Playoff bracket against opponents with distinct defensive identities (*Blitz-Heavy*, *No-Fly Zone*, *Run-Stuffer*, *Windy/Weather Stadiums*), tracking season standings, stats, and trophies.
+- **Interactive 3rd-Down Defense & Turnover Moments:** Tactical play-call matchups on key CPU 3rd/4th downs (*Stack Box* / *Blitz* / *Play Deep* against formation hints) plus non-timing-bar turnover mini-moments:
+  - *Spatial "Jump the Route" INT:* Read CPU receiver routes + QB eye shift and click/tap the passing lane to intercept or deflect.
+  - *Blitz Lane / Shed Read:* Read the O-line slide and pick Left / Bull Rush / Right gap for a sack or strip-sack.
+  - *Pursuit Angle Stop:* Click/tap ahead of a CPU ball-carrier in space to set a pursuit intercept cone (stop short of the sticks + forced-fumble chance).
+- **RPO Run Alternate (Option C):** Implemented in v2.3! Keep iterating balance & feel.
 - **Colorblind-Friendly Coverage Option:** Pair coverage colors with distinct geometric ring/shape indicators.
 - **General UX Polish Ideas:** Controls quick-help (`?` modal), `localStorage` high scores & remembered menu settings, Pause/Resume (`P`/`Esc`) overlay, pre-snap route name labels & formation HUD tag, and keyboard/touch Pump Fake binding (`Q`/`Shift`).
 - **Integrate Fading Play Lines into Difficulty:** Optionally tie `ROUTE_LINES` fade timing into higher difficulty tiers once tuned.
