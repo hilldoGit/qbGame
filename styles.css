@@ -2222,11 +2222,13 @@ body {
 
 .season-card {
   width: min(920px, 96vw);
-  max-height: 92vh;
+  max-height: 90vh;
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 18px 20px;
+  padding: 16px 18px;
+  position: relative;
 }
 
 .season-topbar,
@@ -2437,6 +2439,7 @@ body {
 .season-setup-scroll {
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
   padding-right: 4px;
 }
 
@@ -2527,6 +2530,30 @@ body {
   color: #7dd3fc;
 }
 
+.season-chosen-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--team-primary, rgba(255, 255, 255, 0.2));
+  margin-bottom: 14px;
+}
+
+.season-options-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.season-opt-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
 .season-setup-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2566,9 +2593,10 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
 }
 
 .season-selected-preview {
@@ -2720,6 +2748,93 @@ body {
   width: 28px;
 }
 
+.draft-reveal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 10;
+}
+
+.draft-reveal-card {
+  width: min(360px, 92%);
+  background: #0b0b0f;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  border-radius: 14px;
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.75);
+}
+
+.draft-reveal-team {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.draft-reveal-pos {
+  font-size: 1.35rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+}
+
+.draft-reveal-grade-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0;
+}
+
+.draft-reveal-grade {
+  font-size: 2rem;
+  font-weight: 900;
+  padding: 4px 16px;
+  border-radius: 10px;
+}
+
+.draft-reveal-rank {
+  font-size: 0.95rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.draft-reveal-arch {
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  color: #bae6fd;
+}
+
+.draft-reveal-tag {
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.draft-reveal-tag.steal {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.draft-reveal-tag.bust {
+  background: #dc2626;
+  color: #ffffff;
+}
+
 /* Post-Draft Grade */
 .grade-hero {
   display: flex;
@@ -2747,12 +2862,14 @@ body {
   gap: 14px;
   overflow: hidden;
   flex: 1;
+  min-height: 0;
 }
 
 .grade-col {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-height: 0;
 }
 
 .grade-pos-list {
@@ -2806,6 +2923,7 @@ body {
 .season-hub-body {
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
   padding-right: 4px;
 }
 
@@ -2910,7 +3028,10 @@ body {
 }
 
 .season-table-wrap.compact {
-  max-height: 320px;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  padding-bottom: 10px;
 }
 
 .season-table {
@@ -3185,13 +3306,56 @@ body {
 }
 
 @media (max-width: 720px) {
+  .season-card {
+    width: 96vw;
+    max-height: 88vh;
+    max-height: 88dvh;
+    padding: 12px 12px;
+  }
+
+  .season-heading {
+    font-size: 1.05rem;
+  }
+
+  .season-footer-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .season-footer-bar .season-btn.primary {
+    margin-left: auto;
+  }
+
   .season-divs-pair,
   .season-setup-options,
   .draft-layout,
-  .grade-columns,
   .my-stats-grid,
   .league-games-grid,
   .po-bracket-grid {
     grid-template-columns: 1fr;
+  }
+
+  .grade-columns {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    gap: 14px;
+    padding-bottom: 16px;
+  }
+
+  .grade-col {
+    overflow: visible;
+    flex: 0 0 auto;
+  }
+
+  .grade-pos-list {
+    overflow: visible;
+  }
+
+  .season-table-wrap.compact {
+    max-height: none;
+    overflow-y: visible;
   }
 }

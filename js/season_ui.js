@@ -31,7 +31,7 @@
       this.rootEl = document.getElementById('season-root');
       this.activeSlotId = null;
       this.slotData = null;
-      this.view = 'slots'; // slots | setup | draft | draft_grade | hub | wrapup | season_end
+      this.view = 'slots'; // slots | setup | setup_options | draft | draft_grade | hub | wrapup | season_end
       this.hubTab = 'matchup';
       this.statsSubTab = 'team'; // team | league
       this.leagueStatCat = 'passing'; // passing | rushing | receiving | defense | kicking
@@ -45,6 +45,7 @@
       };
       this.draftState = null;
       this.draftTimer = null;
+      this.pendingDraftReveal = null;
       this.lastWrapup = null;
       this.confirmDeleteSlot = null;
     }
@@ -90,6 +91,7 @@
       if (!this.rootEl) return;
       if (this.view === 'slots') this._renderSlots();
       else if (this.view === 'setup') this._renderSetup();
+      else if (this.view === 'setup_options') this._renderSetupOptions();
       else if (this.view === 'draft') this._renderDraft();
       else if (this.view === 'draft_grade') this._renderDraftGrade();
       else if (this.view === 'hub') this._renderHub();
@@ -212,7 +214,7 @@
     }
 
     // =========================================================================
-    // 2. SEASON SETUP SCREEN
+    // 2. SEASON SETUP — STEP 1: CHOOSE YOUR FRANCHISE
     // =========================================================================
     _renderSetup() {
       const st = this.setupState;
@@ -225,7 +227,7 @@
                 const sel = st.teamId === t.id ? 'selected' : '';
                 return `
                   <button type="button" class="season-team-pick ${sel}" data-team="${t.id}" style="--team-primary:${t.primary}">
-                    ${this.League.getTeamLogoSvg(t.id, 38)}
+                    ${this.League.getTeamLogoSvg(t.id, 34)}
                     <div class="season-team-pick-info">
                       <span class="season-team-pick-city">${escapeHtml(t.city)}</span>
                       <span class="season-team-pick-name">${escapeHtml(t.name)}</span>
@@ -248,6 +250,54 @@
           </div>`;
       }).join('');
 
+      const selTeam = this.League.getTeam(st.teamId);
+
+      this.rootEl.innerHTML = `
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">NEW SEASON • STEP 1 OF 2</div>
+            <h2 class="season-heading">CHOOSE YOUR FRANCHISE</h2>
+          </div>
+          <button class="hud-btn" data-action="back-slots">BACK</button>
+        </div>
+
+        <div class="season-setup-scroll">
+          ${confHtml}
+        </div>
+
+        <div class="season-footer-bar">
+          <div class="season-selected-preview">
+            ${this.League.getTeamLogoSvg(selTeam.id, 32)}
+            <span><strong>${escapeHtml(selTeam.fullName)}</strong>${selTeam.dome ? ' • DOME' : ''}</span>
+          </div>
+          <button type="button" class="season-btn primary" data-action="next-options">
+            NEXT: SETTINGS →
+          </button>
+        </div>
+      `;
+
+      this.rootEl.querySelectorAll('[data-team]').forEach((b) =>
+        b.addEventListener('click', () => {
+          this.setupState.teamId = b.dataset.team;
+          this.render();
+        })
+      );
+      this.rootEl.querySelector('[data-action="back-slots"]').addEventListener('click', () => {
+        this.view = 'slots';
+        this.render();
+      });
+      this.rootEl.querySelector('[data-action="next-options"]').addEventListener('click', () => {
+        this.view = 'setup_options';
+        this.render();
+      });
+    }
+
+    // =========================================================================
+    // 2b. SEASON SETUP — STEP 2: DIFFICULTY, QUARTER LENGTH & ROSTER MODE
+    // =========================================================================
+    _renderSetupOptions() {
+      const st = this.setupState;
+      const selTeam = this.League.getTeam(st.teamId);
       const diffs = [
         { id: 'easy', label: 'EASY' },
         { id: 'medium', label: 'MEDIUM' },
@@ -258,17 +308,23 @@
       this.rootEl.innerHTML = `
         <div class="season-topbar">
           <div>
-            <div class="season-kicker">NEW SEASON SETUP</div>
-            <h2 class="season-heading">CHOOSE YOUR FRANCHISE</h2>
+            <div class="season-kicker">NEW SEASON • STEP 2 OF 2</div>
+            <h2 class="season-heading">SEASON SETTINGS</h2>
           </div>
-          <button class="hud-btn" data-action="back-slots">BACK</button>
+          <button class="hud-btn" data-action="back-franchise">← TEAM</button>
         </div>
 
         <div class="season-setup-scroll">
-          ${confHtml}
+          <div class="season-chosen-banner" style="--team-primary:${selTeam.primary}">
+            ${this.League.getTeamLogoSvg(selTeam.id, 52)}
+            <div>
+              <div class="season-slot-team">${escapeHtml(selTeam.fullName)}</div>
+              <div class="season-slot-sub">${escapeHtml(selTeam.stadium)}${selTeam.dome ? ' • INDOOR DOME' : ' • OUTDOOR STADIUM'}</div>
+            </div>
+          </div>
 
-          <div class="season-setup-options">
-            <div class="season-opt-group">
+          <div class="season-options-stack">
+            <div class="season-opt-card">
               <div class="menu-label">DIFFICULTY</div>
               <div class="season-seg-group">
                 ${diffs
@@ -280,7 +336,7 @@
               </div>
             </div>
 
-            <div class="season-opt-group">
+            <div class="season-opt-card">
               <div class="menu-label">QUARTER LENGTH (SYNCED WITH CPU SIMS)</div>
               <div class="season-seg-group">
                 ${qLens
@@ -292,7 +348,7 @@
               </div>
             </div>
 
-            <div class="season-opt-group">
+            <div class="season-opt-card">
               <div class="menu-label">ROSTER CREATION</div>
               <div class="season-seg-group">
                 <button type="button" class="season-seg-btn ${st.useDraft ? 'active' : ''}" data-draft="1">8-ROUND SNAKE DRAFT</button>
@@ -303,22 +359,13 @@
         </div>
 
         <div class="season-footer-bar">
-          <div class="season-selected-preview">
-            ${this.League.getTeamLogoSvg(st.teamId, 34)}
-            <span><strong>${escapeHtml(this.League.getTeam(st.teamId).fullName)}</strong> • ${st.quarterLengthMin}m QTR • ${st.difficulty.toUpperCase()}</span>
-          </div>
+          <button type="button" class="season-btn" data-action="back-franchise">← CHANGE TEAM</button>
           <button type="button" class="season-btn primary" data-action="begin-season">
             ${st.useDraft ? 'ENTER DRAFT ROOM →' : 'GENERATE SEASON →'}
           </button>
         </div>
       `;
 
-      this.rootEl.querySelectorAll('[data-team]').forEach((b) =>
-        b.addEventListener('click', () => {
-          this.setupState.teamId = b.dataset.team;
-          this.render();
-        })
-      );
       this.rootEl.querySelectorAll('[data-diff]').forEach((b) =>
         b.addEventListener('click', () => {
           this.setupState.difficulty = b.dataset.diff;
@@ -337,10 +384,12 @@
           this.render();
         })
       );
-      this.rootEl.querySelector('[data-action="back-slots"]').addEventListener('click', () => {
-        this.view = 'slots';
-        this.render();
-      });
+      this.rootEl.querySelectorAll('[data-action="back-franchise"]').forEach((b) =>
+        b.addEventListener('click', () => {
+          this.view = 'setup';
+          this.render();
+        })
+      );
       this.rootEl.querySelector('[data-action="begin-season"]').addEventListener('click', () => {
         const teamIds = this.League.TEAMS.map((t) => t.id);
         if (this.setupState.useDraft) {
@@ -390,7 +439,7 @@
       if (!d) return;
       const curSlot = d.pickOrder[d.currentPickIdx] || d.pickOrder[d.pickOrder.length - 1];
       const onClockTeam = this.League.getTeam(curSlot.teamId);
-      const isUserTurn = !d.completed && curSlot.teamId === d.userTeamId;
+      const isUserTurn = !d.completed && !this.pendingDraftReveal && curSlot.teamId === d.userTeamId;
       const userRoster = d.rosters[d.userTeamId];
       const userTeam = this.League.getTeam(d.userTeamId);
 
@@ -450,11 +499,44 @@
               })
               .join('');
 
+      let revealModalHtml = '';
+      if (this.pendingDraftReveal) {
+        const rev = this.pendingDraftReveal;
+        const posMeta = this.Engine.POSITIONS.find((p) => p.id === rev.posId) || { label: rev.posId, short: rev.posId };
+        const archMeta = rev.archetype ? this.Engine.QB_ARCHETYPES[rev.archetype] : null;
+        const tagBanner = rev.tag
+          ? `<div class="draft-reveal-tag ${rev.tag.includes('BUST') ? 'bust' : 'steal'}">${rev.tag}</div>`
+          : '';
+        const archLine = archMeta
+          ? `<div class="draft-reveal-arch">ARCHETYPE: <strong>${archMeta.label.toUpperCase()}</strong></div>`
+          : '';
+        revealModalHtml = `
+          <div class="draft-reveal-backdrop" role="dialog" aria-modal="true" aria-label="Draft Pick Reveal">
+            <div class="draft-reveal-card">
+              <div class="season-kicker">ROUND ${rev.round} • PICK #${rev.overall}</div>
+              <div class="draft-reveal-team">
+                ${this.League.getTeamLogoSvg(userTeam.id, 44)}
+                <span>${escapeHtml(userTeam.fullName)}</span>
+              </div>
+              <div class="draft-reveal-pos">${escapeHtml(posMeta.label)}</div>
+              <div class="draft-reveal-grade-row">
+                <span class="draft-reveal-grade ${gradeClass(rev.grade)}">${rev.grade}</span>
+                <span class="draft-reveal-rank">RANK #${rev.rank} OF 16</span>
+              </div>
+              ${archLine}
+              ${tagBanner}
+              <button type="button" class="season-btn primary big" data-action="dismiss-reveal">
+                ${d.completed ? 'VIEW DRAFT REPORT CARD →' : 'CONTINUE DRAFT →'}
+              </button>
+            </div>
+          </div>`;
+      }
+
       this.rootEl.innerHTML = `
         <div class="season-topbar">
           <div>
             <div class="season-kicker">ROUND ${curSlot.round} OF 8 • PICK #${curSlot.overall} OF 128</div>
-            <h2 class="season-heading">${isUserTurn ? 'YOU ARE ON THE CLOCK!' : `${escapeHtml(onClockTeam.fullName)} PICKING...`}</h2>
+            <h2 class="season-heading">${isUserTurn ? 'YOU ARE ON THE CLOCK!' : this.pendingDraftReveal ? 'PICK ANNOUNCED!' : `${escapeHtml(onClockTeam.fullName)} PICKING...`}</h2>
           </div>
           <div class="season-top-actions">
             <button class="season-btn" data-action="auto-draft">AUTO-DRAFT REST</button>
@@ -476,12 +558,23 @@
             <div class="draft-ticker-list">${tickerHtml}</div>
           </div>
         </div>
+        ${revealModalHtml}
       `;
 
       this.rootEl.querySelectorAll('[data-pick-pos]').forEach((btn) => {
         btn.addEventListener('click', () => {
           if (!isUserTurn) return;
-          this.Engine.makeDraftPick(d, btn.dataset.pickPos);
+          this._stopDraftTimer();
+          const rec = this.Engine.makeDraftPick(d, btn.dataset.pickPos);
+          this.pendingDraftReveal = rec;
+          this.render();
+        });
+      });
+
+      const dismissBtn = this.rootEl.querySelector('[data-action="dismiss-reveal"]');
+      if (dismissBtn) {
+        dismissBtn.addEventListener('click', () => {
+          this.pendingDraftReveal = null;
           if (d.completed) {
             this.view = 'draft_grade';
             this.render();
@@ -490,10 +583,11 @@
             this._pumpCpuDraftPicks();
           }
         });
-      });
+      }
 
       this.rootEl.querySelector('[data-action="auto-draft"]').addEventListener('click', () => {
         this._stopDraftTimer();
+        this.pendingDraftReveal = null;
         this.Engine.autoCompleteDraft(d);
         this.view = 'draft_grade';
         this.render();
@@ -501,7 +595,8 @@
 
       this.rootEl.querySelector('[data-action="cancel-draft"]').addEventListener('click', () => {
         this._stopDraftTimer();
-        this.view = 'setup';
+        this.pendingDraftReveal = null;
+        this.view = 'setup_options';
         this.render();
       });
     }
