@@ -232,6 +232,14 @@
 
       const handleActionPress = (e) => {
         if (!this.isActive()) return;
+        if (this.phase === 'SINGLE_CONFIRM') {
+          if (performance.now() < (this._confirmReadyAt || 0)) return;
+          e.preventDefault();
+          const payload = this._pendingSinglePayload;
+          this._pendingSinglePayload = null;
+          this._finishSingleKick(payload);
+          return;
+        }
         if (this.phase !== 'AIM' && this.phase !== 'POWER' && this.phase !== 'CONTACT') return;
         e.preventDefault();
         this._handleTap();
@@ -265,6 +273,17 @@
           if (this.singleKick) return;
           e.preventDefault();
           this.close();
+          return;
+        }
+
+        if (this.phase === 'SINGLE_CONFIRM') {
+          if (e.code === 'Space' || e.code === 'Enter') {
+            if (performance.now() < (this._confirmReadyAt || 0)) return;
+            e.preventDefault();
+            const payload = this._pendingSinglePayload;
+            this._pendingSinglePayload = null;
+            this._finishSingleKick(payload);
+          }
           return;
         }
 
@@ -809,7 +828,7 @@
 
       if (this.singleKick) {
         if (this.singleKick.kind === 'punt') {
-          this.phase = 'RESULT_GOOD';
+          this.phase = 'SINGLE_CONFIRM';
           const isTb = f.isTouchback;
           this.flashColor = isTb ? '#eab308' : '#22c55e';
           this.flashTimer = 0.45;
@@ -821,21 +840,24 @@
             : `DOWNED AT OPP ${f.cpuStartYard}!`;
           this._setStatus(`${f.puntYards}-YARD PUNT`, isTb ? 'power' : 'success');
           this._setSubstatus(spotStr);
-          this._setActionButton('CONTINUING...', '', 'locked', true);
+          this._pendingSinglePayload = {
+            kind: 'punt',
+            puntYards: f.puntYards,
+            isTouchback: isTb,
+            cpuStartYard: f.cpuStartYard,
+          };
+          this._confirmReadyAt = performance.now() + 480;
+          this._setActionButton('CONTINUE', 'TAP / SPACE', 'locked', true);
           this._schedule(() => {
-            this._finishSingleKick({
-              kind: 'punt',
-              puntYards: f.puntYards,
-              isTouchback: isTb,
-              cpuStartYard: f.cpuStartYard,
-            });
-          }, 2100);
+            if (this.phase !== 'SINGLE_CONFIRM') return;
+            this._setActionButton('CONTINUE', 'TAP / SPACE', isTb ? 'power' : 'success', false);
+          }, 480);
           return;
         }
 
         const isPat = this.singleKick.kind === 'pat';
         const isGood = f.outcome === 'GOOD';
-        this.phase = isGood ? 'RESULT_GOOD' : 'GAME_OVER';
+        this.phase = 'SINGLE_CONFIRM';
         this.flashColor = isGood ? '#22c55e' : '#ef4444';
         this.flashTimer = 0.45;
         if (isGood) {
@@ -864,17 +886,20 @@
           this._setStatus(missTitle, 'error');
           this._setSubstatus(`MISSED FROM ${this.kickYards} YDS  •  CARRY ${distRounded} YDS`);
         }
-        this._setActionButton('CONTINUING...', '', 'locked', true);
+        this._pendingSinglePayload = {
+          kind: this.singleKick.kind,
+          good: isGood,
+          kickYards: this.kickYards,
+          carryYards: f.carryYards,
+          outcome: f.outcome,
+          isDoink: f.isDoink,
+        };
+        this._confirmReadyAt = performance.now() + 480;
+        this._setActionButton('CONTINUE', 'TAP / SPACE', 'locked', true);
         this._schedule(() => {
-          this._finishSingleKick({
-            kind: this.singleKick.kind,
-            good: isGood,
-            kickYards: this.kickYards,
-            carryYards: f.carryYards,
-            outcome: f.outcome,
-            isDoink: f.isDoink,
-          });
-        }, isGood ? 2500 : 2900);
+          if (this.phase !== 'SINGLE_CONFIRM') return;
+          this._setActionButton('CONTINUE', 'TAP / SPACE', isGood ? 'success' : 'error', false);
+        }, 480);
         return;
       }
 

@@ -161,6 +161,7 @@
     let twoMinDone = Boolean(twoMinWarningDone);
     let windFlips = 0;
     let totalYards = 0;
+    let driveElapsedSec = 0;
     let playCount = 0;
     let pointsScored = 0;
     let playerPointsScored = 0;
@@ -186,8 +187,10 @@
       ) {
         twoMinDone = true;
         clk = FULL_GAME.TWO_MIN_WARNING;
+        driveElapsedSec += Math.max(0, prevClk - clk);
         plays.push({
           text: `TWO-MINUTE WARNING (${formatQuarter(q)} 2:00)`,
+          startYard: yardLine,
           yardLine,
           down,
           yardsToGo,
@@ -210,8 +213,10 @@
       ) {
         timeouts -= 1;
         clk = Math.max(0, prevClk - Math.min(7, sec));
+        driveElapsedSec += Math.max(0, prevClk - clk);
         plays.push({
           text: `CPU CALLS TIMEOUT (${timeouts} LEFT)`,
+          startYard: yardLine,
           yardLine,
           down,
           yardsToGo,
@@ -223,6 +228,7 @@
       }
 
       clk = nextClk;
+      driveElapsedSec += Math.max(0, prevClk - clk);
     }
 
     function checkQuarterExpired() {
@@ -289,6 +295,7 @@
       // Kneel out the game if CPU leads late in Q4
       if (q === 4 && scoreDiff > 0 && clk <= 120 && down <= 3) {
         const clkBefore = clk;
+        const startYd = yardLine;
         playCount += 1;
         yardLine = Math.max(1, yardLine - 1);
         down += 1;
@@ -296,6 +303,7 @@
         burnClock(Math.min(clk, 38), false);
         plays.push({
           text: `CPU QB kneels (-1 yd) — running clock`,
+          startYard: startYd,
           yardLine,
           down,
           yardsToGo,
@@ -507,6 +515,7 @@
       }
 
       const newYardLine = yardLine + gained;
+      const playStartYard = yardLine;
       totalYards += newYardLine <= 0 ? -yardLine : gained;
 
       // CPU Safety! Sacked or tackled in own end zone -> Player +2 pts & free-kick punt from CPU 20
@@ -520,6 +529,7 @@
         playerStartYard = fkTb ? FULL_GAME.TOUCHBACK_YARD_LINE : Math.max(2, 100 - fkLand);
         plays.push({
           text: `SAFETY!! ${desc} in own end zone (+2 YOU) • Free kick from CPU 20 → ${formatSpot(playerStartYard)}`,
+          startYard: playStartYard,
           yardLine: 0,
           down,
           yardsToGo,
@@ -563,6 +573,7 @@
         playerStartYard = FULL_GAME.KICKOFF_YARD_LINE;
         plays.push({
           text: `TOUCHDOWN CPU! ${desc} • ${convText}`,
+          startYard: playStartYard,
           yardLine: 100,
           down,
           yardsToGo,
@@ -608,6 +619,7 @@
 
       plays.push({
         text: `${desc}${gotFirst ? ' (1ST DOWN)' : ''} • ${formatSpot(yardLine)}`,
+        startYard: playStartYard,
         yardLine,
         down,
         yardsToGo,
@@ -621,26 +633,27 @@
       if (checkQuarterExpired()) break;
     }
 
+    const topText = `TIME ${formatClock(driveElapsedSec)}`;
     const summaryText =
       outcome === 'TOUCHDOWN'
-        ? `CPU TOUCHDOWN (+${pointsScored} PTS) • ${playCount} PLAYS, ${totalYards} YDS`
+        ? `CPU TOUCHDOWN (+${pointsScored} PTS) • ${playCount} PLAYS, ${totalYards} YDS • ${topText}`
         : outcome === 'FG_GOOD'
-        ? `CPU FIELD GOAL (+3 PTS) • ${playCount} PLAYS, ${totalYards} YDS`
+        ? `CPU FIELD GOAL (+3 PTS) • ${playCount} PLAYS, ${totalYards} YDS • ${topText}`
         : outcome === 'SAFETY'
-        ? `SAFETY! (+2 YOU) • FREE KICK TO ${formatSpot(playerStartYard)}`
+        ? `SAFETY! (+2 YOU) • ${topText} • FREE KICK TO ${formatSpot(playerStartYard)}`
         : outcome === 'TURNOVER'
-        ? `DEFENSIVE TAKEAWAY! • YOUR BALL AT ${formatSpot(playerStartYard)}`
+        ? `DEFENSIVE TAKEAWAY! • ${topText} • YOUR BALL AT ${formatSpot(playerStartYard)}`
         : outcome === 'DOWNS'
-        ? `4TH DOWN STOP! • YOUR BALL AT ${formatSpot(playerStartYard)}`
+        ? `4TH DOWN STOP! • ${topText} • YOUR BALL AT ${formatSpot(playerStartYard)}`
         : outcome === 'FG_MISS'
-        ? `CPU MISSED FG! • YOUR BALL AT ${formatSpot(playerStartYard)}`
+        ? `CPU MISSED FG! • ${topText} • YOUR BALL AT ${formatSpot(playerStartYard)}`
         : outcome === 'HALFTIME'
-        ? 'HALFTIME!'
+        ? `HALFTIME! (${topText})`
         : outcome === 'CLOCK_EXPIRED'
         ? q === 4
-          ? 'END OF REGULATION!'
-          : 'END OF OVERTIME!'
-        : `CPU PUNT • ${playCount} PLAYS, ${totalYards} YDS • YOUR BALL AT ${formatSpot(playerStartYard)}`;
+          ? `END OF REGULATION! (${topText})`
+          : `END OF OVERTIME! (${topText})`
+        : `CPU PUNT • ${playCount} PLAYS, ${totalYards} YDS • ${topText} • YOUR BALL AT ${formatSpot(playerStartYard)}`;
 
     return {
       plays,
@@ -655,6 +668,8 @@
       windFlips,
       halfEnded,
       gameEnded,
+      driveTimeSec: Math.round(driveElapsedSec),
+      driveTimeText: formatClock(driveElapsedSec),
       summaryText,
       cpuStatsDelta: {
         plays: playCount,

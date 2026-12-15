@@ -10,12 +10,12 @@
   <meta name="description" content="Minimalist top-down quarterback passing game featuring Full Game mode (4×15:00 quarters, punts, FGs, PAT/2-pt, CPU drives), 2-Minute Drill, and Practice Lab." />
   <meta property="og:title" content="QB Passing Game" />
   <meta property="og:description" content="Top-down quarterback passing game featuring Full Game mode, 2-Minute Drill, FG Kicking, and Practice Lab." />
-  <link rel="manifest" href="manifest.webmanifest?v=2.51" />
+  <link rel="manifest" href="manifest.webmanifest?v=2.6" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000000'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='13' transform='rotate(-30 32 32)' fill='%23ffffff'/%3E%3Cline x1='22' y1='38' x2='42' y2='26' stroke='%23000000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <title>QB Passing Game</title>
-  <link rel="stylesheet" href="styles.css?v=2.51" />
+  <link rel="stylesheet" href="styles.css?v=2.6" />
 </head>
 <body>
   <div id="app">
@@ -47,7 +47,7 @@
         <div class="overlay-card menu-card">
           <div class="menu-header">
             <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
-            <span id="menu-version" class="menu-version">v2.51</span>
+            <span id="menu-version" class="menu-version">v2.6</span>
           </div>
 
           <div class="menu-tabs" role="tablist" aria-label="Main Menu Tabs">
@@ -306,9 +306,10 @@
         </div>
       </div>
 
-      <!-- Floating Call Timeout button on Play Summary (Full Game, running clock only) -->
+      <!-- Floating Call Timeout / Run Clock buttons on Play Summary (Full Game, running clock only) -->
       <div id="timeout-popup" class="timeout-popup hidden">
         <button id="call-timeout-btn" class="timeout-btn" type="button">CALL TIMEOUT (3)</button>
+        <button id="run-clock-btn" class="run-clock-btn hidden" type="button">RUN CLOCK (-30s)</button>
       </div>
 
       <!-- Full Game Decision / Coin Toss / Notice Overlay -->
@@ -335,14 +336,8 @@
             </div>
           </div>
 
-          <div class="cpu-field-wrap" aria-label="Mini field tracker">
-            <div class="cpu-field-ez cpu-field-ez-left">CPU</div>
-            <div class="cpu-field-track">
-              <div class="cpu-field-mid">50</div>
-              <div id="cpu-field-bar" class="cpu-field-bar"></div>
-              <div id="cpu-field-ball" class="cpu-field-ball">🏈</div>
-            </div>
-            <div class="cpu-field-ez cpu-field-ez-right">TD</div>
+          <div class="cpu-graph-wrap" aria-label="Opponent drive field position graph">
+            <canvas id="cpu-drive-graph" class="cpu-drive-graph"></canvas>
           </div>
 
           <div id="cpu-drive-log" class="cpu-drive-log"></div>
@@ -398,15 +393,15 @@
     </footer>
   </div>
 
-  <script src="js/config.js?v=2.51"></script>
-  <script src="js/playbook.js?v=2.51"></script>
-  <script src="js/audio.js?v=2.51"></script>
-  <script src="js/entities.js?v=2.51"></script>
-  <script src="js/renderer.js?v=2.51"></script>
-  <script src="js/cheer.js?v=2.51"></script>
-  <script src="js/fg.js?v=2.51"></script>
-  <script src="js/fullgame.js?v=2.51"></script>
-  <script src="js/game.js?v=2.51"></script>
+  <script src="js/config.js?v=2.6"></script>
+  <script src="js/playbook.js?v=2.6"></script>
+  <script src="js/audio.js?v=2.6"></script>
+  <script src="js/entities.js?v=2.6"></script>
+  <script src="js/renderer.js?v=2.6"></script>
+  <script src="js/cheer.js?v=2.6"></script>
+  <script src="js/fg.js?v=2.6"></script>
+  <script src="js/fullgame.js?v=2.6"></script>
+  <script src="js/game.js?v=2.6"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       window.addEventListener('load', () => {

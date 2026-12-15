@@ -101,6 +101,7 @@
       this.discardFullBtn = document.getElementById('discard-full-btn');
       this.timeoutPopupEl = document.getElementById('timeout-popup');
       this.callTimeoutBtn = document.getElementById('call-timeout-btn');
+      this.runClockBtn = document.getElementById('run-clock-btn');
       this.decisionOverlayEl = document.getElementById('decision-overlay');
       this.decisionKickerEl = document.getElementById('decision-kicker');
       this.decisionTitleEl = document.getElementById('decision-title');
@@ -110,8 +111,7 @@
       this.cpuDriveTitleEl = document.getElementById('cpu-drive-title');
       this.cpuDriveScoreEl = document.getElementById('cpu-drive-score');
       this.cpuDriveClockEl = document.getElementById('cpu-drive-clock');
-      this.cpuFieldBarEl = document.getElementById('cpu-field-bar');
-      this.cpuFieldBallEl = document.getElementById('cpu-field-ball');
+      this.cpuDriveGraphCanvas = document.getElementById('cpu-drive-graph');
       this.cpuDriveLogEl = document.getElementById('cpu-drive-log');
       this.cpuDriveSummaryEl = document.getElementById('cpu-drive-summary');
       this.cpuDriveTimeoutBtn = document.getElementById('cpu-drive-timeout-btn');
@@ -509,6 +509,12 @@
         this.callTimeoutBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           this._triggerFullTimeout();
+        });
+      }
+      if (this.runClockBtn) {
+        this.runClockBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this._triggerFullRunClock();
         });
       }
       if (this.resumeFullBtn) {
@@ -1261,29 +1267,125 @@
       this._updateHUD();
     }
 
+    _getPlayDepthCategory(playSpec) {
+      if (!playSpec || !playSpec.receivers || playSpec.receivers.length === 0) {
+        return 'medium';
+      }
+      if (playSpec.goalLine) return 'short';
+      let maxY = 0;
+      let sumY = 0;
+      for (const rec of playSpec.receivers) {
+        const rMax = (rec.route || []).reduce((m, pt) => Math.max(m, pt.y), 0);
+        if (rMax > maxY) maxY = rMax;
+        sumY += rMax;
+      }
+      const avgY = sumY / playSpec.receivers.length;
+      if (maxY <= 18 || avgY <= 12) return 'short';
+      if (maxY <= 36 || avgY <= 22) return 'medium';
+      return 'long';
+    }
+
     _triggerAudible() {
       if (this.state.paused || this.state.phase !== 'PRE_SNAP' || this.state.audiblesRemaining <= 0) {
         return;
       }
-      this.state.audiblesRemaining -= 1;
-      this.audio.playAudible();
       const lockForm =
         this.state.mode === 'full' ||
         (this.state.mode === 'drill' && this.state.drillClockRunning)
           ? this.state.playFormation
           : null;
-      this._setupTurn(true, lockForm);
+      const formObj = lockForm ? FORMATIONS.find((f) => f.id === lockForm) : null;
+      const formDesc = formObj
+        ? `Keeping ${formObj.label} personnel. Pick route depth:`
+        : 'Pick your audible route depth:';
+
+      this._showDecisionModal({
+        kicker: `AUDIBLE (${this.state.audiblesRemaining} LEFT)`,
+        title: 'CHOOSE PLAY LENGTH',
+        desc: formDesc,
+        lockoutMs: 90,
+        buttons: [
+          {
+            label: 'SHORT PASS (5–14 YDS)',
+            primary: true,
+            onClick: () => this._executeAudible('short', lockForm),
+          },
+          {
+            label: 'MEDIUM PASS (12–25 YDS)',
+            primary: false,
+            onClick: () => this._executeAudible('medium', lockForm),
+          },
+          {
+            label: 'LONG PASS (DEEP SHOTS)',
+            primary: false,
+            onClick: () => this._executeAudible('long', lockForm),
+          },
+          {
+            label: 'CANCEL',
+            primary: false,
+            onClick: () => this._hideDecisionModal(),
+          },
+        ],
+      });
     }
 
-    _nextPlaySpec(forceRandom = false, requiredFormation = null) {
+    _executeAudible(depthCategory, lockForm) {
+      this._hideDecisionModal();
+      if (this.state.paused || this.state.phase !== 'PRE_SNAP' || this.state.audiblesRemaining <= 0) {
+        return;
+      }
+      this.state.audiblesRemaining -= 1;
+      this.audio.playAudible();
+      this._setupTurn(true, lockForm, depthCategory);
+    }
+
+    _nextPlaySpec(forceRandom = false, requiredFormation = null, depthCategory = null) {
       if (
         !forceRandom &&
         !requiredFormation &&
+        !depthCategory &&
         this.state.mode === 'practice' &&
         this.state.practicePlay !== 'random'
       ) {
         const found = PLAYBOOK.find((p) => p.id === this.state.practicePlay);
         if (found) return found;
+      }
+
+      // Depth-filtered audible selection (respecting requiredFormation when locked)
+      if (depthCategory) {
+        let basePool = requiredFormation
+          ? PLAYBOOK.filter((p) => p.formation === requiredFormation)
+          : PLAYBOOK.filter((p) => !p.goalLine || depthCategory === 'short');
+        if (basePool.length === 0) basePool = PLAYBOOK;
+
+        let depthPool = basePool.filter(
+          (p) => this._getPlayDepthCategory(p) === depthCategory && p.id !== this.lastPlayId
+        );
+        if (depthPool.length === 0) {
+          depthPool = basePool.filter((p) => this._getPlayDepthCategory(p) === depthCategory);
+        }
+        // If locked formation has no exact match for that bucket, pick closest depth in that formation
+        if (depthPool.length === 0) {
+          const scorePlay = (p) =>
+            (p.receivers || []).reduce(
+              (s, r) => s + (r.route || []).reduce((m, pt) => Math.max(m, pt.y), 0),
+              0
+            ) / Math.max(1, (p.receivers || []).length);
+          const sorted = basePool
+            .filter((p) => p.id !== this.lastPlayId)
+            .sort((a, b) => scorePlay(a) - scorePlay(b));
+          const list = sorted.length > 0 ? sorted : basePool.slice().sort((a, b) => scorePlay(a) - scorePlay(b));
+          const sliceSize = Math.max(1, Math.ceil(list.length / 3));
+          depthPool =
+            depthCategory === 'short'
+              ? list.slice(0, sliceSize)
+              : depthCategory === 'long'
+              ? list.slice(-sliceSize)
+              : list.slice(Math.floor(list.length / 3), Math.max(sliceSize, Math.ceil((list.length * 2) / 3)));
+        }
+        const play = depthPool[Math.floor(Math.random() * depthPool.length)];
+        this.lastPlayId = play.id;
+        return play;
       }
 
       if (requiredFormation) {
@@ -1416,10 +1518,11 @@
       isAudible = false,
       targetYardLine = this.state.yardLine,
       targetQbX = this.qb.x,
-      requiredFormation = null
+      requiredFormation = null,
+      depthCategory = null
     ) {
       const diffConfig = DIFFICULTIES[this.state.difficulty];
-      const playSpec = this._nextPlaySpec(isAudible, requiredFormation);
+      const playSpec = this._nextPlaySpec(isAudible, requiredFormation, depthCategory);
 
       // Determine Blitz and pocket timer per difficulty
       let isBlitz =
@@ -1867,7 +1970,7 @@
       this._updateHUD();
     }
 
-    _setupTurn(isAudible = false, requiredFormation = null) {
+    _setupTurn(isAudible = false, requiredFormation = null, depthCategory = null) {
       if (!isAudible) {
         this._rollTurnWind();
         if (this.state.mode === 'full') {
@@ -1878,7 +1981,8 @@
         isAudible,
         this.state.yardLine,
         this.qb.x,
-        requiredFormation
+        requiredFormation,
+        depthCategory
       );
       this._applyTurnPlay(playData);
     }
@@ -4609,14 +4713,20 @@
       w.ay = Math.sin(w.angle) * accel;
     }
 
-    _showDecisionModal({ kicker = 'FULL GAME', title = '', desc = '', buttons = [] }) {
+    _showDecisionModal({
+      kicker = 'FULL GAME',
+      title = '',
+      desc = '',
+      buttons = [],
+      lockoutMs = 420,
+    }) {
       if (!this.decisionOverlayEl) return;
       if (this._decisionLockoutTimer) {
         clearTimeout(this._decisionLockoutTimer);
         this._decisionLockoutTimer = null;
       }
       const openedAt = performance.now();
-      const LOCKOUT_MS = 420;
+      const LOCKOUT_MS = lockoutMs;
       if (this.decisionKickerEl) this.decisionKickerEl.textContent = kicker;
       if (this.decisionTitleEl) this.decisionTitleEl.textContent = title;
       if (this.decisionDescEl) this.decisionDescEl.textContent = desc;
@@ -4894,7 +5004,11 @@
           } else {
             this._updateHUD();
             if (f.clockSec <= 0) {
-              this._handleFullQuarterExpired();
+              this._handleFullQuarterExpired({
+                team: 'cpu',
+                startYard: missCpuStart,
+                reason: `CPU takes over at ${formatYardLine(missCpuStart)} after the missed FG`,
+              });
               return;
             }
             if (this._checkFullOtAfterPlayerEmpty()) return;
@@ -5053,6 +5167,79 @@
       if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
       this.audio.playAudible();
       this._updateHUD();
+    }
+
+    _triggerFullRunClock() {
+      const f = this.state.full;
+      if (
+        this.state.mode !== 'full' ||
+        !f ||
+        this.state.phase !== 'TURN_RESULT' ||
+        !f.pendingAdvance ||
+        f.pendingAdvance.type !== 'next_play' ||
+        !f.pendingAdvance.needsHurryUp
+      ) {
+        return;
+      }
+
+      if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      const adv = f.pendingAdvance;
+
+      // More than 30s left -> apply the standard 30s runoff & go straight to the line (skip hurry-up)
+      if (f.clockSec > FULL_GAME.CLOCK_RUNOFF_SEC) {
+        adv.needsHurryUp = false;
+        adv.needsRunoff = true;
+        this.audio.playTick(false);
+        this._advanceFullAfterResult();
+        return;
+      }
+
+      // Less than (or equal to) 30s left:
+      // If user is losing or tied, let them snap with 0:04 remaining or end the quarter!
+      if (f.playerScore <= f.cpuScore) {
+        const qLbl = f.quarter <= 4 ? `Q${f.quarter}` : 'OT';
+        const snapSec = Math.max(1, Math.min(4, Math.floor(f.clockSec)));
+        this._showDecisionModal({
+          kicker: `${qLbl}  •  ${formatClock(f.clockSec)} LEFT`,
+          title: 'RUN OUT THE CLOCK',
+          desc: `Less than ${FULL_GAME.CLOCK_RUNOFF_SEC}s left! Start your next play with 0:0${snapSec} remaining, or let the quarter end?`,
+          lockoutMs: 120,
+          buttons: [
+            {
+              label: `SNAP WITH 0:0${snapSec} LEFT`,
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                f.clockSec = snapSec;
+                f.clockRunning = true;
+                adv.needsHurryUp = false;
+                adv.needsRunoff = false;
+                this._advanceFullAfterResult();
+              },
+            },
+            {
+              label: 'END QUARTER',
+              primary: false,
+              onClick: () => {
+                this._hideDecisionModal();
+                f.clockSec = 0;
+                f.clockRunning = false;
+                f.pendingAdvance = null;
+                this._updateDrillClockHUD();
+                this._handleFullQuarterExpired();
+              },
+            },
+          ],
+        });
+        return;
+      }
+
+      // User is winning with <= 30s left -> run clock out to 0:00 and end quarter/game!
+      f.clockSec = 0;
+      f.clockRunning = false;
+      f.pendingAdvance = null;
+      this._updateDrillClockHUD();
+      this._handleFullQuarterExpired();
     }
 
     _applyFullClockRunoff(sec) {
@@ -5219,8 +5406,26 @@
             needsHurryUp: useHurryUp,
             needsRunoff: !useHurryUp,
           };
-          if (f.playerTimeouts > 0 && this.timeoutPopupEl && this.callTimeoutBtn) {
-            this.callTimeoutBtn.textContent = `CALL TIMEOUT (${f.playerTimeouts} LEFT)`;
+          const canTimeout = f.playerTimeouts > 0;
+          const canRunClock = useHurryUp;
+          if (this.timeoutPopupEl && (canTimeout || canRunClock)) {
+            if (this.callTimeoutBtn) {
+              this.callTimeoutBtn.classList.toggle('hidden', !canTimeout);
+              if (canTimeout) {
+                this.callTimeoutBtn.textContent = `CALL TIMEOUT (${f.playerTimeouts} LEFT)`;
+              }
+            }
+            if (this.runClockBtn) {
+              this.runClockBtn.classList.toggle('hidden', !canRunClock);
+              if (canRunClock) {
+                this.runClockBtn.textContent =
+                  f.clockSec <= FULL_GAME.CLOCK_RUNOFF_SEC
+                    ? f.playerScore <= f.cpuScore
+                      ? 'RUN CLOCK (0:04 / END)'
+                      : 'RUN OUT CLOCK'
+                    : `RUN CLOCK (-${FULL_GAME.CLOCK_RUNOFF_SEC}s)`;
+              }
+            }
             this.timeoutPopupEl.classList.remove('hidden');
           }
         }
@@ -5360,7 +5565,7 @@
           }
         }
         if (f.clockSec <= 0) {
-          this._handleFullQuarterExpired();
+          this._handleFullQuarterExpired({ team: 'safety_punt' });
           return;
         }
         this._triggerFullPunt(20);
@@ -5369,7 +5574,11 @@
 
       if (adv.type === 'turnover') {
         if (f.clockSec <= 0) {
-          this._handleFullQuarterExpired();
+          this._handleFullQuarterExpired({
+            team: 'cpu',
+            startYard: adv.cpuStartYard,
+            reason: `CPU takes over at ${formatYardLine(adv.cpuStartYard)} after the turnover`,
+          });
           return;
         }
         if (this._checkFullOtAfterPlayerEmpty()) return;
@@ -5452,7 +5661,11 @@
         }
       }
       if (f.clockSec <= 0) {
-        this._handleFullQuarterExpired();
+        this._handleFullQuarterExpired({
+          team: 'cpu',
+          startYard: FULL_GAME.KICKOFF_YARD_LINE,
+          reason: `CPU receives the kickoff at ${formatYardLine(FULL_GAME.KICKOFF_YARD_LINE)}`,
+        });
         return;
       }
       this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
@@ -5469,7 +5682,7 @@
       return false;
     }
 
-    _handleFullQuarterExpired() {
+    _handleFullQuarterExpired(nextPossession = null) {
       const f = this.state.full;
       f.clockRunning = false;
       if (f.quarter === 1 || f.quarter === 3) {
@@ -5484,17 +5697,29 @@
           this.state.wind && this.state.wind.mph > 0
             ? ' Sides and wind direction have flipped!'
             : ' Teams switch sides of the field.';
+        const possMsg =
+          nextPossession && nextPossession.team === 'cpu'
+            ? `${nextPossession.reason || `CPU takes over at ${formatYardLine(nextPossession.startYard)}`}.`
+            : nextPossession && nextPossession.team === 'safety_punt'
+            ? 'You must free-kick punt from OWN 20 after the safety.'
+            : `You keep possession at ${formatYardLine(this.state.yardLine)}.`;
         this._showDecisionModal({
           kicker: `END OF QUARTER ${finishedQ}`,
           title: `START OF Q${f.quarter}`,
-          desc: `YOU ${f.playerScore} – ${f.cpuScore} CPU. You keep possession at ${formatYardLine(this.state.yardLine)}.${windMsg}`,
+          desc: `YOU ${f.playerScore} – ${f.cpuScore} CPU. ${possMsg}${windMsg}`,
           buttons: [
             {
               label: `START Q${f.quarter}`,
               primary: true,
               onClick: () => {
                 this._hideDecisionModal();
-                this._enterFullPreSnapOr4thDown();
+                if (nextPossession && nextPossession.team === 'cpu') {
+                  this._startCpuDrive(nextPossession.startYard);
+                } else if (nextPossession && nextPossession.team === 'safety_punt') {
+                  this._triggerFullPunt(20);
+                } else {
+                  this._enterFullPreSnapOr4thDown();
+                }
               },
             },
           ],
@@ -5604,6 +5829,8 @@
         index: 0,
         lastPlay: null,
         startScoreCpu: f.cpuScore,
+        startYardLine: f.cpuStartYard,
+        shownPlays: [],
       };
 
       if (this.cpuDriveTitleEl) {
@@ -5615,8 +5842,6 @@
       if (this.cpuDriveClockEl) {
         this.cpuDriveClockEl.textContent = `${f.quarter <= 4 ? `Q${f.quarter}` : 'OT'} ${formatClock(f.clockSec)}`;
       }
-      if (this.cpuFieldBarEl) this.cpuFieldBarEl.style.width = `${f.cpuStartYard}%`;
-      if (this.cpuFieldBallEl) this.cpuFieldBallEl.style.left = `${f.cpuStartYard}%`;
       if (this.cpuDriveLogEl) this.cpuDriveLogEl.innerHTML = '';
       if (this.cpuDriveSummaryEl) {
         this.cpuDriveSummaryEl.textContent = '';
@@ -5629,6 +5854,7 @@
       }
       if (this.cpuDriveContinueBtn) this.cpuDriveContinueBtn.classList.add('hidden');
       if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.remove('hidden');
+      this._drawCpuDriveGraph(f.cpuStartYard, []);
 
       this._cpuModalLockoutUntil = performance.now() + 420;
       if (this._cpuLockoutTimer) clearTimeout(this._cpuLockoutTimer);
@@ -5747,11 +5973,15 @@
         wind: this.state.wind,
       });
 
+      const prevShown = this._activeCpuSim ? this._activeCpuSim.shownPlays.slice() : [];
+      const prevStartYd = this._activeCpuSim ? this._activeCpuSim.startYardLine : play.yardLine;
       this._activeCpuSim = {
         sim: nextSim,
         index: 0,
         lastPlay: null,
         startScoreCpu: f.cpuScore,
+        startYardLine: prevStartYd,
+        shownPlays: prevShown,
       };
       this._updateHUD();
       this._syncCpuHudHeader({
@@ -5791,11 +6021,140 @@
       }
     }
 
+    _drawCpuDriveGraph(startYardLine, shownPlays) {
+      const canvas = this.cpuDriveGraphCanvas;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const cssW = Math.max(240, Math.floor(rect.width || 360));
+      const cssH = Math.max(68, Math.floor(rect.height || 78));
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+      }
+
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      const padL = 22;
+      const padR = 22;
+      const plotW = cssW - padL - padR;
+      const baseY = cssH - 18;
+      const topY = 10;
+      const xForYard = (yd) => padL + (clamp(yd, 0, 100) / 100) * plotW;
+
+      // Subtle vertical grid ticks at 0, 20, 40, 50, 60, 80, 100
+      const ticks = [0, 20, 40, 50, 60, 80, 100];
+      ctx.font = '700 9px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (const yd of ticks) {
+        const tx = xForYard(yd);
+        ctx.strokeStyle =
+          yd === 100
+            ? 'rgba(239, 68, 68, 0.45)'
+            : yd === 50
+            ? 'rgba(255, 255, 255, 0.28)'
+            : 'rgba(255, 255, 255, 0.12)';
+        ctx.lineWidth = yd === 50 || yd === 100 ? 1.2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(tx, topY);
+        ctx.lineTo(tx, baseY + 3);
+        ctx.stroke();
+
+        ctx.fillStyle =
+          yd === 100
+            ? 'rgba(239, 68, 68, 0.85)'
+            : yd === 0
+            ? 'rgba(255, 255, 255, 0.5)'
+            : 'rgba(255, 255, 255, 0.45)';
+        const lbl = yd === 0 ? 'OWN' : yd === 100 ? 'TD' : yd <= 50 ? String(yd) : String(100 - yd);
+        ctx.fillText(lbl, tx, baseY + 5);
+      }
+
+      // Main straight horizontal field-position baseline
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(xForYard(0), baseY);
+      ctx.lineTo(xForYard(100), baseY);
+      ctx.stroke();
+
+      // Starting spot marker on baseline
+      const startX = xForYard(startYardLine);
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(startX, baseY, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Filter to actual field-position plays (skip warnings/timeouts)
+      const movePlays = (shownPlays || []).filter(
+        (p) => !p.isWarning && p.tone !== 'info' && Number.isFinite(p.yardLine)
+      );
+      if (movePlays.length === 0) {
+        ctx.restore();
+        return;
+      }
+
+      const availH = Math.max(16, baseY - topY - 4);
+      const rowStep = Math.min(8, availH / Math.max(1, movePlays.length));
+      let prevYd = startYardLine;
+      let prevRowY = baseY;
+
+      movePlays.forEach((p, idx) => {
+        const fromYd = Number.isFinite(p.startYard) ? p.startYard : prevYd;
+        const toYd = clamp(p.yardLine, 0, 100);
+        const rowY = baseY - (idx + 1) * rowStep;
+        const x1 = xForYard(fromYd);
+        const x2 = xForYard(toYd);
+
+        // Subtle vertical step connector from previous play's landing spot
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x1, prevRowY);
+        ctx.lineTo(x1, rowY);
+        ctx.stroke();
+
+        // Horizontal play segment showing field position change
+        let color = '#eab308';
+        if (p.isScoring) color = '#ef4444';
+        else if (p.isTurnover || toYd < fromYd) color = '#22c55e';
+        else if (toYd === fromYd) color = 'rgba(255, 255, 255, 0.45)';
+        else if (p.tone === 'warn') color = '#fb923c';
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x1, rowY);
+        ctx.lineTo(x2, rowY);
+        ctx.stroke();
+
+        // Landing spot dot
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x2, rowY, idx === movePlays.length - 1 ? 3.2 : 2.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        prevYd = toYd;
+        prevRowY = rowY;
+      });
+
+      ctx.restore();
+    }
+
     _renderCpuPlayItem(play) {
       const f = this.state.full;
-      const pct = clamp(play.yardLine, 0, 100);
-      if (this.cpuFieldBarEl) this.cpuFieldBarEl.style.width = `${pct}%`;
-      if (this.cpuFieldBallEl) this.cpuFieldBallEl.style.left = `${pct}%`;
+      if (this._activeCpuSim) {
+        this._activeCpuSim.shownPlays.push(play);
+        this._drawCpuDriveGraph(
+          this._activeCpuSim.startYardLine,
+          this._activeCpuSim.shownPlays
+        );
+      }
       if (this.cpuDriveClockEl) {
         const qLbl = play.quarterAfter <= 4 ? `Q${play.quarterAfter}` : 'OT';
         this.cpuDriveClockEl.textContent = `${qLbl} ${formatClock(play.clockAfter)}`;

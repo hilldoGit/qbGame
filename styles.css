@@ -1996,6 +1996,46 @@ body {
   margin-top: 2px;
 }
 
+.cpu-graph-wrap {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 6px 8px 4px;
+}
+
+.cpu-drive-graph {
+  display: block;
+  width: 100%;
+  height: 78px;
+}
+
+.timeout-popup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.run-clock-btn {
+  padding: 10px 16px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border: 1.5px solid rgba(56, 189, 248, 0.72);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.run-clock-btn:hover {
+  background: #38bdf8;
+  color: #000000;
+  border-color: #38bdf8;
+}
+
 .cpu-field-wrap {
   display: flex;
   align-items: center;
