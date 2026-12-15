@@ -856,9 +856,10 @@
       const homeTeam = this.League.getTeam(game.home);
       const awayTeam = this.League.getTeam(game.away);
       const isUserHome = game.home === season.userTeamId;
-      const oppId = isUserHome ? game.away : game.home;
-      const myRoster = season.rosters[season.userTeamId];
-      const oppRoster = season.rosters[oppId];
+      const awayRoster = season.rosters[awayTeam.id];
+      const homeRoster = season.rosters[homeTeam.id];
+      const leftFillCls = isUserHome ? 'opp' : 'my';
+      const rightFillCls = isUserHome ? 'my' : 'opp';
 
       const siteLabel = game.isSuperbOwl
         ? this.League.SUPERB_OWL_SITE.stadium
@@ -873,19 +874,19 @@
         ? 'CONFERENCE GAME'
         : 'INTERCONFERENCE';
 
-      // Head-to-head position comparison bars
+      // Head-to-head position comparison bars (aligned with logo sides: Left = Away, Right = Home)
       const compRows = this.Engine.POSITIONS.map((p) => {
-        const myR = myRoster[p.id];
-        const opR = oppRoster[p.id];
-        const myPct = Math.round(((17 - myR.rank) / 16) * 100);
-        const opPct = Math.round(((17 - opR.rank) / 16) * 100);
+        const leftR = awayRoster[p.id];
+        const rightR = homeRoster[p.id];
+        const leftPct = Math.round(((17 - leftR.rank) / 16) * 100);
+        const rightPct = Math.round(((17 - rightR.rank) / 16) * 100);
         return `
           <div class="h2h-bar-row">
-            <span class="h2h-val left"><span class="draft-grade-mini ${gradeClass(myR.grade)}">${myR.grade}</span> #${myR.rank}</span>
-            <div class="h2h-track left"><div class="h2h-fill my" style="width:${myPct}%"></div></div>
+            <span class="h2h-val left"><span class="draft-grade-mini ${gradeClass(leftR.grade)}">${leftR.grade}</span> #${leftR.rank}</span>
+            <div class="h2h-track left"><div class="h2h-fill ${leftFillCls}" style="width:${leftPct}%"></div></div>
             <span class="h2h-pos">${p.short}</span>
-            <div class="h2h-track right"><div class="h2h-fill opp" style="width:${opPct}%"></div></div>
-            <span class="h2h-val right">#${opR.rank} <span class="draft-grade-mini ${gradeClass(opR.grade)}">${opR.grade}</span></span>
+            <div class="h2h-track right"><div class="h2h-fill ${rightFillCls}" style="width:${rightPct}%"></div></div>
+            <span class="h2h-val right">#${rightR.rank} <span class="draft-grade-mini ${gradeClass(rightR.grade)}">${rightR.grade}</span></span>
           </div>`;
       }).join('');
 
@@ -917,7 +918,7 @@
           </div>
 
           <div class="h2h-comp-section">
-            <div class="menu-label">MATCHUP BREAKDOWN (YOU vs ${escapeHtml(this.League.getTeam(oppId).abbr)})</div>
+            <div class="menu-label">MATCHUP BREAKDOWN (${escapeHtml(awayTeam.abbr)}${!isUserHome ? ' • YOU' : ''} vs ${escapeHtml(homeTeam.abbr)}${isUserHome ? ' • YOU' : ''})</div>
             <div class="h2h-bars">${compRows}</div>
           </div>
         </div>
@@ -935,20 +936,24 @@
             );
             const isHome = g.home === season.userTeamId;
             const opp = this.League.getTeam(isHome ? g.away : g.home);
+            const homeTeam = this.League.getTeam(g.home);
             const isCurr = season.phase === 'regular' && wk.week === season.currentWeek;
-            let resHtml = `<span class="sched-weather">${escapeHtml(g.weather.label)}</span>`;
+            let resHtml = homeTeam.dome
+              ? `<span class="sched-weather">DOME</span>`
+              : `<span class="sched-weather">—</span>`;
             if (g.played) {
               const myS = isHome ? g.homeScore : g.awayScore;
               const opS = isHome ? g.awayScore : g.homeScore;
               const wl = myS > opS ? 'W' : myS < opS ? 'L' : 'T';
               resHtml = `<span class="sched-res ${wl.toLowerCase()}">${wl} ${myS}–${opS}${g.ot ? ' OT' : ''}</span>`;
+            } else if (isCurr) {
+              resHtml = `<span class="sched-weather">${escapeHtml(g.weather.label)}</span>`;
             }
             return `
               <tr class="${isCurr ? 'highlight-me' : ''}">
-                <td>WK ${wk.week}</td>
-                <td>${isHome ? 'vs' : '@'}</td>
-                <td class="team-cell">${this.League.getTeamLogoSvg(opp.id, 22)} ${escapeHtml(opp.fullName)}</td>
-                <td>${g.type === 'division' ? '<span class="season-pill gold">DIV</span>' : g.type === 'conference' ? 'CONF' : 'NON-CONF'}</td>
+                <td>W${wk.week}</td>
+                <td class="team-cell"><span class="sched-ha">${isHome ? 'vs' : '@'}</span> ${this.League.getTeamLogoSvg(opp.id, 20)} ${escapeHtml(opp.fullName)}</td>
+                <td>${g.type === 'division' ? '<span class="season-pill gold">DIV</span>' : g.type === 'conference' ? 'CONF' : 'NON'}</td>
                 <td>${resHtml}</td>
               </tr>`;
           })
@@ -956,7 +961,7 @@
         content = `
           <div class="season-table-wrap">
             <table class="season-table">
-              <thead><tr><th>WK</th><th>H/A</th><th>OPPONENT</th><th>TYPE</th><th>RESULT / WEATHER</th></tr></thead>
+              <thead><tr><th>WK</th><th>OPPONENT</th><th>TYPE</th><th>RESULT</th></tr></thead>
               <tbody>${rows}</tbody>
             </table>
           </div>`;
@@ -996,10 +1001,13 @@
     }
 
     _buildStandingsTab(season, standings) {
+      const showSeeds = season.phase === 'playoffs' || season.currentWeek > 3;
       return this.League.CONFERENCES.map((conf) => {
-        const seeds = this.Engine.getConferenceSeeds(season.schedule, conf.id);
         const seedMap = {};
-        for (const s of seeds) seedMap[s.teamId] = s.seed;
+        if (showSeeds) {
+          const seeds = this.Engine.getConferenceSeeds(season.schedule, conf.id);
+          for (const s of seeds) seedMap[s.teamId] = s.seed;
+        }
 
         const divsHtml = conf.divisions
           .map((div) => {
@@ -1030,10 +1038,12 @@
             return `
               <div class="standings-div">
                 <div class="season-div-title">${escapeHtml(div.name)}</div>
-                <table class="season-table">
-                  <thead><tr><th>TEAM</th><th>W</th><th>L</th><th>T</th><th>PF</th><th>PA</th><th>DIFF</th></tr></thead>
-                  <tbody>${trs}</tbody>
-                </table>
+                <div class="season-table-wrap">
+                  <table class="season-table">
+                    <thead><tr><th>TEAM</th><th>W</th><th>L</th><th>T</th><th>PF</th><th>PA</th><th>DIFF</th></tr></thead>
+                    <tbody>${trs}</tbody>
+                  </table>
+                </div>
               </div>`;
           })
           .join('');
