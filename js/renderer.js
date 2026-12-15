@@ -279,20 +279,57 @@
         const ezHeight = ezBottomY - ezTopY;
 
         if (ezHeight > 0) {
-          ctx.fillStyle = 'rgba(34, 197, 94, 0.09)';
-          ctx.fillRect(leftSide, ezTopY, fieldPxW, ezHeight);
+          const st = state.seasonTheme || null;
+          if (st && st.primary) {
+            ctx.save();
+            ctx.fillStyle = st.primary;
+            ctx.globalAlpha = 0.16;
+            ctx.fillRect(leftSide, ezTopY, fieldPxW, ezHeight);
+            ctx.restore();
+          } else {
+            ctx.fillStyle = 'rgba(34, 197, 94, 0.09)';
+            ctx.fillRect(leftSide, ezTopY, fieldPxW, ezHeight);
+          }
 
-          // Subtle END ZONE watermark when there's vertical room
+          // Subtle END ZONE watermark (or Season Home Team / Superb Owl watermark)
           if (ezHeight >= 24) {
-            const ezFontSize = Math.max(13, Math.min(30, Math.round(ezHeight * 0.42)));
+            const ezFontSize = Math.max(12, Math.min(28, Math.round(ezHeight * 0.40)));
             ctx.save();
             ctx.font = `900 ${ezFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-            ctx.fillStyle = 'rgba(34, 197, 94, 0.24)';
+            ctx.fillStyle = st && st.accent ? st.accent : 'rgba(34, 197, 94, 0.24)';
+            if (st) ctx.globalAlpha = 0.32;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('END ZONE', (leftSide + rightSide) / 2, ezTopY + ezHeight / 2);
+            const ezLabel = st ? st.endZoneLabel : 'END ZONE';
+            ctx.fillText(ezLabel, (leftSide + rightSide) / 2, ezTopY + ezHeight / 2);
             ctx.restore();
           }
+        }
+      }
+
+      // Season Mode subtle midfield 50-yard emblem
+      if (isDrill && state.seasonTheme) {
+        const midLocalY = 50 - yardLine;
+        if (midLocalY >= FIELD.VIEW_MIN_Y + 2 && midLocalY <= playableTopY - 2) {
+          const midPt = this.worldToCanvas(FIELD.WIDTH / 2, midLocalY);
+          const r = Math.max(16, this.scale * 3.8);
+          const st = state.seasonTheme;
+          ctx.save();
+          ctx.globalAlpha = 0.22;
+          ctx.fillStyle = st.secondary || '#111827';
+          ctx.beginPath();
+          ctx.arc(midPt.x, midPt.y, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = st.primary || '#ffffff';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+          ctx.globalAlpha = 0.34;
+          ctx.fillStyle = st.accent || '#ffffff';
+          ctx.font = `900 ${Math.round(r * 0.62)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(st.midfieldAbbr || 'MWL', midPt.x, midPt.y + 1);
+          ctx.restore();
         }
       }
 

@@ -1013,6 +1013,9 @@
     }
 
     _showMenu() {
+      const abortedSeason = this.state.seasonContext;
+      this.state.seasonContext = null;
+      this.state.seasonTheme = null;
       this.state.phase = 'MENU';
       this.state.paused = false;
       this._resetCamera(true);
@@ -1059,6 +1062,9 @@
       this.hudScoreEl.textContent = 'SCORE: 0';
       this._syncResumeBox();
       this.renderer.resize();
+      if (abortedSeason && typeof abortedSeason.onAbort === 'function') {
+        abortedSeason.onAbort();
+      }
     }
 
     _initSessionWind() {
@@ -1236,6 +1242,10 @@
       this.state.hurryUp = null;
       this.state.pendingDrillAdvance = null;
       this.state.full = null;
+      if (!this._startingSeasonGame) {
+        this.state.seasonContext = null;
+        this.state.seasonTheme = null;
+      }
       this.qb.x = DEFAULT_QB.x;
       this.qb.y = DEFAULT_QB.y;
       this.state.turn = 1;
@@ -1530,10 +1540,16 @@
       const baseSack = diffConfig.sackDuration ?? GAME.SACK_DURATION;
       const blitzSack =
         diffConfig.blitzSackDuration ?? (baseSack - DEFENSE.BLITZ_TIME_REDUCTION);
-      let sackTimer = isBlitz ? blitzSack : baseSack;
-      let readDelay = isBlitz
-        ? DEFENSE.READ_DELAY_BLITZ
-        : DEFENSE.READ_DELAY_NORMAL;
+      const sMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
+      let sackTimer = Math.max(
+        1.8,
+        (isBlitz ? blitzSack : baseSack) + (sMod ? sMod.sackTimeDelta : 0)
+      );
+      let readDelay = Math.max(
+        0.25,
+        (isBlitz ? DEFENSE.READ_DELAY_BLITZ : DEFENSE.READ_DELAY_NORMAL) +
+          (sMod ? sMod.readDelayDelta : 0)
+      );
 
       // In 2-Minute Drill red zone, adapt routes that would run out the back of the end zone
       const isDrill = this.state.mode === 'drill' || this.state.mode === 'full';
@@ -1543,19 +1559,23 @@
       const ezStyleOffset = Math.random() < 0.5 ? 0 : 1;
 
       const receivers = playSpec.receivers.map((spec, idx) => {
-        if (!shouldAdaptEz) {
-          return new Receiver(spec);
+        const wr = !shouldAdaptEz
+          ? new Receiver(spec)
+          : new Receiver({
+              ...spec,
+              route: this._adaptRouteForEndZone(
+                spec.route,
+                goalLineY,
+                endZoneBackY,
+                targetQbX,
+                DEFAULT_QB.y,
+                (idx + ezStyleOffset) % 2 === 0 ? 'side' : 'comeback'
+              ),
+            });
+        if (sMod && sMod.wrSpeedMult) {
+          wr.speed *= sMod.wrSpeedMult;
         }
-        const style = (idx + ezStyleOffset) % 2 === 0 ? 'side' : 'comeback';
-        const adaptedRoute = this._adaptRouteForEndZone(
-          spec.route,
-          goalLineY,
-          endZoneBackY,
-          targetQbX,
-          DEFAULT_QB.y,
-          style
-        );
-        return new Receiver({ ...spec, route: adaptedRoute });
+        return wr;
       });
       const defenders = [];
 
@@ -1667,7 +1687,12 @@
               practiceLock === 'press' ||
               (!practiceLock && !isTE && Math.random() < DEFENSE.PRESS_CHANCE);
             if (tryPress) {
-              const bumpSuccess = Math.random() < DEFENSE.PRESS_SUCCESS_CHANCE;
+              const pressSucc = clamp(
+                DEFENSE.PRESS_SUCCESS_CHANCE + (sMod ? sMod.cbPressDelta : 0),
+                0.20,
+                0.80
+              );
+              const bumpSuccess = Math.random() < pressSucc;
               wr.pressOutcome = bumpSuccess ? 'jammed' : 'beat_press';
               defenders.push(
                 new Defender({
@@ -1675,9 +1700,11 @@
                   receiver: wr,
                   role: 'cb',
                   behavior: 'back',
-                  offsetYds: bumpSuccess
-                    ? DEFENSE.YELLOW_OFFSET_YDS * 0.9
-                    : DEFENSE.PRESS_MISS_OFFSET_YDS,
+                  offsetYds:
+                    (bumpSuccess
+                      ? DEFENSE.YELLOW_OFFSET_YDS * 0.9
+                      : DEFENSE.PRESS_MISS_OFFSET_YDS) *
+                    (sMod ? sMod.cbTightnessMult : 1),
                   startX: wr.x + (Math.random() - 0.5) * 0.5,
                   startY: 1.65,
                 })
@@ -1698,7 +1725,7 @@
                   receiver: wr,
                   role: teRole,
                   behavior: isFront ? 'front' : 'back',
-                  offsetYds: DEFENSE.YELLOW_OFFSET_YDS,
+                  offsetYds: DEFENSE.YELLOW_OFFSET_YDS * (sMod ? sMod.cbTightnessMult : 1),
                   startX: wr.x + (Math.random() - 0.5) * 1.0,
                   startY,
                 })
@@ -1706,7 +1733,12 @@
             }
           } else if (wr.coverage === 'red') {
             const tryPress = !practiceLock && !isTE && Math.random() < 0.35;
-            if (tryPress && Math.random() >= DEFENSE.PRESS_SUCCESS_CHANCE) {
+            const redPressSucc = clamp(
+              DEFENSE.PRESS_SUCCESS_CHANCE + (sMod ? sMod.cbPressDelta : 0),
+              0.20,
+              0.80
+            );
+            if (tryPress && Math.random() >= redPressSucc) {
               wr.coverage = 'yellow';
               wr.pressOutcome = 'beat_press';
               defenders.push(
@@ -2852,6 +2884,15 @@
         rawYards = rawYards > 0 ? rawYards * 0.86 : rawYards - 0.5;
       }
 
+      const sRunMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
+      if (sRunMod) {
+        if (isScramble) {
+          if (rawYards > 0) rawYards *= sRunMod.qbScrambleSpeedMult;
+        } else {
+          if (rawYards > 0) rawYards *= sRunMod.rbYardsMult;
+        }
+      }
+
       let yardsGained = Math.round(rawYards);
       let isTouchdown = false;
       if (yardsGained >= goalLineY) {
@@ -2881,7 +2922,13 @@
         (isStacked || (isScramble && this.state.isBlitz)) &&
         (this.state.difficulty === 'medium' || this.state.difficulty === 'hard') &&
         !isTouchdown;
-      const fumbleProb = isScramble ? 0.12 : RPO.FUMBLE_RED_CHANCE;
+      const baseFumbleProb = isScramble ? 0.12 : RPO.FUMBLE_RED_CHANCE;
+      const fumbleMult = sRunMod
+        ? isScramble
+          ? sRunMod.qbFumbleMult
+          : sRunMod.rbFumbleMult
+        : 1;
+      const fumbleProb = baseFumbleProb * fumbleMult;
       const fumble = canFumble && Math.random() < fumbleProb;
 
       const rb = run.rb;
@@ -3147,12 +3194,14 @@
 
     _throwBall(targetX, targetY, loftAmount) {
       this.state.targetPoint = { x: targetX, y: targetY };
+      const sThrowMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
+      const effThrowSpeed = this.qb.throwSpeed * (sThrowMod ? sThrowMod.throwSpeedMult : 1);
       this.state.ball = new Football(
         this.qb.x,
         this.qb.y,
         targetX,
         targetY,
-        this.qb.throwSpeed,
+        effThrowSpeed,
         loftAmount,
         this.state.wind
       );
@@ -3921,14 +3970,20 @@
 
       closestWr.startBallTrack(landX, landY);
 
-      // Assigned defenders have only a 25% chance to notice and adjust to the ball
+      // Assigned defenders have a chance to notice and adjust to the ball (modified by opponent S)
+      const sTrackMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
+      const trackChance = clamp(
+        DEFENSE.BALL_TRACK_CHANCE + (sTrackMod ? sTrackMod.sBallTrackDelta : 0),
+        0.08,
+        0.48
+      );
       for (const def of this.state.defenders) {
         if (
           def.receiver === closestWr &&
           def.behavior !== 'zone_stay' &&
           def.isEligible(playableTopY)
         ) {
-          if (Math.random() < DEFENSE.BALL_TRACK_CHANCE) {
+          if (Math.random() < trackChance) {
             def.startBallTrack(landX, landY);
           }
         }
@@ -4215,8 +4270,13 @@
         return false;
       }
 
+      const sIntMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
       const quality = clamp(defScore / SCORING.MAX_ACCURACY_POINTS, 0, 1);
-      const intProb = DEFENSE.MAX_INTERCEPTION_PROB * quality;
+      const intProb = clamp(
+        DEFENSE.MAX_INTERCEPTION_PROB * quality * (sIntMod ? sIntMod.cbIntMult : 1),
+        0.05,
+        0.72
+      );
 
       if (Math.random() < intProb) {
         this._resolveTurn({
@@ -4389,7 +4449,8 @@
       const dirMult =
         CATCH.IN_STRIDE_LATERAL_MULT +
         (1 - CATCH.IN_STRIDE_LATERAL_MULT) * clamp(dirY, 0, 1);
-      return CATCH.IN_STRIDE_MAX_YDS * speedFactor * dirMult;
+      const sYacMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
+      return CATCH.IN_STRIDE_MAX_YDS * speedFactor * dirMult * (sYacMod ? sYacMod.wrYacMult : 1);
     }
 
     _updateYacRun(dt) {
@@ -4546,10 +4607,34 @@
     // FULL GAME MODE ENGINE (v2.0)
     // =========================================================================
 
+    startSeasonGame(seasonCtx) {
+      if (!seasonCtx) return;
+      this._startingSeasonGame = true;
+      this.state.seasonContext = seasonCtx;
+      this.state.seasonTheme = seasonCtx.theme || null;
+      const prevMode = this.selectedMode;
+      const prevDiff = this.selectedDifficulty;
+      const prevWeather = this.selectedWeather;
+      this.selectedMode = 'full';
+      this.selectedDifficulty = seasonCtx.difficulty || 'easy';
+      this.selectedWeather =
+        seasonCtx.weather && seasonCtx.weather.mode ? seasonCtx.weather.mode : 'off';
+      this._startSession();
+      this.selectedMode = prevMode;
+      this.selectedDifficulty = prevDiff;
+      this.selectedWeather = prevWeather;
+      this._startingSeasonGame = false;
+    }
+
     _initFullGameState() {
+      const qDur =
+        this.state.seasonContext && this.state.seasonContext.quarterDuration
+          ? this.state.seasonContext.quarterDuration
+          : FULL_GAME.QUARTER_DURATION;
       this.state.full = {
         quarter: 1,
-        clockSec: FULL_GAME.QUARTER_DURATION,
+        quarterDuration: qDur,
+        clockSec: qDur,
         clockRunning: false,
         twoMinWarningDone: false,
         playerScore: 0,
@@ -4571,8 +4656,18 @@
         },
         stats: {
           playerPassYards: 0,
+          playerPassTds: 0,
+          playerRecYac: 0,
           playerRushYards: 0,
           playerRushAtt: 0,
+          playerQbRushAtt: 0,
+          playerQbRushYards: 0,
+          playerQbRushTds: 0,
+          playerQbFumbles: 0,
+          playerRbAtt: 0,
+          playerRbYards: 0,
+          playerRbTds: 0,
+          playerRbFumbles: 0,
           playerTds: 0,
           playerFgMade: 0,
           playerFgAtt: 0,
@@ -4592,6 +4687,7 @@
     }
 
     _saveFullGame() {
+      if (this.state.seasonContext) return;
       if (this.state.mode !== 'full' || !this.state.full || !global.QBFullGame) return;
       if (this.state.phase === 'GAME_OVER' || this.state.phase === 'MENU') return;
       const f = this.state.full;
@@ -5298,8 +5394,17 @@
         if (isRun) {
           f.stats.playerRushYards = (f.stats.playerRushYards || 0) + statYards;
           f.stats.playerRushAtt = (f.stats.playerRushAtt || 0) + 1;
+          if (result.isScramble) {
+            f.stats.playerQbRushAtt = (f.stats.playerQbRushAtt || 0) + 1;
+            f.stats.playerQbRushYards = (f.stats.playerQbRushYards || 0) + statYards;
+          } else {
+            f.stats.playerRbAtt = (f.stats.playerRbAtt || 0) + 1;
+            f.stats.playerRbYards = (f.stats.playerRbYards || 0) + statYards;
+          }
         } else {
           f.stats.playerPassYards += statYards;
+          const yacYds = result.breakdown && result.breakdown.yacYards ? Math.round(result.breakdown.yacYards) : 0;
+          f.stats.playerRecYac = (f.stats.playerRecYac || 0) + Math.max(0, yacYds);
         }
 
         // Safety on a run tackled in own end zone!
@@ -5319,6 +5424,15 @@
           result.isTouchdown = true;
           f.playerScore += 6;
           f.stats.playerTds += 1;
+          if (isRun) {
+            if (result.isScramble) {
+              f.stats.playerQbRushTds = (f.stats.playerQbRushTds || 0) + 1;
+            } else {
+              f.stats.playerRbTds = (f.stats.playerRbTds || 0) + 1;
+            }
+          } else {
+            f.stats.playerPassTds = (f.stats.playerPassTds || 0) + 1;
+          }
           f.clockRunning = false;
           if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
           result.clockNote = 'CLOCK STOPPED — TOUCHDOWN!';
@@ -5685,10 +5799,11 @@
     _handleFullQuarterExpired(nextPossession = null) {
       const f = this.state.full;
       f.clockRunning = false;
+      const qDur = f.quarterDuration || FULL_GAME.QUARTER_DURATION;
       if (f.quarter === 1 || f.quarter === 3) {
         const finishedQ = f.quarter;
         f.quarter += 1;
-        f.clockSec = FULL_GAME.QUARTER_DURATION;
+        f.clockSec = qDur;
         f.twoMinWarningDone = false;
         this._flipQuarterWind();
         this._updateHUD();
@@ -5729,7 +5844,7 @@
 
       if (f.quarter === 2) {
         f.quarter = 3;
-        f.clockSec = FULL_GAME.QUARTER_DURATION;
+        f.clockSec = qDur;
         f.twoMinWarningDone = false;
         f.playerTimeouts = FULL_GAME.TIMEOUTS_PER_HALF;
         f.cpuTimeouts = FULL_GAME.TIMEOUTS_PER_HALF;
@@ -5771,7 +5886,21 @@
         return;
       }
 
-      // OT clock expired -> Game Over (winner or tie)
+      // OT clock expired -> Playoff games continue to another OT if tied; regular season can end in tie
+      if (
+        f.playerScore === f.cpuScore &&
+        this.state.seasonContext &&
+        this.state.seasonContext.isPlayoff
+      ) {
+        f.quarter += 1;
+        f.clockSec = FULL_GAME.OT_DURATION;
+        f.clockRunning = false;
+        f.twoMinWarningDone = false;
+        this._flipQuarterWind();
+        this._updateHUD();
+        this._startPlayerFullDrive(FULL_GAME.KICKOFF_YARD_LINE);
+        return;
+      }
       this._showEndScreen();
     }
 
@@ -5822,6 +5951,11 @@
             }
           : null,
         wind: this.state.wind,
+        quarterDuration: f.quarterDuration || FULL_GAME.QUARTER_DURATION,
+        cpuDriveMod:
+          this.state.seasonContext && this.state.seasonContext.cpuOffMod
+            ? this.state.seasonContext.cpuOffMod.cpuDriveMod
+            : null,
       });
 
       this._activeCpuSim = {
@@ -5971,6 +6105,11 @@
             }
           : null,
         wind: this.state.wind,
+        quarterDuration: f.quarterDuration || FULL_GAME.QUARTER_DURATION,
+        cpuDriveMod:
+          this.state.seasonContext && this.state.seasonContext.cpuOffMod
+            ? this.state.seasonContext.cpuOffMod.cpuDriveMod
+            : null,
       });
 
       const prevShown = this._activeCpuSim ? this._activeCpuSim.shownPlays.slice() : [];
@@ -6273,8 +6412,97 @@
     }
 
     _showFullEndScreen() {
-      if (global.QBFullGame) global.QBFullGame.FullGameStorage.clear();
       const f = this.state.full;
+      if (this.state.seasonContext && typeof this.state.seasonContext.onComplete === 'function') {
+        const ctx = this.state.seasonContext;
+        const passAttempts = this.state.turnScores.filter((t) => isPassAttemptType(t.type));
+        const completions = passAttempts.filter((t) => t.type === 'COMPLETE');
+        const ints = this.state.turnScores.filter((t) => t.type === 'INTERCEPTION').length;
+        const fumbles = this.state.turnScores.filter((t) => t.type === 'FUMBLE');
+        const qbFumbles = fumbles.filter((t) => t.isScramble).length;
+        const rbFumbles = fumbles.length - qbFumbles;
+
+        const userBox = {
+          qbComp: completions.length,
+          qbAtt: passAttempts.length,
+          qbPassYards: f.stats.playerPassYards || 0,
+          qbPassTds: f.stats.playerPassTds || 0,
+          qbInts: ints,
+          qbRushAtt: f.stats.playerQbRushAtt || 0,
+          qbRushYards: f.stats.playerQbRushYards || 0,
+          qbRushTds: f.stats.playerQbRushTds || 0,
+          qbFumbles,
+          rbAtt: f.stats.playerRbAtt || 0,
+          rbYards: f.stats.playerRbYards || 0,
+          rbTds: f.stats.playerRbTds || 0,
+          rbFumbles,
+          recCatches: completions.length,
+          recYards: f.stats.playerPassYards || 0,
+          recYac: f.stats.playerRecYac || 0,
+          recTds: f.stats.playerPassTds || 0,
+          recFumbles: 0,
+          defTurnovers: f.stats.cpuTurnovers || 0,
+          defYardsAllowed: f.stats.cpuYards || 0,
+          defPointsAllowed: f.cpuScore,
+          defSacks: 0,
+          fgMade: f.stats.playerFgMade || 0,
+          fgAtt: f.stats.playerFgAtt || 0,
+          patMade: f.stats.playerPatMade || 0,
+          patAtt: f.stats.playerPatAtt || 0,
+          punts: f.stats.playerPunts || 0,
+          puntYards: f.stats.playerPuntYards || 0,
+        };
+
+        const oppOffYds = f.stats.cpuYards || 0;
+        const oppPassYds = Math.round(oppOffYds * 0.65);
+        const oppRushYds = Math.max(0, oppOffYds - oppPassYds);
+        const oppBox = {
+          qbComp: Math.max(1, Math.round(oppPassYds / 11)),
+          qbAtt: Math.max(2, Math.round(oppPassYds / 7.2)),
+          qbPassYards: oppPassYds,
+          qbPassTds: Math.ceil((f.stats.cpuTds || 0) * 0.6),
+          qbInts: f.stats.cpuTurnovers || 0,
+          qbRushAtt: 2,
+          qbRushYards: Math.round(oppRushYds * 0.12),
+          qbRushTds: 0,
+          qbFumbles: 0,
+          rbAtt: Math.max(4, Math.round((oppRushYds * 0.88) / 4.2)),
+          rbYards: Math.round(oppRushYds * 0.88),
+          rbTds: Math.floor((f.stats.cpuTds || 0) * 0.4),
+          rbFumbles: 0,
+          recCatches: Math.max(1, Math.round(oppPassYds / 11)),
+          recYards: oppPassYds,
+          recYac: Math.round(oppPassYds * 0.32),
+          recTds: Math.ceil((f.stats.cpuTds || 0) * 0.6),
+          recFumbles: 0,
+          defTurnovers: ints + fumbles.length,
+          defYardsAllowed: (f.stats.playerPassYards || 0) + (f.stats.playerRushYards || 0),
+          defPointsAllowed: f.playerScore,
+          defSacks: this.state.turnScores.filter((t) => t.type === 'SACK').length,
+          fgMade: f.stats.cpuFgs || 0,
+          fgAtt: f.stats.cpuFgs || 0,
+          patMade: f.stats.cpuTds || 0,
+          patAtt: f.stats.cpuTds || 0,
+          punts: 3,
+          puntYards: 130,
+        };
+
+        this.state.seasonContext = null;
+        this.state.seasonTheme = null;
+        this.hudMenuBtn.classList.add('hidden');
+        this.hudAudibleBtn.classList.add('hidden');
+        if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
+        ctx.onComplete({
+          userScore: f.playerScore,
+          oppScore: f.cpuScore,
+          ot: f.quarter >= 5,
+          userBox,
+          oppBox,
+        });
+        return;
+      }
+
+      if (global.QBFullGame) global.QBFullGame.FullGameStorage.clear();
       const diffLabel = DIFFICULTIES[this.state.difficulty].label;
       const weatherTag =
         this.state.weatherMode !== 'off'

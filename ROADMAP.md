@@ -46,9 +46,46 @@
 - **Roguelite Campaign:** Face progressively tougher opposing defenses each game/round.
 - **Custom Roster & Upgrades:** Spend earned points between games to upgrade individual QB (`throwSpeed`, read speed) and WR/TE (`speed`, `agility`, `catch`, press release) attributes, plus choose team archetypes.
 
+### Season Mode (Design Spec)
+- **League Identity — 16-Team Midwest League:**
+  - **2 Conferences, 4 Divisions (4 teams each), 4 Domes (1 per division):**
+    - *Great Lakes — Lakeshore:* **Chicago Deep Dishes**, **Milwaukee Curds**, **Detroit Potholes** *(Dome)*, **Cleveland Pierogies**
+    - *Great Lakes — Northwoods:* **Twin Cities Hotdish** *(Dome)*, **Fargo Parkas**, **Duluth Foghorns**, **Green Bay Brats**
+    - *Heartland — Crossroads:* **Indy Tenderloins** *(Dome)*, **Cincinnati Chili**, **Columbus Orange Barrels**, **Peoria Tractors**
+    - *Heartland — Prairie:* **St. Louis Toasted Ravs** *(Dome)*, **Kansas City Burnt Ends**, **Des Moines Butter Cows**, **Wichita Twisters**
+  - **Logos & Theming:** Fierce-but-cute, merchandiseable mascot logos for each team's namesake item; used for minimal stadium theming, standings, and head-to-head matchup graphics.
+- **Season Setup & Multi-Slot Persistence:**
+  - **Multiple save slots** in `localStorage`, each with its own **Trophy Case** (records & Superb Owl championships).
+  - User chooses team, difficulty, **quarter length** (e.g. `5 / 10 / 15` min, default `10:00` — applied to both user games and CPU-vs-CPU sims so stats stay proportional), and **Snake Draft vs. Randomized Rosters**.
+- **Optional 8-Round Snake Draft & Rating Variance:**
+  - **8 draftable position groups** (`QB`, `RB`, `Receivers (WR/TE)`, `OL`, `DL`, `LB`, `CB`, `S`); **Kickers** are identical for all teams.
+  - **Weighted Variance Draw:** Each pick draws from the remaining 16 ranked tiers with geometric falloff (`~50%` best available, `~25%` 2nd, `~12.5%` 3rd, tapering down with a small bust tail).
+  - **Live Reveal & Draft Grade:** True rank/tier and **STEAL / BUST** callouts reveal immediately on pick; CPU picks auto-advance quickly (with **Auto-Draft Rest** option), followed by a **Post-Draft Grade & Power Ranking** screen (with a quick Re-Draft option).
+- **Gameplay Modifiers & Seasonal Weather:**
+  - Built directly on the existing **Full Game** engine with a strong team-identity swing (`~20–30%` spread from `#1` to `#16`, subtle between close ranks):
+    - **QB:** Throw velocity, minor target forgiveness/penalty, minor fumble penalty for low ranks, plus a **throwing vs. scramble speed archetype tradeoff** (true elite dual-threat unicorns are rare even at the top).
+    - **RB:** Run yards/carry, breakaway chance, fumble safety.
+    - **Receivers (WR/TE):** Route speed, press-release rate, catch sweet-spot/YAC boost.
+    - **OL:** Longer pocket/sack timer, run-blocking boost.
+    - **DL / LB / CB / S:** Opponent's defensive groups modify the on-field defense you face; your drafted defensive groups directly modify the CPU offensive drive simulator (`fullgame.js`).
+  - **Seasonal Midwest Weather:** Mirrors an NFL season — calmer early (Weeks 1–5), breezier mid-season, and higher chance of windy/torrential games late in the season & playoffs (making the 4 domes a real advantage). Wind also affects CPU sims.
+- **Full-League Schedule (16 Weeks):**
+  - Generated for all 16 teams at season start (every team plays once/week): **6 games** vs. same division (1H/1A each), **4 games** vs. other conference division (2H/2A), **6 games** vs. 6 of 8 other-conference teams (3H/3A).
+  - **Final 3 weeks** are all same-division games; max **2 Home or 2 Away games in a row**.
+  - Regular-season games can end in a **tie after 1 OT** (NFL-style).
+- **Playoffs & Superb Owl (Santa Fe):**
+  - **12 teams qualify** (top 6 per conference; 2 division winners per conference get a **First-Round Bye**).
+  - **Tiebreakers:** Head-to-head record, then point differential.
+  - **NFL Re-Seeding & Hosting:** Higher seed hosts (stadium theming + dome/weather); after Round 1, lowest remaining seed plays `#1`.
+  - **3 conference rounds** lead to the **Superb Owl** championship at a neutral site in **Santa Fe**.
+- **Weekly Wrap-Up, Stats & Season Hub:**
+  - **Weekly Wrap-Up:** Quick, skippable post-game summary showing all 7 CPU scores + top weekly stat highlights.
+  - **Season Hub:** Head-to-head next-game preview, **Schedule**, **Standings**, **Stats** (user team details + league rankings across QB pass/rush/TO, RB rush/TO, Receiving catches/yds/YAC/TO, Defense TO/yds allowed/pts allowed, Kicking), **Trophy Case**, and **Save & Exit**.
+- **Post-v1 Idea:**
+  - Mid-season mini-games/drills to upgrade specific position groups throughout the season.
+
 ### TBD / Backlog
 - **QB Scramble:** Allow the QB to tuck the ball and scramble past the LOS when receivers are covered or the pocket breaks down (distinct from RB RPO run, with slide vs. fight-for-yards fumble tradeoff).
-- **Full Season & Playoff Mode:** Multi-game season schedule leading into a 4-round Playoff bracket against opponents with distinct defensive identities (*Blitz-Heavy*, *No-Fly Zone*, *Run-Stuffer*, *Windy/Weather Stadiums*), tracking season standings, stats, and trophies.
 - **Interactive 3rd-Down Defense & Turnover Moments:** Tactical play-call matchups on key CPU 3rd/4th downs (*Stack Box* / *Blitz* / *Play Deep* against formation hints) plus non-timing-bar turnover mini-moments:
   - *Spatial "Jump the Route" INT:* Read CPU receiver routes + QB eye shift and click/tap the passing lane to intercept or deflect.
   - *Blitz Lane / Shed Read:* Read the O-line slide and pick Left / Bull Rush / Right gap for a sack or strip-sack.

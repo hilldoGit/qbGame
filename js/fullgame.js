@@ -127,6 +127,8 @@
     twoMinWarningDone = false,
     otState = null,
     wind = null,
+    quarterDuration = FULL_GAME.QUARTER_DURATION,
+    cpuDriveMod = null,
   }) {
     const baseProfile = DIFF_PROFILES[difficulty] || DIFF_PROFILES.easy;
 
@@ -138,13 +140,14 @@
       else if (quarter === 4) floorBoost = clockSec < 480 ? 0.78 : 0.55;
     }
 
+    const dm = cpuDriveMod || {};
     const profile = {
-      runMean: baseProfile.runMean + floorBoost * 2.2,
-      passCompProb: clamp(baseProfile.passCompProb + floorBoost * 0.14, 0.45, 0.86),
-      passMean: baseProfile.passMean + floorBoost * 3.0,
-      explosiveChance: clamp(baseProfile.explosiveChance + floorBoost * 0.08, 0.04, 0.28),
-      turnoverChance: Math.max(0.006, baseProfile.turnoverChance * (1 - floorBoost * 0.7)),
-      sackChance: Math.max(0.02, baseProfile.sackChance * (1 - floorBoost * 0.5)),
+      runMean: clamp(baseProfile.runMean + floorBoost * 2.2 + (dm.runMeanDelta || 0), 2.1, 7.2),
+      passCompProb: clamp(baseProfile.passCompProb + floorBoost * 0.14 + (dm.passCompDelta || 0), 0.42, 0.88),
+      passMean: clamp(baseProfile.passMean + floorBoost * 3.0 + (dm.passMeanDelta || 0), 5.5, 14.0),
+      explosiveChance: clamp(baseProfile.explosiveChance + floorBoost * 0.08 + (dm.explosiveDelta || 0), 0.03, 0.30),
+      turnoverChance: clamp(baseProfile.turnoverChance * (1 - floorBoost * 0.7) + (dm.turnoverDelta || 0), 0.005, 0.075),
+      sackChance: clamp(baseProfile.sackChance * (1 - floorBoost * 0.5) + (dm.sackDelta || 0), 0.015, 0.14),
       fgAccuracyBonus: baseProfile.fgAccuracyBonus + floorBoost * 0.04,
     };
 
@@ -236,7 +239,7 @@
       if (q === 1 || q === 3) {
         const prevQ = q;
         q += 1;
-        clk = FULL_GAME.QUARTER_DURATION;
+        clk = quarterDuration;
         twoMinDone = false;
         windFlips += 1;
         plays.push({
