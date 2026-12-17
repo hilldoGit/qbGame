@@ -346,13 +346,14 @@
       this._setupKick();
     }
 
-    openSingleKick({ kind = 'fg', kickYards = 33, yardLine = 25, wind = null, onComplete = null } = {}) {
+    openSingleKick({ kind = 'fg', kickYards = 33, yardLine = 25, wind = null, gameStats = null, onComplete = null } = {}) {
       if (!this.overlayEl) return;
       this.puntChallenge = null;
       this.singleKick = {
         kind, // 'fg' | 'pat' | 'punt'
         yardLine,
         wind: wind && wind.mode !== 'off' && wind.mph > 0 ? { ...wind } : null,
+        gameStats: gameStats ? { ...gameStats } : null,
         onComplete,
       };
       if (this.titleEl) {
@@ -857,6 +858,16 @@
 
         const isPat = this.singleKick.kind === 'pat';
         const isGood = f.outcome === 'GOOD';
+        if (this.singleKick.gameStats) {
+          if (isPat) {
+            this.singleKick.gameStats.patAtt += 1;
+            if (isGood) this.singleKick.gameStats.patMade += 1;
+          } else {
+            this.singleKick.gameStats.fgAtt += 1;
+            if (isGood) this.singleKick.gameStats.fgMade += 1;
+          }
+          this._syncScoreboard();
+        }
         this.phase = 'SINGLE_CONFIRM';
         this.flashColor = isGood ? '#22c55e' : '#ef4444';
         this.flashTimer = 0.45;
@@ -1138,7 +1149,9 @@
     }
 
     _syncScoreboard() {
+      const bestMetric = this.bestEl ? this.bestEl.closest('.cheer-metric') : null;
       if (this.puntChallenge) {
+        if (bestMetric) bestMetric.classList.remove('hidden');
         const pc = this.puntChallenge;
         if (this.distLabelEl) this.distLabelEl.textContent = 'PUNT';
         if (this.madeLabelEl) this.madeLabelEl.textContent = 'SCORE';
@@ -1152,9 +1165,11 @@
         return;
       }
 
+      // Hide "BEST" in FG / PAT / In-Game Punt views
+      if (bestMetric) bestMetric.classList.add('hidden');
+
       if (this.distLabelEl) this.distLabelEl.textContent = 'DIST';
       if (this.madeLabelEl) this.madeLabelEl.textContent = 'MADE';
-      if (this.bestLabelEl) this.bestLabelEl.textContent = 'BEST';
       if (this.distEl) {
         if (this.singleKick && this.singleKick.kind === 'punt') {
           const yd = Math.round(this.singleKick.yardLine);
@@ -1165,10 +1180,21 @@
         }
       }
       if (this.madeEl) {
-        this.madeEl.textContent = String(this.kicksMade);
-      }
-      if (this.bestEl) {
-        this.bestEl.textContent = this.bestYards > 0 ? `${this.bestYards} YD` : '--';
+        if (this.singleKick && this.singleKick.gameStats) {
+          const gs = this.singleKick.gameStats;
+          if (this.singleKick.kind === 'pat') {
+            this.madeLabelEl.textContent = 'GAME XP';
+            this.madeEl.textContent = `${gs.patMade}/${gs.patAtt} XP`;
+          } else if (this.singleKick.kind === 'fg') {
+            this.madeLabelEl.textContent = 'GAME FG';
+            this.madeEl.textContent = `${gs.fgMade}/${gs.fgAtt} FG`;
+          } else {
+            this.madeLabelEl.textContent = 'PUNTS';
+            this.madeEl.textContent = String(gs.punts || 0);
+          }
+        } else {
+          this.madeEl.textContent = String(this.kicksMade);
+        }
       }
     }
 

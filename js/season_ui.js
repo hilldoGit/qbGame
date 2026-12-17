@@ -31,7 +31,7 @@
       this.rootEl = document.getElementById('season-root');
       this.activeSlotId = null;
       this.slotData = null;
-      this.view = 'slots'; // slots | setup | setup_options | draft | draft_grade | hub | wrapup | season_end
+      this.view = 'slots'; // slots | setup | setup_options | draft | draft_grade | hub | game_summary | wrapup | season_end
       this.hubTab = 'matchup';
       this.statsSubTab = 'team'; // team | league
       this.leagueStatCat = 'passing'; // passing | rushing | receiving | defense | kicking
@@ -95,6 +95,7 @@
       else if (this.view === 'draft') this._renderDraft();
       else if (this.view === 'draft_grade') this._renderDraftGrade();
       else if (this.view === 'hub') this._renderHub();
+      else if (this.view === 'game_summary') this._renderGameSummary();
       else if (this.view === 'wrapup') this._renderWrapup();
       else if (this.view === 'season_end') this._renderSeasonEnd();
     }
@@ -120,12 +121,13 @@
             active.phase === 'playoffs'
               ? `PLAYOFFS • ${this._roundName(active.playoffs.round)}`
               : `WEEK ${active.currentWeek} OF 16`;
+          const inProgTag = active.inProgressGame ? ' • IN-GAME' : '';
           bodyHtml = `
             <div class="season-slot-active">
               <div class="season-slot-logo">${this.League.getTeamLogoSvg(team.id, 46)}</div>
               <div class="season-slot-meta">
                 <div class="season-slot-team">${escapeHtml(team.fullName)}</div>
-                <div class="season-slot-sub">${stageLabel} • ${rec} • ${active.quarterLengthMin}m QTR • ${active.difficulty.toUpperCase()}</div>
+                <div class="season-slot-sub">${stageLabel} • ${rec} • ${active.quarterLengthMin}m QTR • ${active.difficulty.toUpperCase()}${inProgTag}</div>
               </div>
             </div>`;
         }
@@ -913,7 +915,16 @@
           </div>
 
           <div class="h2h-actions">
-            <button type="button" class="season-btn primary big" data-action="play-game">PLAY GAME</button>
+            ${
+              season.inProgressGame && season.inProgressGame.gameId === game.id
+                ? `<button type="button" class="season-btn primary big" data-action="resume-game">RESUME GAME (${
+                    season.inProgressGame.snapshot.quarter <= 4
+                      ? `Q${season.inProgressGame.snapshot.quarter}`
+                      : 'OT'
+                  } • ${season.inProgressGame.snapshot.playerScore}–${season.inProgressGame.snapshot.cpuScore})</button>
+                   <button type="button" class="season-btn" data-action="play-game" title="Start this game over from kickoff">RESTART</button>`
+                : `<button type="button" class="season-btn primary big" data-action="play-game">PLAY GAME</button>`
+            }
             <button type="button" class="season-btn" data-action="sim-user-game" title="Simulate this week's game">SIM GAME</button>
           </div>
 
@@ -1246,9 +1257,19 @@
     }
 
     _bindHubBodyEvents(season) {
+      const resumeBtn = this.rootEl.querySelector('[data-action="resume-game"]');
+      if (resumeBtn) {
+        resumeBtn.addEventListener('click', () =>
+          this._launchUserSeasonGame(season, season.inProgressGame ? season.inProgressGame.snapshot : null)
+        );
+      }
       const playBtn = this.rootEl.querySelector('[data-action="play-game"]');
       if (playBtn) {
-        playBtn.addEventListener('click', () => this._launchUserSeasonGame(season));
+        playBtn.addEventListener('click', () => {
+          season.inProgressGame = null;
+          this._saveCurrentSlot();
+          this._launchUserSeasonGame(season, null);
+        });
       }
       const simUserBtn = this.rootEl.querySelector('[data-action="sim-user-game"]');
       if (simUserBtn) {
@@ -1288,7 +1309,7 @@
     // =========================================================================
     // 5. LAUNCHING & COMPLETING USER GAME + WEEKLY CPU SIMULATION WRAP-UP
     // =========================================================================
-    _launchUserSeasonGame(season) {
+    _launchUserSeasonGame(season, resumeSnapshot = null) {
       const game = this._getCurrentUserGame(season);
       if (!game || !global.qbGame) return;
 
@@ -1323,7 +1344,7 @@
 
       this.overlayEl.classList.add('hidden');
 
-      global.qbGame.startSeasonGame({
+      const ctx = {
         quarterDuration: season.quarterLengthMin * 60,
         isPlayoff: season.phase === 'playoffs',
         isSuperbOwl: Boolean(game.isSuperbOwl),
@@ -1332,6 +1353,14 @@
         userOffMod,
         cpuOffMod,
         theme,
+        onSaveProgress: (snap) => {
+          season.inProgressGame = {
+            gameId: game.id,
+            savedAt: Date.now(),
+            snapshot: snap,
+          };
+          this._saveCurrentSlot();
+        },
         onAbort: () => {
           this.overlayEl.classList.remove('hidden');
           const menuEl = document.getElementById('menu-overlay');
@@ -1342,7 +1371,13 @@
         onComplete: (res) => {
           this._finishUserGameAndSimRest(season, game, res);
         },
-      });
+      };
+
+      if (resumeSnapshot && typeof global.qbGame.resumeSeasonGame === 'function') {
+        global.qbGame.resumeSeasonGame(ctx, resumeSnapshot);
+      } else {
+        global.qbGame.startSeasonGame(ctx);
+      }
     }
 
     _simUserGame(season) {
@@ -1431,10 +1466,15 @@
         }
       }
 
+      season.inProgressGame = null;
       this._saveCurrentSlot();
+      const homeBox = isUserHome ? res.userBox : res.oppBox;
+      const awayBox = isUserHome ? res.oppBox : res.userBox;
       this.lastWrapup = {
         userGame: game,
         userTeamId: season.userTeamId,
+        userHomeBox: homeBox,
+        userAwayBox: awayBox,
         cpuResults,
         seasonFinished: season.phase === 'complete',
       };
@@ -1442,7 +1482,7 @@
       const menuEl = document.getElementById('menu-overlay');
       if (menuEl) menuEl.classList.add('hidden');
       this.overlayEl.classList.remove('hidden');
-      this.view = season.phase === 'complete' ? 'season_end' : 'wrapup';
+      this.view = 'game_summary';
       this.render();
     }
 
@@ -1516,6 +1556,97 @@
     }
 
     // =========================================================================
+    // 5b. POST-GAME TEAM-VS-TEAM STATS COMPARISON (BEFORE WEEKLY WRAP-UP)
+    // =========================================================================
+    _renderGameSummary() {
+      const w = this.lastWrapup;
+      if (!w || !w.userGame) {
+        this.view = w && w.seasonFinished ? 'season_end' : 'wrapup';
+        this.render();
+        return;
+      }
+
+      const g = w.userGame;
+      const awayTeam = this.League.getTeam(g.away);
+      const homeTeam = this.League.getTeam(g.home);
+      const aBox = w.userAwayBox || this.Engine.createEmptyTeamStats();
+      const hBox = w.userHomeBox || this.Engine.createEmptyTeamStats();
+      const isUserHome = g.home === w.userTeamId;
+      const myS = isUserHome ? g.homeScore : g.awayScore;
+      const opS = isUserHome ? g.awayScore : g.homeScore;
+      const outcome = myS > opS ? 'VICTORY!' : myS < opS ? 'DEFEAT' : 'TIE GAME';
+
+      const aTotalYds = (aBox.qbPassYards || 0) + (aBox.qbRushYards || 0) + (aBox.rbYards || 0);
+      const hTotalYds = (hBox.qbPassYards || 0) + (hBox.qbRushYards || 0) + (hBox.rbYards || 0);
+      const aRushYds = (aBox.rbYards || 0) + (aBox.qbRushYards || 0);
+      const hRushYds = (hBox.rbYards || 0) + (hBox.qbRushYards || 0);
+      const aRushAtt = (aBox.rbAtt || 0) + (aBox.qbRushAtt || 0);
+      const hRushAtt = (hBox.rbAtt || 0) + (hBox.qbRushAtt || 0);
+      const aTO = (aBox.qbInts || 0) + (aBox.qbFumbles || 0) + (aBox.rbFumbles || 0) + (aBox.recFumbles || 0);
+      const hTO = (hBox.qbInts || 0) + (hBox.qbFumbles || 0) + (hBox.rbFumbles || 0) + (hBox.recFumbles || 0);
+
+      const statRows = [
+        { label: 'TOTAL YARDS', a: `${aTotalYds}`, h: `${hTotalYds}` },
+        { label: 'PASSING (CMP/ATT)', a: `${aBox.qbComp}/${aBox.qbAtt}`, h: `${hBox.qbComp}/${hBox.qbAtt}` },
+        { label: 'PASSING YARDS', a: `${aBox.qbPassYards}`, h: `${hBox.qbPassYards}` },
+        { label: 'PASSING TDS', a: `${aBox.qbPassTds}`, h: `${hBox.qbPassTds}` },
+        { label: 'RECEIVING YAC', a: `${aBox.recYac}`, h: `${hBox.recYac}` },
+        { label: 'RUSHING (ATT • YDS)', a: `${aRushAtt} • ${aRushYds}`, h: `${hRushAtt} • ${hRushYds}` },
+        { label: 'RUSHING TDS', a: `${(aBox.rbTds || 0) + (aBox.qbRushTds || 0)}`, h: `${(hBox.rbTds || 0) + (hBox.qbRushTds || 0)}` },
+        { label: 'DEF TAKEAWAYS', a: `${aBox.defTurnovers}`, h: `${hBox.defTurnovers}` },
+        { label: 'TURNOVERS LOST', a: `${aTO}`, h: `${hTO}` },
+        { label: 'FIELD GOALS', a: `${aBox.fgMade}/${aBox.fgAtt}`, h: `${hBox.fgMade}/${hBox.fgAtt}` },
+        { label: 'EXTRA POINTS', a: `${aBox.patMade}/${aBox.patAtt}`, h: `${hBox.patMade}/${hBox.patAtt}` },
+      ];
+
+      const rowsHtml = statRows
+        .map(
+          (r) => `
+          <div class="box-comp-row">
+            <span class="box-comp-val left">${r.a}</span>
+            <span class="box-comp-lbl">${r.label}</span>
+            <span class="box-comp-val right">${r.h}</span>
+          </div>`
+        )
+        .join('');
+
+      this.rootEl.innerHTML = `
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">FINAL BOX SCORE${g.ot ? ' • OVERTIME' : ''}</div>
+            <h2 class="season-heading">${outcome}</h2>
+          </div>
+          <button class="season-btn primary" data-action="next-wrapup">
+            ${w.seasonFinished ? 'SUPERB OWL CEREMONY →' : 'WEEKLY WRAP-UP →'}
+          </button>
+        </div>
+
+        <div class="h2h-banner compact">
+          <div class="h2h-side">
+            ${this.League.getTeamLogoSvg(awayTeam.id, 52)}
+            <div class="h2h-team-name">${escapeHtml(awayTeam.fullName)}</div>
+            <div class="box-big-score">${g.awayScore}</div>
+          </div>
+          <div class="h2h-vs">FINAL</div>
+          <div class="h2h-side">
+            ${this.League.getTeamLogoSvg(homeTeam.id, 52)}
+            <div class="h2h-team-name">${escapeHtml(homeTeam.fullName)}</div>
+            <div class="box-big-score">${g.homeScore}</div>
+          </div>
+        </div>
+
+        <div class="season-hub-body">
+          <div class="box-comp-list">${rowsHtml}</div>
+        </div>
+      `;
+
+      this.rootEl.querySelector('[data-action="next-wrapup"]').addEventListener('click', () => {
+        this.view = w.seasonFinished ? 'season_end' : 'wrapup';
+        this.render();
+      });
+    }
+
+    // =========================================================================
     // 6. QUICK SKIPPABLE WEEKLY CPU WRAP-UP
     // =========================================================================
     _renderWrapup() {
@@ -1546,21 +1677,31 @@
           </div>`;
       }
 
-      // Compute top weekly CPU stat highlights
+      // Compute top weekly stat highlights across ALL games (including the user's game!)
       let bestPass = null;
       let bestRush = null;
       let biggestMargin = null;
-      for (const c of w.cpuResults) {
+      const allWeekGames = w.cpuResults.slice();
+      if (w.userGame && w.userHomeBox && w.userAwayBox) {
+        allWeekGames.push({
+          game: w.userGame,
+          homeBox: w.userHomeBox,
+          awayBox: w.userAwayBox,
+        });
+      }
+      for (const c of allWeekGames) {
         const pairs = [
           { id: c.game.home, box: c.homeBox },
           { id: c.game.away, box: c.awayBox },
         ];
         for (const p of pairs) {
-          if (!bestPass || p.box.qbPassYards > bestPass.yds) {
-            bestPass = { id: p.id, yds: p.box.qbPassYards, tds: p.box.qbPassTds };
+          if (!bestPass || (p.box.qbPassYards || 0) > bestPass.yds) {
+            bestPass = { id: p.id, yds: p.box.qbPassYards || 0, tds: p.box.qbPassTds || 0 };
           }
-          if (!bestRush || p.box.rbYards > bestRush.yds) {
-            bestRush = { id: p.id, yds: p.box.rbYards, tds: p.box.rbTds };
+          const rushYds = (p.box.rbYards || 0) + (p.box.qbRushYards || 0);
+          const rushTds = (p.box.rbTds || 0) + (p.box.qbRushTds || 0);
+          if (!bestRush || rushYds > bestRush.yds) {
+            bestRush = { id: p.id, yds: rushYds, tds: rushTds };
           }
         }
         const margin = Math.abs(c.game.homeScore - c.game.awayScore);

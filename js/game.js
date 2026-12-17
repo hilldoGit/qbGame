@@ -1014,6 +1014,9 @@
 
     _showMenu() {
       const abortedSeason = this.state.seasonContext;
+      if (abortedSeason && this.state.mode === 'full' && this.state.full && this.state.phase !== 'GAME_OVER') {
+        this._saveFullGame();
+      }
       this.state.seasonContext = null;
       this.state.seasonTheme = null;
       this.state.phase = 'MENU';
@@ -1266,7 +1269,10 @@
       this._initSessionWind();
 
       if (this.state.mode === 'full') {
-        if (global.QBFullGame) global.QBFullGame.FullGameStorage.clear();
+        if (!this.state.seasonContext && global.QBFullGame) {
+          global.QBFullGame.FullGameStorage.clear();
+        }
+        this.state.phase = 'PRE_SNAP';
         this._initFullGameState();
         this._updateHUD();
         this._startFullCoinToss(false);
@@ -4686,12 +4692,9 @@
       };
     }
 
-    _saveFullGame() {
-      if (this.state.seasonContext) return;
-      if (this.state.mode !== 'full' || !this.state.full || !global.QBFullGame) return;
-      if (this.state.phase === 'GAME_OVER' || this.state.phase === 'MENU') return;
+    _buildFullGameSnapshot() {
       const f = this.state.full;
-      global.QBFullGame.FullGameStorage.save({
+      return {
         difficulty: this.state.difficulty,
         weatherMode: this.state.weatherMode,
         routeLinesMode: this.state.routeLinesMode,
@@ -4706,6 +4709,7 @@
         audiblesRemaining: this.state.audiblesRemaining,
         turnScores: this.state.turnScores.slice(-200),
         quarter: f.quarter,
+        quarterDuration: f.quarterDuration || FULL_GAME.QUARTER_DURATION,
         clockSec: f.clockSec,
         clockRunning: f.clockRunning,
         twoMinWarningDone: f.twoMinWarningDone,
@@ -4720,7 +4724,28 @@
         cpuStartYard: f.cpuStartYard,
         ot: { ...f.ot },
         stats: { ...f.stats },
-      });
+      };
+    }
+
+    _saveFullGame() {
+      if (this.state.mode !== 'full' || !this.state.full) return;
+      if (this.state.phase === 'GAME_OVER' || this.state.phase === 'MENU') return;
+      const snap = this._buildFullGameSnapshot();
+      if (this.state.seasonContext) {
+        if (typeof this.state.seasonContext.onSaveProgress === 'function') {
+          this.state.seasonContext.onSaveProgress(snap);
+        }
+        return;
+      }
+      if (!global.QBFullGame) return;
+      global.QBFullGame.FullGameStorage.save(snap);
+    }
+
+    resumeSeasonGame(seasonCtx, snap) {
+      if (!seasonCtx || !snap) return;
+      this.state.seasonContext = seasonCtx;
+      this.state.seasonTheme = seasonCtx.theme || null;
+      this._restoreFullGameFromSnapshot(snap);
     }
 
     _resumeSavedFullGame() {
@@ -4730,7 +4755,12 @@
         this._syncResumeBox();
         return;
       }
+      this.state.seasonContext = null;
+      this.state.seasonTheme = null;
+      this._restoreFullGameFromSnapshot(snap);
+    }
 
+    _restoreFullGameFromSnapshot(snap) {
       this.menuOverlayEl.classList.add('hidden');
       this.endOverlayEl.classList.add('hidden');
       if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
@@ -4754,7 +4784,7 @@
       this.qb.x = snap.qbX ?? DEFAULT_QB.x;
       this.qb.y = DEFAULT_QB.y;
       this.state.turn = snap.turn ?? 1;
-      this.state.audiblesRemaining = snap.audiblesRemaining ?? FULL_GAME.AUDIBLES_PER_DRIVE;
+      this.state.audiblesRemaining = snap.audiblesRemaining ?? FULL_GAME.AUDIBLES_PER_PLAY;
       this.state.turnScores = Array.isArray(snap.turnScores) ? snap.turnScores : [];
       this.state.score = snap.playerScore || 0;
       this.state.hurryUp = null;
@@ -4763,7 +4793,8 @@
       this._initFullGameState();
       const f = this.state.full;
       f.quarter = snap.quarter ?? 1;
-      f.clockSec = snap.clockSec ?? FULL_GAME.QUARTER_DURATION;
+      f.quarterDuration = snap.quarterDuration ?? f.quarterDuration;
+      f.clockSec = snap.clockSec ?? f.quarterDuration;
       f.clockRunning = Boolean(snap.clockRunning);
       f.twoMinWarningDone = Boolean(snap.twoMinWarningDone);
       f.playerScore = snap.playerScore ?? 0;
@@ -4781,6 +4812,8 @@
       this._updateHUD();
       if (f.awaitingAction === 'pat_choice') {
         this._showFullPatModal();
+      } else if (f.awaitingAction === 'kickoff_choice') {
+        this._showPlayerKickoffModal();
       } else if (f.awaitingAction === 'cpu_drive' || f.possession === 'cpu') {
         this._startCpuDrive(f.cpuStartYard);
       } else if (f.awaitingAction === '4th_down' || (this.state.down === 4 && !f.isTwoPtAttempt)) {
@@ -4882,7 +4915,7 @@
               onClick: () => {
                 this._hideDecisionModal();
                 if (!isOt) this.state.full.firstHalfReceiver = 'cpu';
-                this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
+                this._showPlayerKickoffModal();
               },
             },
           ],
@@ -4907,7 +4940,7 @@
                   this.state.full.firstHalfReceiver = cpuReceives ? 'cpu' : 'player';
                 }
                 if (cpuReceives) {
-                  this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
+                  this._showPlayerKickoffModal();
                 } else {
                   this._startPlayerFullDrive(FULL_GAME.KICKOFF_YARD_LINE);
                 }
@@ -5058,6 +5091,13 @@
         kickYards: FULL_GAME.PAT_DISTANCE_YDS,
         yardLine: 85,
         wind: this.state.wind,
+        gameStats: {
+          fgMade: f.stats.playerFgMade,
+          fgAtt: f.stats.playerFgAtt,
+          patMade: f.stats.playerPatMade,
+          patAtt: Math.max(0, f.stats.playerPatAtt - 1),
+          punts: f.stats.playerPunts,
+        },
         onComplete: (res) => {
           if (res && res.good) {
             f.playerScore += 1;
@@ -5089,6 +5129,13 @@
         kickYards: fgDist,
         yardLine: this.state.yardLine,
         wind: this.state.wind,
+        gameStats: {
+          fgMade: f.stats.playerFgMade,
+          fgAtt: Math.max(0, f.stats.playerFgAtt - 1),
+          patMade: f.stats.playerPatMade,
+          patAtt: f.stats.playerPatAtt,
+          punts: f.stats.playerPunts,
+        },
         onComplete: (res) => {
           // Burn ~5s for the FG snap/flight
           f.clockSec = Math.max(0, f.clockSec - 5);
@@ -5782,7 +5829,84 @@
         });
         return;
       }
-      this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
+      this._showPlayerKickoffModal();
+    }
+
+    _showPlayerKickoffModal() {
+      const f = this.state.full;
+      if (!f) return;
+      f.clockRunning = false;
+      f.awaitingAction = 'kickoff_choice';
+      if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      this._saveFullGame();
+
+      const qLabel = f.quarter <= 4 ? `Q${f.quarter}` : 'OT';
+      this._showDecisionModal({
+        kicker: `${qLabel} ${formatClock(f.clockSec)}  •  YOU ${f.playerScore} – ${f.cpuScore} CPU`,
+        title: 'KICKOFF — DECLARE PLAY',
+        desc: 'Choose a standard kickoff (CPU starts at OWN 25) or declare an Onside Kick (~5% chance to recover near midfield; failure gives CPU prime field position).',
+        buttons: [
+          {
+            label: 'STANDARD KICKOFF (CPU AT OWN 25)',
+            primary: true,
+            onClick: () => {
+              f.awaitingAction = null;
+              this._hideDecisionModal();
+              this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
+            },
+          },
+          {
+            label: 'DECLARE ONSIDE KICK (~5% RECOVERY)',
+            primary: false,
+            onClick: () => {
+              f.awaitingAction = null;
+              this._hideDecisionModal();
+              this._attemptPlayerOnsideKick();
+            },
+          },
+        ],
+      });
+    }
+
+    _attemptPlayerOnsideKick() {
+      const f = this.state.full;
+      if (!f) return;
+      const recovered = Math.random() < 0.05;
+      if (recovered) {
+        const recYard = 45 + Math.floor(Math.random() * 4); // OWN 45-48
+        this._showDecisionModal({
+          kicker: 'ONSIDE KICK ATTEMPTED!',
+          title: 'ONSIDE KICK RECOVERED!!',
+          desc: `Your hands team dives on the loose ball! YOU retain possession at ${formatYardLine(recYard)}!`,
+          buttons: [
+            {
+              label: `TAKE THE FIELD AT ${formatYardLine(recYard)}`,
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                this._startPlayerFullDrive(recYard);
+              },
+            },
+          ],
+        });
+      } else {
+        const cpuRecYard = 52 + Math.floor(Math.random() * 5); // CPU starts at OPP 44-48
+        this._showDecisionModal({
+          kicker: 'ONSIDE KICK ATTEMPTED!',
+          title: 'ONSIDE KICK FAILED',
+          desc: `CPU hands team cleanly recovers the onside kick! CPU takes over in prime territory at ${formatYardLine(cpuRecYard)}.`,
+          buttons: [
+            {
+              label: `DEFEND CPU AT ${formatYardLine(cpuRecYard)}`,
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                this._startCpuDrive(cpuRecYard);
+              },
+            },
+          ],
+        });
+      }
     }
 
     _checkFullOtAfterPlayerEmpty() {
@@ -5868,7 +5992,7 @@
                 if (secondHalfReceiver === 'player') {
                   this._startPlayerFullDrive(FULL_GAME.KICKOFF_YARD_LINE);
                 } else {
-                  this._startCpuDrive(FULL_GAME.KICKOFF_YARD_LINE);
+                  this._showPlayerKickoffModal();
                 }
               },
             },
@@ -6405,6 +6529,54 @@
 
       if (sim.halfEnded || sim.gameEnded || f.clockSec <= 0) {
         this._handleFullQuarterExpired();
+        return;
+      }
+
+      // Situational CPU Onside Kick when trailing late in Q4 after scoring
+      const cpuJustScored = sim.outcome === 'TOUCHDOWN' || sim.outcome === 'FG_GOOD';
+      const cpuTrailingLate =
+        cpuJustScored &&
+        f.quarter === 4 &&
+        f.clockSec <= 180 &&
+        f.playerScore > f.cpuScore &&
+        f.playerScore - f.cpuScore <= 10;
+      if (cpuTrailingLate) {
+        const cpuRecovered = Math.random() < 0.05;
+        if (cpuRecovered) {
+          const cpuRecYard = 45 + Math.floor(Math.random() * 4);
+          this._showDecisionModal({
+            kicker: 'CPU DECLARES ONSIDE KICK!',
+            title: 'CPU RECOVERS ONSIDE KICK!',
+            desc: `Trailing late in Q4, CPU attempted an onside kick and RECOVERED at ${formatYardLine(cpuRecYard)}!`,
+            buttons: [
+              {
+                label: `DEFEND CPU AT ${formatYardLine(cpuRecYard)}`,
+                primary: true,
+                onClick: () => {
+                  this._hideDecisionModal();
+                  this._startCpuDrive(cpuRecYard);
+                },
+              },
+            ],
+          });
+        } else {
+          const playerRecYard = 52 + Math.floor(Math.random() * 5);
+          this._showDecisionModal({
+            kicker: 'CPU DECLARES ONSIDE KICK!',
+            title: 'YOU RECOVER THE ONSIDE KICK!',
+            desc: `Trailing late in Q4, CPU attempted an onside kick — your hands team secured it at ${formatYardLine(playerRecYard)}!`,
+            buttons: [
+              {
+                label: `TAKE OVER AT ${formatYardLine(playerRecYard)}`,
+                primary: true,
+                onClick: () => {
+                  this._hideDecisionModal();
+                  this._startPlayerFullDrive(playerRecYard);
+                },
+              },
+            ],
+          });
+        }
         return;
       }
 

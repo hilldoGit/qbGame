@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '3.01',
+    VERSION: '3.1',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
