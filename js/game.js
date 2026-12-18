@@ -263,6 +263,8 @@
         run: null,
         shortPassStreak: 0,
         runStreak: 0,
+        recentPlayTendencies: [],
+        currentPlayDepth: 'medium',
         targetPoint: null,
         hoverPoint: null,
         throwCharge: null, // { startTime, x, y, loft }
@@ -1256,6 +1258,7 @@
       this.state.turnScores = [];
       this.state.shortPassStreak = 0;
       this.state.runStreak = 0;
+      this.state.recentPlayTendencies = [];
       this.state.rb = null;
       this.state.run = null;
       this.playQueue = [];
@@ -1404,6 +1407,46 @@
         return play;
       }
 
+      const isTwoPt = Boolean(
+        this.state.mode === 'full' && this.state.full && this.state.full.isTwoPtAttempt
+      );
+
+      // 2-Minute Drill (standalone mode or Full Game under 2:00 when not protecting a Q4 lead):
+      // Only call medium and long plays with 4 receivers.
+      if (!isTwoPt && this._isTwoMinPassDrillActive()) {
+        const fourRecMedLong = PLAYBOOK.filter(
+          (p) =>
+            !p.goalLine &&
+            (p.receivers || []).length >= 4 &&
+            this._getPlayDepthCategory(p) !== 'short'
+        );
+        if (fourRecMedLong.length > 0) {
+          let pool = requiredFormation
+            ? fourRecMedLong.filter((p) => p.formation === requiredFormation)
+            : fourRecMedLong;
+          if (pool.length === 0) pool = fourRecMedLong;
+          const fresh = pool.filter((p) => p.id !== this.lastPlayId);
+          const pickFrom = fresh.length > 0 ? fresh : pool;
+          const play = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+          this.lastPlayId = play.id;
+          return play;
+        }
+      }
+
+      // Winning in Q4 under 2:00 ("4-minute offense"): favor heavy run-friendly personnel
+      if (!isTwoPt && !requiredFormation && this._isFourMinuteRunMode()) {
+        const heavyPool = PLAYBOOK.filter(
+          (p) => p.formation === '2WR_2TE' || p.goalLine
+        );
+        if (heavyPool.length > 0 && Math.random() < 0.8) {
+          const fresh = heavyPool.filter((p) => p.id !== this.lastPlayId);
+          const pickFrom = fresh.length > 0 ? fresh : heavyPool;
+          const play = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+          this.lastPlayId = play.id;
+          return play;
+        }
+      }
+
       if (requiredFormation) {
         const matching = PLAYBOOK.filter(
           (p) => p.formation === requiredFormation && p.id !== this.lastPlayId
@@ -1421,9 +1464,6 @@
 
       // Dedicated Goal-Line / Short-Yardage play selection inside the 5 or on 2-pt conversions
       const isDrive = this.state.mode === 'drill' || this.state.mode === 'full';
-      const isTwoPt = Boolean(
-        this.state.mode === 'full' && this.state.full && this.state.full.isTwoPtAttempt
-      );
       if (!requiredFormation && isDrive) {
         const goalLinePool = PLAYBOOK.filter((p) => p.goalLine);
         if (
@@ -1462,6 +1502,53 @@
       const play = this.playQueue.shift();
       this.lastPlayId = play.id;
       return play;
+    }
+
+    _computeFrontAnticipation(playSpec, sMod) {
+      const diffId = this.state.difficulty;
+      if (diffId === 'no_defense') {
+        return { anticipationChance: 0, cutReactBaseSec: 0.35 };
+      }
+      let chance = diffId === 'hard' ? 0.20 : diffId === 'medium' ? 0.13 : 0.08;
+      const cutReactBaseSec = diffId === 'hard' ? 0.22 : diffId === 'medium' ? 0.28 : 0.35;
+
+      const hist = this.state.recentPlayTendencies || [];
+      const curDepth = this._getPlayDepthCategory(playSpec);
+      const curForm = playSpec ? playSpec.formation : null;
+      const curId = playSpec ? playSpec.id : null;
+
+      // Repeating the exact same play lets defenders jump the break
+      const recent6 = hist.slice(-6);
+      const samePlayCount = curId ? recent6.filter((h) => h.playId === curId).length : 0;
+      if (samePlayCount > 0) {
+        chance += Math.min(0.30, samePlayCount * 0.15);
+      }
+
+      // Predictable route depth tendencies (e.g., repeatedly calling short or deep routes)
+      const recent5 = hist.slice(-5);
+      const sameDepthCount = recent5.filter((h) => h.depth === curDepth).length;
+      if (sameDepthCount >= 3) {
+        chance += Math.min(0.20, (sameDepthCount - 2) * 0.075);
+      }
+      if (curDepth === 'short' && (this.state.shortPassStreak || 0) >= 2) {
+        chance += 0.09;
+      }
+
+      // Predictable formation usage
+      const sameFormCount = curForm ? recent5.filter((h) => h.formation === curForm).length : 0;
+      if (sameFormCount >= 4) {
+        chance += 0.06;
+      }
+
+      // Season CB quality gently nudges route anticipation
+      if (sMod && typeof sMod.cbTightnessMult === 'number') {
+        chance += clamp((1 - sMod.cbTightnessMult) * 0.32, -0.07, 0.09);
+      }
+
+      return {
+        anticipationChance: clamp(chance, 0.04, 0.58),
+        cutReactBaseSec,
+      };
     }
 
     _rollCoverageTier(probs) {
@@ -1725,6 +1812,7 @@
                 : isFront
                   ? 5.2
                   : 3.2;
+              const frontRead = isFront ? this._computeFrontAnticipation(playSpec, sMod) : null;
               defenders.push(
                 new Defender({
                   id: `def-${idx}-y`,
@@ -1734,6 +1822,8 @@
                   offsetYds: DEFENSE.YELLOW_OFFSET_YDS * (sMod ? sMod.cbTightnessMult : 1),
                   startX: wr.x + (Math.random() - 0.5) * 1.0,
                   startY,
+                  anticipationChance: frontRead ? frontRead.anticipationChance : undefined,
+                  cutReactBaseSec: frontRead ? frontRead.cutReactBaseSec : undefined,
                 })
               );
             }
@@ -1762,6 +1852,7 @@
               if (tryPress) {
                 wr.pressOutcome = 'jammed';
               }
+              const redFrontRead = this._computeFrontAnticipation(playSpec, sMod);
               defenders.push(
                 new Defender({
                   id: `def-${idx}-r-front`,
@@ -1771,6 +1862,8 @@
                   offsetYds: DEFENSE.RED_FRONT_OFFSET_YDS,
                   startX: clamp(wr.x + (Math.random() - 0.5) * 3.0, 2, FIELD.WIDTH - 2),
                   startY: Math.min(playableTopY - 2, 10.5 + Math.random() * 3.0),
+                  anticipationChance: redFrontRead.anticipationChance,
+                  cutReactBaseSec: redFrontRead.cutReactBaseSec,
                 })
               );
               defenders.push(
@@ -1983,6 +2076,7 @@
       }
       this.state.playName = playData.playSpec.name;
       this.state.playFormation = playData.playSpec.formation || null;
+      this.state.currentPlayDepth = this._getPlayDepthCategory(playData.playSpec);
       this.state.ball = null;
       this.state.yac = null;
       this.state.rb = playData.rb || null;
@@ -2132,6 +2226,7 @@
         defStates,
         laserState,
         newLosY: adv.nextYardLine - oldYardLine,
+        settleTimer: GAME.DRILL_HURRY_UP_SET_DELAY_SEC || 2.0,
         qbTarget: { x: adv.nextQbX, y: adv.nextYardLine - oldYardLine + DEFAULT_QB.y },
         wrTargets: nextPlay.receivers.map((wr) => ({
           x: wr._huTargetAbsX,
@@ -2181,10 +2276,18 @@
         if (!arrived) allWrsArrived = false;
       }
 
-      // Defenders hustle slightly slower than offense so deep/cross-field defenders can get caught out of position
+      // Defenders hustle back at up to their actual run speed (never faster!):
+      // offside defenders (especially blitzers) sprint at full run speed to get back onside,
+      // while onside defenders hustle briskly so far-away players can still be caught out of position.
       for (const ds of hu.defStates) {
         const pt = { x: ds.absX, y: ds.absY };
-        moveAbs(pt, ds.targetAbsX, ds.targetAbsY, GAME.DRILL_HURRY_UP_SPEED * 0.90);
+        const maxRunSpeed = ds.def.speed || DEFENSE.ZONE_LB_SPEED;
+        const isOffside =
+          ds.absY < hu.targetYardLine + (ds.def.behavior === 'blitz' ? 2.2 : 0.9);
+        const defHustleSpeed = isOffside
+          ? maxRunSpeed
+          : Math.min(maxRunSpeed, maxRunSpeed * 0.78);
+        moveAbs(pt, ds.targetAbsX, ds.targetAbsY, defHustleSpeed);
         ds.absX = pt.x;
         ds.absY = pt.y;
       }
@@ -2236,6 +2339,10 @@
 
       const scrollSettled = Math.abs(hu.targetYardLine - curYL) <= 0.12;
       if (qbArrived && allWrsArrived && scrollSettled) {
+        if (hu.settleTimer > 0) {
+          hu.settleTimer = Math.max(0, hu.settleTimer - dt);
+          return;
+        }
         // Offense is set — keep defenders & Laser Robot at their actual hustled spots (zero popping!)
         this.state.yardLine = hu.targetYardLine;
         this.state.down = hu.adv.nextDown;
@@ -2754,15 +2861,16 @@
         diffId === 'no_defense' ? 0.75 : diffId === 'easy' ? 0.90 : diffId === 'hard' ? 1.24 : 1.06;
 
       // Box density controls how forgiving the break-tackle timing window is
-      const effectiveLoad = lane.load + (timedOut ? 0.65 : 0);
+      const isFourMinRun = !run.isScramble && this._isFourMinuteRunMode();
+      const effectiveLoad = (lane.load + (timedOut ? 0.65 : 0)) * (isFourMinRun ? 0.8 : 1.0);
       const isLight = effectiveLoad < 1.05;
       const isStacked = effectiveLoad >= 2.25;
       run.boxLabel = isLight ? 'OPEN LANE!' : isStacked ? 'STACKED BOX!' : 'BALANCED BOX';
 
-      const loadWidthMult = isLight ? 1.04 : isStacked ? 0.52 : 0.84;
+      const loadWidthMult = (isLight ? 1.04 : isStacked ? 0.52 : 0.84) * (isFourMinRun ? 1.18 : 1.0);
       run.sweetSpot = 0.42 + Math.random() * 0.16;
-      run.greenHalf = clamp(0.048 * diffWidth * loadWidthMult, 0.022, 0.072);
-      run.yellowHalf = clamp(0.145 * diffWidth * loadWidthMult, 0.075, 0.195);
+      run.greenHalf = clamp(0.048 * diffWidth * loadWidthMult, 0.022, 0.085);
+      run.yellowHalf = clamp(0.145 * diffWidth * loadWidthMult, 0.075, 0.22);
       run.meterSpeed = RPO.METER_BASE_SPEED * diffSpeed * (0.94 + Math.min(2.6, effectiveLoad) * 0.14);
       run.meterPos = 0.02;
       run.meterDir = 1;
@@ -2888,6 +2996,13 @@
 
       if (isScramble && !isHugeBreakaway && diffId !== 'no_defense') {
         rawYards = rawYards > 0 ? rawYards * 0.86 : rawYards - 0.5;
+      }
+
+      // Winning in Q4 under 2:00: heavy run-blocking personnel gears plays toward successful runs
+      if (!isScramble && !isHugeBreakaway && this._isFourMinuteRunMode()) {
+        if (tier === 'GREEN') rawYards += randRange(1.5, 2.8);
+        else if (tier === 'YELLOW') rawYards += randRange(1.2, 2.2);
+        else rawYards += 1.0;
       }
 
       const sRunMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
@@ -3112,6 +3227,7 @@
         this._resolveTurn({
           type: 'FUMBLE',
           label: 'FUMBLE! LOST!',
+          isScramble: Boolean(run.isScramble),
           points: SCORING.INTERCEPTION_PENALTY,
           impactPoint,
           breakdown: { yards: yardsGained },
@@ -3158,6 +3274,7 @@
       this._resolveTurn({
         type: 'RUN',
         label,
+        isScramble,
         isTouchdown,
         outOfBounds,
         points: totalPts,
@@ -3237,7 +3354,16 @@
       this.state.throwCharge = null;
       this.state.resultTimestamp = performance.now();
 
-      // Track offensive tendencies for adaptive safety AI
+      // Track offensive tendencies for adaptive safety AI & front-defender anticipation
+      if (!this.state.recentPlayTendencies) this.state.recentPlayTendencies = [];
+      this.state.recentPlayTendencies.push({
+        playId: this.lastPlayId,
+        formation: this.state.playFormation,
+        depth: this.state.currentPlayDepth || 'medium',
+      });
+      if (this.state.recentPlayTendencies.length > 8) {
+        this.state.recentPlayTendencies.shift();
+      }
       if (result.type === 'RUN') {
         const runYds = result.breakdown ? result.breakdown.yards : 0;
         this.state.shortPassStreak = 0;
@@ -3730,7 +3856,7 @@
 
       if (this.state.phase === 'PRE_SNAP') {
         // Any defenders or Laser Robot still scrambling after a hurry-up keep hustling into position
-        const hustleSpeed = GAME.DRILL_HURRY_UP_SPEED * 0.90;
+        // (never exceeding their actual run speed; offside defenders sprint urgently to get onside)
         for (const def of this.state.defenders) {
           if (def._preSnapTarget) {
             const dx = def._preSnapTarget.x - def.x;
@@ -3741,6 +3867,11 @@
               def.y = def._preSnapTarget.y;
               def._preSnapTarget = null;
             } else {
+              const maxRunSpeed = def.speed || DEFENSE.ZONE_LB_SPEED;
+              const isOffside = def.y < (def.behavior === 'blitz' ? 2.2 : 0.9);
+              const hustleSpeed = isOffside
+                ? maxRunSpeed
+                : Math.min(maxRunSpeed, maxRunSpeed * 0.85);
               const step = Math.min(dist, hustleSpeed * dt);
               def.x += (dx / dist) * step;
               def.y += (dy / dist) * step;
@@ -4688,6 +4819,7 @@
           cpuTds: 0,
           cpuFgs: 0,
           cpuTurnovers: 0,
+          cpuSacks: 0,
         },
       };
     }
@@ -4833,6 +4965,25 @@
       );
     }
 
+    _isFourMinuteRunMode() {
+      const f = this.state.full;
+      if (this.state.mode !== 'full' || !f) return false;
+      return (
+        f.quarter === 4 &&
+        f.clockSec <= FULL_GAME.TWO_MIN_WARNING &&
+        f.playerScore > f.cpuScore
+      );
+    }
+
+    _isTwoMinPassDrillActive() {
+      if (this.state.mode === 'drill') return true;
+      return (
+        this.state.mode === 'full' &&
+        this._isFullHurryUpWindow() &&
+        !this._isFourMinuteRunMode()
+      );
+    }
+
     _flipQuarterWind() {
       const w = this.state.wind;
       if (!w || w.mode === 'off') return;
@@ -4963,6 +5114,7 @@
       this.state.audiblesRemaining = FULL_GAME.AUDIBLES_PER_PLAY;
       this.state.shortPassStreak = 0;
       this.state.runStreak = 0;
+      this.state.recentPlayTendencies = [];
       this.qb.x = DEFAULT_QB.x;
       this.qb.y = DEFAULT_QB.y;
       this._setupTurn(false);
@@ -5220,7 +5372,13 @@
       if (this.state.mode !== 'full' || !this.state.full || this.state.phase !== 'PRE_SNAP') return;
       const f = this.state.full;
       if (f.isTwoPtAttempt) return;
+      const prevYard = this.state.yardLine;
       this.state.yardLine = Math.max(1, this.state.yardLine - FULL_GAME.KNEEL_YARD_LOSS);
+      const kneelDelta = this.state.yardLine - prevYard;
+      f.stats.playerRushAtt = (f.stats.playerRushAtt || 0) + 1;
+      f.stats.playerRushYards = (f.stats.playerRushYards || 0) + kneelDelta;
+      f.stats.playerQbRushAtt = (f.stats.playerQbRushAtt || 0) + 1;
+      f.stats.playerQbRushYards = (f.stats.playerQbRushYards || 0) + kneelDelta;
       this.state.yardsToGo += FULL_GAME.KNEEL_YARD_LOSS;
       this.state.down += 1;
 
@@ -6433,8 +6591,8 @@
         div.dataset.tone = play.tone || 'neutral';
         const qLbl = play.quarterAfter <= 4 ? `Q${play.quarterAfter}` : 'OT';
         div.innerHTML = `<span>${play.text}</span><span class="cpu-play-time">${qLbl} ${formatClock(play.clockAfter)}</span>`;
-        this.cpuDriveLogEl.appendChild(div);
-        this.cpuDriveLogEl.scrollTop = this.cpuDriveLogEl.scrollHeight;
+        this.cpuDriveLogEl.prepend(div);
+        this.cpuDriveLogEl.scrollTop = 0;
       }
     }
 
@@ -6505,6 +6663,7 @@
         f.stats.cpuTds += sim.cpuStatsDelta.tds;
         f.stats.cpuFgs += sim.cpuStatsDelta.fgs;
         f.stats.cpuTurnovers += sim.cpuStatsDelta.turnovers;
+        f.stats.cpuSacks = (f.stats.cpuSacks || 0) + (sim.cpuStatsDelta.sacks || 0);
       }
       this._updateHUD();
 
@@ -6616,7 +6775,7 @@
           defTurnovers: f.stats.cpuTurnovers || 0,
           defYardsAllowed: f.stats.cpuYards || 0,
           defPointsAllowed: f.cpuScore,
-          defSacks: 0,
+          defSacks: f.stats.cpuSacks || 0,
           fgMade: f.stats.playerFgMade || 0,
           fgAtt: f.stats.playerFgAtt || 0,
           patMade: f.stats.playerPatMade || 0,

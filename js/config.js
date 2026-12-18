@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '3.1',
+    VERSION: '3.2',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -30,8 +30,9 @@
     DRILL_START_YARD: 20,        // Starting yard line for each 2-Min Drill drive
     DRILL_GOAL_LINE_YARD: 100,   // Goal line yardage (100 = opponent's 0)
     DRILL_END_ZONE_DEPTH: 10,    // Standard 10-yard end zone depth
-    DRILL_HURRY_UP_SPEED: 3.75,  // Yards/sec players hustle to the new LOS in bounds (2x reset time)
-    DRILL_HURRY_UP_TIME_SCALE: 2.4, // Fast-forward multiplier for both hurry-up movement & clock
+    DRILL_HURRY_UP_SPEED: 3.35,  // Yards/sec offense jogs to the new LOS in bounds
+    DRILL_HURRY_UP_SET_DELAY_SEC: 2.2, // Extra game seconds for ball spot & offense getting set
+    DRILL_HURRY_UP_TIME_SCALE: 4.5, // Fast-forward multiplier for both hurry-up movement & clock
     ROUTE_FADE_DELAY_SEC: 1.0,   // Seconds after snap before fading play lines disappear
     ROUTE_FADE_DURATION_SEC: 0.45, // Smooth fade-out duration in seconds
     SIDELINE_CLOCK_STOP_YDS: 4.5,// Distance from sideline that stops the clock on a catch

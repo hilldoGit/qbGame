@@ -166,6 +166,7 @@
     let totalYards = 0;
     let driveElapsedSec = 0;
     let playCount = 0;
+    let sacks = 0;
     let pointsScored = 0;
     let playerPointsScored = 0;
     let outcome = 'PUNT';
@@ -480,6 +481,7 @@
       } else if (preferPass) {
         const passRoll = Math.random();
         if (passRoll < profile.sackChance) {
+          sacks += 1;
           gained = -Math.round(randRange(4, 8));
           desc = `SACKED for ${gained} yds!`;
           tone = 'good';
@@ -680,6 +682,7 @@
         tds: outcome === 'TOUCHDOWN' ? 1 : 0,
         fgs: outcome === 'FG_GOOD' ? 1 : 0,
         turnovers: outcome === 'TURNOVER' ? 1 : 0,
+        sacks,
       },
     };
   }

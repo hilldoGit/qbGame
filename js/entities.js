@@ -412,7 +412,7 @@
         opts.speed ||
         (this.receiver
           ? Math.max(8.8, this.receiver.speed * 1.08)
-          : this.role === 'lb'
+          : this.role === 'lb' || this.role === 'blitzer'
             ? DEFENSE.ZONE_LB_SPEED
             : DEFENSE.ZONE_SAFETY_SPEED);
 
@@ -467,6 +467,19 @@
       // Front-defender post-throw reaction state (difficulty-scaled delay)
       this.frontReactTimer = 0;
       this.frontReactActive = false;
+
+      // Front-defender trajectory guessing & cut-reaction state (no omniscient route knowledge)
+      this.anticipationChance = clamp(opts.anticipationChance ?? 0.12, 0, 1);
+      this.cutReactBaseSec = opts.cutReactBaseSec ?? 0.28;
+      this.frontEstDirX = 0;
+      this.frontEstDirY = 1;
+      this.frontInitialized = false;
+      this.frontLastWrSeg = 0;
+      this.frontCutReactTimer = 0;
+      this.frontRecoverTimer = 0;
+      this._frontSawStop = false;
+      this.frontGuessedRight = false;
+      this._frontBreakRolls = {};
 
       // Per-throw play & ball-tracking state
       this.attemptedPlay = false;
@@ -934,17 +947,140 @@
       let targetPt;
 
       if (this.behavior === 'front') {
-        const targetDist = wrRouteDist + this.offsetYds;
-        if (targetDist <= wr.totalRouteLength) {
-          targetPt = wr.getPointAtDistance(targetDist);
-        } else {
-          // If receiver reached end of route, hold position just ahead along final direction
-          const endPt = wr.getPointAtDistance(wr.totalRouteLength);
-          targetPt = {
-            x: clamp(endPt.x + wr.dirX * this.offsetYds, minX, maxX),
-            y: clamp(endPt.y + wr.dirY * this.offsetYds, 0, FIELD.PLAYABLE_DEPTH + 2),
-          };
+        if (!this.frontInitialized) {
+          this.frontEstDirX = wr.dirX;
+          this.frontEstDirY = wr.dirY;
+          this.frontLastWrSeg = wr.segmentIndex;
+          this.frontInitialized = true;
         }
+
+        // Pre-break anticipation check: as the receiver nears a route break, the defender rolls once
+        // for that break based on play-calling tendencies. Only if they guess RIGHT can they stay
+        // ahead of the cut; otherwise they have no idea it's coming and overshoot on the old trajectory.
+        const segIdx = wr.segmentIndex;
+        let anticipatedTarget = null;
+        if (!wr.finishedRoute && segIdx + 2 < wr.route.length) {
+          const pBreak = wr.route[segIdx + 1];
+          const distToBreak = Math.hypot(pBreak.x - wr.x, pBreak.y - wr.y);
+          if (distToBreak <= this.offsetYds + 0.6) {
+            if (this._frontBreakRolls[segIdx] === undefined) {
+              this._frontBreakRolls[segIdx] = Math.random() < this.anticipationChance;
+            }
+            if (this._frontBreakRolls[segIdx]) {
+              this.frontGuessedRight = true;
+              const targetDist = Math.min(wr.totalRouteLength, wrRouteDist + this.offsetYds);
+              anticipatedTarget = wr.getPointAtDistance(targetDist);
+              const pNext = wr.route[segIdx + 2];
+              const ndx = pNext.x - pBreak.x;
+              const ndy = pNext.y - pBreak.y;
+              const nlen = Math.hypot(ndx, ndy);
+              if (nlen > 1e-5) {
+                this.frontEstDirX = ndx / nlen;
+                this.frontEstDirY = ndy / nlen;
+              }
+            }
+          }
+        }
+
+        // Detect receiver cut (route break / direction change) or sudden stop on a curl/hitch
+        if (this.frontCutReactTimer <= 0 && !anticipatedTarget) {
+          if (wr.finishedRoute && !this._frontSawStop) {
+            this._frontSawStop = true;
+            if (Math.random() >= this.anticipationChance) {
+              this.frontGuessedRight = false;
+              this.frontCutReactTimer = this.cutReactBaseSec * 0.75;
+              this.frontRecoverTimer = 0.65;
+            } else {
+              this.frontGuessedRight = true;
+            }
+          } else if (!wr.finishedRoute && wr.isMoving) {
+            const dot = clamp(
+              this.frontEstDirX * wr.dirX + this.frontEstDirY * wr.dirY,
+              -1,
+              1
+            );
+            const cutAngle = Math.acos(dot);
+            const segChanged = wr.segmentIndex !== this.frontLastWrSeg;
+
+            if (cutAngle > 0.25) {
+              const prevSeg = Math.max(0, wr.segmentIndex - 1);
+              const alreadyGuessed = this._frontBreakRolls[prevSeg] === true;
+              this.frontLastWrSeg = wr.segmentIndex;
+
+              if (alreadyGuessed) {
+                // Already anticipated this break — stay right in front of the receiver
+                this.frontEstDirX = wr.dirX;
+                this.frontEstDirY = wr.dirY;
+              } else {
+                // Caught off-guard by the cut: keep drifting on old trajectory briefly before correcting
+                this.frontGuessedRight = false;
+                const sharpness = clamp(cutAngle / (Math.PI / 2), 0.55, 1.45);
+                this.frontCutReactTimer = this.cutReactBaseSec * sharpness;
+                this.frontRecoverTimer = 0.9;
+              }
+            } else {
+              if (segChanged) this.frontLastWrSeg = wr.segmentIndex;
+              // Smoothly track minor heading alignment without cheating future turns
+              this.frontEstDirX = wr.dirX;
+              this.frontEstDirY = wr.dirY;
+            }
+          }
+        }
+
+        // While still reacting to the cut, defender carries momentum along the OLD guessed trajectory
+        if (this.frontCutReactTimer > 0) {
+          this.frontCutReactTimer = Math.max(0, this.frontCutReactTimer - dt);
+          const driftSpeed = this.speed * 0.95;
+          this.dirX = this.frontEstDirX;
+          this.dirY = this.frontEstDirY;
+          this.x = clamp(this.x + this.frontEstDirX * driftSpeed * dt, minX, maxX);
+          this.y = clamp(this.y + this.frontEstDirY * driftSpeed * dt, 0.5, FIELD.PLAYABLE_DEPTH + 2);
+          this.isMoving = true;
+
+          if (this.frontCutReactTimer <= 0) {
+            // Now recognize the cut — plant & flip hips toward the WR's new projected spot
+            this.frontEstDirX = wr.dirX;
+            this.frontEstDirY = wr.dirY;
+            const recTx = clamp(wr.x + this.frontEstDirX * this.offsetYds, minX, maxX);
+            const recTy = clamp(wr.y + this.frontEstDirY * this.offsetYds, 0.5, FIELD.PLAYABLE_DEPTH + 2);
+            this._applyTurnPenaltyToPoint(recTx, recTy);
+          }
+          return;
+        }
+
+        if (this.frontRecoverTimer > 0) {
+          this.frontRecoverTimer = Math.max(0, this.frontRecoverTimer - dt);
+        }
+
+        // Guess ahead based ONLY on receiver's current position & perceived trajectory
+        // (unless the defender guessed right on this break based on play-calling tendencies)
+        targetPt = anticipatedTarget
+          ? {
+              x: clamp(anticipatedTarget.x, minX, maxX),
+              y: clamp(anticipatedTarget.y, 0.5, FIELD.PLAYABLE_DEPTH + 2),
+            }
+          : {
+              x: clamp(wr.x + this.frontEstDirX * this.offsetYds, minX, maxX),
+              y: clamp(wr.y + this.frontEstDirY * this.offsetYds, 0.5, FIELD.PLAYABLE_DEPTH + 2),
+            };
+
+        const fdx = targetPt.x - this.x;
+        const fdy = targetPt.y - this.y;
+        const fdist = Math.hypot(fdx, fdy);
+        const speedFactor = this._stepTurnSpeedFactor(dt);
+        if (fdist > 0.04) {
+          this.dirX = fdx / fdist;
+          this.dirY = fdy / fdist;
+          const moveSpeed = this.speed * speedFactor;
+          const step = Math.min(fdist, moveSpeed * dt);
+          this.x += this.dirX * step;
+          this.y += this.dirY * step;
+          this.isMoving = step > 1e-4;
+        } else {
+          this.isMoving = false;
+        }
+        this.x = clamp(this.x, minX, maxX);
+        return;
       } else {
         // 'back' — trails behind the receiver along the route
         const targetDist = Math.max(0, wrRouteDist - this.offsetYds);

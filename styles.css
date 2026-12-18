@@ -1967,6 +1967,10 @@ body {
 .cpu-drive-card {
   max-width: 520px;
   width: 100%;
+  height: min(510px, 88vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .cpu-drive-header {
@@ -1975,6 +1979,7 @@ body {
   align-items: flex-start;
   gap: 12px;
   margin-bottom: 14px;
+  flex-shrink: 0;
 }
 
 .cpu-drive-clock-box {
@@ -2001,6 +2006,7 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(255, 255, 255, 0.03);
   padding: 6px 8px 4px;
+  flex-shrink: 0;
 }
 
 .cpu-drive-graph {
@@ -2110,12 +2116,14 @@ body {
 }
 
 .cpu-drive-log {
-  max-height: 210px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 14px;
+  margin-top: 12px;
+  margin-bottom: 12px;
   padding-right: 4px;
 }
 
@@ -2174,7 +2182,13 @@ body {
   letter-spacing: 0.06em;
   text-align: center;
   color: #ffffff;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.cpu-drive-card .end-actions {
+  flex-shrink: 0;
+  margin-top: 0;
 }
 
 .diff-btn.hidden {
