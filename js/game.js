@@ -669,18 +669,6 @@
 
       if (this.state.paused) return;
 
-      if ((e.key === 'r' || e.key === 'R') && phase !== 'MENU') {
-        if (
-          phase === 'GAME_OVER' &&
-          performance.now() - this.state.endScreenTimestamp < GAME.END_SCREEN_LOCKOUT_MS
-        ) {
-          return;
-        }
-        e.preventDefault();
-        this._startSession();
-        return;
-      }
-
       if ((e.key === 'a' || e.key === 'A') && phase === 'PRE_SNAP') {
         e.preventDefault();
         this._triggerAudible();
