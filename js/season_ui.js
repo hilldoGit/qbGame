@@ -31,7 +31,7 @@
       this.rootEl = document.getElementById('season-root');
       this.activeSlotId = null;
       this.slotData = null;
-      this.view = 'slots'; // slots | setup | setup_options | draft | draft_grade | hub | game_summary | wrapup | season_end
+      this.view = 'slots'; // slots | setup | setup_options | offseason_retirements | draft | draft_grade | hub | game_summary | wrapup | season_end
       this.hubTab = 'matchup';
       this.statsSubTab = 'team'; // team | league
       this.leagueStatCat = 'passing'; // passing | rushing | receiving | defense | kicking
@@ -92,6 +92,7 @@
       if (this.view === 'slots') this._renderSlots();
       else if (this.view === 'setup') this._renderSetup();
       else if (this.view === 'setup_options') this._renderSetupOptions();
+      else if (this.view === 'offseason_retirements') this._renderOffseasonRetirements();
       else if (this.view === 'draft') this._renderDraft();
       else if (this.view === 'draft_grade') this._renderDraftGrade();
       else if (this.view === 'hub') this._renderHub();
@@ -113,6 +114,7 @@
         const isConfirming = this.confirmDeleteSlot === slotId;
 
         let bodyHtml = `<div class="season-slot-empty">Empty Save Slot — Start a new 16-team Midwest League season.</div>`;
+        const off = s.offseason;
         if (active) {
           const team = this.League.getTeam(active.userTeamId);
           const rows = this.Engine.computeStandings(active.schedule);
@@ -128,6 +130,16 @@
               <div class="season-slot-meta">
                 <div class="season-slot-team">${escapeHtml(team.fullName)}</div>
                 <div class="season-slot-sub">${stageLabel} • ${rec} • ${active.quarterLengthMin}m QTR • ${active.difficulty.toUpperCase()}${inProgTag}</div>
+              </div>
+            </div>`;
+        } else if (off) {
+          const team = this.League.getTeam(off.userTeamId);
+          bodyHtml = `
+            <div class="season-slot-active">
+              <div class="season-slot-logo">${this.League.getTeamLogoSvg(team.id, 46)}</div>
+              <div class="season-slot-meta">
+                <div class="season-slot-team">${escapeHtml(team.fullName)}</div>
+                <div class="season-slot-sub">OFFSEASON READY • SEASON ${off.nextSeasonNumber} RETIREMENTS &amp; 4-RD DRAFT</div>
               </div>
             </div>`;
         }
@@ -149,10 +161,13 @@
               ${
                 active
                   ? `<button class="season-btn primary" data-action="resume-slot" data-slot="${slotId}">RESUME SEASON</button>`
+                  : off
+                  ? `<button class="season-btn primary" data-action="resume-offseason" data-slot="${slotId}">CONTINUE OFFSEASON (S${off.nextSeasonNumber})</button>
+                     <button class="season-btn" data-action="new-slot" data-slot="${slotId}">NEW FRANCHISE</button>`
                   : `<button class="season-btn primary" data-action="new-slot" data-slot="${slotId}">START NEW SEASON</button>`
               }
               ${
-                active || trophies.length > 0
+                active || off || trophies.length > 0
                   ? `<button class="season-btn danger-outline" data-action="ask-delete" data-slot="${slotId}">DELETE SAVE</button>`
                   : ''
               }
@@ -193,6 +208,12 @@
             this.slotData = all[slotId];
             this.hubTab = 'matchup';
             this.view = 'hub';
+            this.render();
+          } else if (act === 'resume-offseason') {
+            const all = this.Engine.SeasonStorage.loadAll();
+            this.activeSlotId = slotId;
+            this.slotData = all[slotId];
+            this.view = 'offseason_retirements';
             this.render();
           } else if (act === 'new-slot') {
             const all = this.Engine.SeasonStorage.loadAll();
@@ -407,7 +428,103 @@
     }
 
     // =========================================================================
-    // 3. LIVE 8-ROUND SNAKE DRAFT ROOM
+    // 2c. OFFSEASON RETIREMENTS CONFIRMATION SCREEN (DYNASTY LOOP)
+    // =========================================================================
+    _renderOffseasonRetirements() {
+      const off = this.slotData && this.slotData.offseason;
+      if (!off) {
+        this.view = 'slots';
+        this.render();
+        return;
+      }
+
+      const userTeam = this.League.getTeam(off.userTeamId);
+      const myRet = (off.retirements && off.retirements.retired[off.userTeamId]) || [];
+      const needCounts = (off.retirements && off.retirements.leagueNeedCounts) || {};
+      const pickSlotNum = off.draftOrder.indexOf(off.userTeamId) + 1;
+
+      const myRetCards = myRet
+        .map((item) => {
+          const posMeta = this.Engine.POSITIONS.find((p) => p.id === item.posId) || { label: item.posId, short: item.posId };
+          const prev = item.prev;
+          const archText =
+            prev && prev.archetype && this.Engine.QB_ARCHETYPES[prev.archetype]
+              ? ` • ${this.Engine.QB_ARCHETYPES[prev.archetype].label}`
+              : '';
+          return `
+            <div class="retire-card">
+              <div class="retire-pos-badge">${posMeta.short}</div>
+              <div class="retire-info">
+                <div class="retire-title">${escapeHtml(posMeta.label)} RETIRED</div>
+                <div class="retire-sub">Former Starter: ${
+                  prev
+                    ? `<span class="draft-grade-mini ${gradeClass(prev.grade)}">${prev.grade} (#${prev.rank})</span>${archText}`
+                    : 'Starter'
+                }</div>
+              </div>
+              <span class="draft-tag bust">VACANT GAP</span>
+            </div>`;
+        })
+        .join('');
+
+      const demandChips = this.Engine.POSITIONS.map((p) => {
+        const cnt = needCounts[p.id] || 0;
+        return `<div class="retire-demand-chip ${cnt >= 4 ? 'hot' : ''}"><span>${p.short}</span><strong>${cnt}</strong></div>`;
+      }).join('');
+
+      this.rootEl.innerHTML = `
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">SEASON ${off.nextSeasonNumber} OFFSEASON</div>
+            <h2 class="season-heading">PLAYER GROUP RETIREMENTS</h2>
+          </div>
+          <button class="hud-btn" data-action="back-slots">SAVE &amp; EXIT</button>
+        </div>
+
+        <div class="season-setup-scroll">
+          <div class="season-chosen-banner" style="--team-primary:${userTeam.primary}">
+            ${this.League.getTeamLogoSvg(userTeam.id, 50)}
+            <div>
+              <div class="season-slot-team">${escapeHtml(userTeam.fullName)}</div>
+              <div class="season-slot-sub">OFFSEASON DRAFT POSITION: <strong>#${pickSlotNum} OF 16</strong> (4 ROUNDS • REVERSE STANDINGS • NO SNAKE)</div>
+            </div>
+          </div>
+
+          <p class="season-intro">Two of your position groups have randomly retired after the season. You must fill both vacant positions in the 4-round Offseason Draft, and you can use your remaining picks to try to upgrade other groups!</p>
+
+          <div class="menu-label">YOUR RETIRING POSITION GROUPS</div>
+          <div class="retire-cards-list">${myRetCards}</div>
+
+          <div class="menu-label" style="margin-top:14px;">LEAGUE-WIDE RETIREMENT DEMAND (TEAMS WITH VACANT GAPS)</div>
+          <div class="retire-demand-grid">${demandChips}</div>
+        </div>
+
+        <div class="season-footer-bar">
+          <span class="season-intro" style="margin:0;">≤ 6 S-tier stars available across all 8 positions</span>
+          <button type="button" class="season-btn primary" data-action="confirm-retirements">CONFIRM &amp; ENTER 4-RD DRAFT →</button>
+        </div>
+      `;
+
+      this.rootEl.querySelector('[data-action="back-slots"]').addEventListener('click', () => {
+        this._saveCurrentSlot();
+        this.view = 'slots';
+        this.render();
+      });
+
+      this.rootEl.querySelector('[data-action="confirm-retirements"]').addEventListener('click', () => {
+        this.draftState = this.Engine.createOffseasonDraftState(
+          off.retirements.rosters,
+          off.draftOrder,
+          off.userTeamId
+        );
+        this.view = 'draft';
+        this.render();
+        this._pumpCpuDraftPicks();
+      });
+    }
+
+    // =========================================================================
+    // 3. LIVE SNAKE / OFFSEASON DRAFT ROOM
     // =========================================================================
     _pumpCpuDraftPicks() {
       this._stopDraftTimer();
@@ -439,42 +556,84 @@
     _renderDraft() {
       const d = this.draftState;
       if (!d) return;
+      const isOff = Boolean(d.isOffseason);
+      const totalRounds = d.totalRounds || 8;
+      const totalPicks = d.pickOrder.length;
       const curSlot = d.pickOrder[d.currentPickIdx] || d.pickOrder[d.pickOrder.length - 1];
       const onClockTeam = this.League.getTeam(curSlot.teamId);
       const isUserTurn = !d.completed && !this.pendingDraftReveal && curSlot.teamId === d.userTeamId;
       const userRoster = d.rosters[d.userTeamId];
       const userTeam = this.League.getTeam(d.userTeamId);
 
+      const allowedSet = new Set(
+        this.Engine.getAllowedPositionsForPick(d, d.userTeamId).map((p) => p.id)
+      );
+      const userGaps = this.Engine.POSITIONS.filter((p) => !userRoster[p.id]).length;
+      const roundsLeft = totalRounds - curSlot.round + 1;
+      const forcedGapFill = isOff && userGaps > 0 && userGaps >= roundsLeft;
+
       const posCards = this.Engine.POSITIONS.map((p) => {
-        const picked = userRoster[p.id];
+        const current = userRoster[p.id];
         const pool = d.pools[p.id];
-        const bestLeft = pool.length > 0 ? pool[0] : '-';
-        if (picked) {
-          const tagHtml = picked.tag
-            ? `<span class="draft-tag ${picked.tag.includes('BUST') ? 'bust' : 'steal'}">${picked.tag}</span>`
+        const bestLeft = pool.length > 0 ? pool[0] : null;
+        const bestLeftLabel = bestLeft !== null ? `${this.Engine.rankToGrade(bestLeft)} (#${bestLeft})` : '--';
+        const canPick = isUserTurn && allowedSet.has(p.id) && bestLeft !== null;
+
+        if (!isOff && current) {
+          const tagHtml = current.tag
+            ? `<span class="draft-tag ${current.tag.includes('BUST') ? 'bust' : 'steal'}">${current.tag}</span>`
             : '';
-          const archHtml = picked.archetype
-            ? `<span class="draft-arch">${this.Engine.QB_ARCHETYPES[picked.archetype].label}</span>`
+          const archHtml = current.archetype
+            ? `<span class="draft-arch">${this.Engine.QB_ARCHETYPES[current.archetype].label}</span>`
             : '';
           return `
             <div class="draft-pos-card picked">
               <div class="draft-pos-top">
                 <span class="draft-pos-id">${p.short}</span>
-                <span class="draft-grade-badge ${gradeClass(picked.grade)}">${picked.grade} (#${picked.rank})</span>
+                <span class="draft-grade-badge ${gradeClass(current.grade)}">${current.grade} (#${current.rank})</span>
               </div>
               <div class="draft-pos-label">${p.label}</div>
               <div class="draft-pos-tags">${archHtml}${tagHtml}</div>
             </div>`;
         }
-        const clickable = isUserTurn ? 'clickable' : 'disabled';
+
+        if (isOff && current) {
+          const archHtml = current.archetype
+            ? `<span class="draft-arch">${this.Engine.QB_ARCHETYPES[current.archetype].label}</span>`
+            : '';
+          const statusTag =
+            current.offseasonStatus === 'upgraded'
+              ? `<span class="draft-tag steal">UPGRADED!</span>`
+              : current.offseasonStatus === 'filled_gap'
+              ? `<span class="draft-tag steal">ROOKIE</span>`
+              : '';
+          const hint = canPick
+            ? `CLICK TO TRY UPGRADE • BEST LEFT: ${bestLeftLabel}`
+            : forcedGapFill
+            ? 'MUST FILL VACANT GAP FIRST'
+            : `BEST LEFT: ${bestLeftLabel}`;
+          return `
+            <button type="button" class="draft-pos-card picked ${canPick ? 'upgradeable clickable' : 'locked'}" data-pick-pos="${p.id}" ${canPick ? '' : 'disabled'}>
+              <div class="draft-pos-top">
+                <span class="draft-pos-id">${p.short}</span>
+                <span class="draft-grade-badge ${gradeClass(current.grade)}">${current.grade} (#${current.rank})</span>
+              </div>
+              <div class="draft-pos-label">${p.label} ${archHtml}${statusTag}</div>
+              <div class="draft-pos-hint">${hint}</div>
+            </button>`;
+        }
+
+        // Vacant position (either inaugural draft or offseason retired gap)
+        const clickable = canPick ? 'clickable' : 'disabled';
+        const vacantCls = isOff ? 'vacant-gap' : '';
         return `
-          <button type="button" class="draft-pos-card available ${clickable}" data-pick-pos="${p.id}" ${isUserTurn ? '' : 'disabled'}>
+          <button type="button" class="draft-pos-card available ${vacantCls} ${clickable}" data-pick-pos="${p.id}" ${canPick ? '' : 'disabled'}>
             <div class="draft-pos-top">
-              <span class="draft-pos-id">${p.short}</span>
-              <span class="draft-best-left">BEST LEFT: #${bestLeft}</span>
+              <span class="draft-pos-id">${p.short}${isOff ? ' <span class="draft-tag bust">GAP</span>' : ''}</span>
+              <span class="draft-best-left">BEST LEFT: ${bestLeftLabel}</span>
             </div>
             <div class="draft-pos-label">${p.label}</div>
-            <div class="draft-pos-hint">${isUserTurn ? 'CLICK TO DRAFT (50% best • 25% 2nd)' : `${pool.length} left in pool`}</div>
+            <div class="draft-pos-hint">${canPick ? 'CLICK TO DRAFT (50% best • 25% 2nd)' : `${pool.length} left in pool`}</div>
           </button>`;
       }).join('');
 
@@ -486,9 +645,14 @@
               .map((h) => {
                 const t = this.League.getTeam(h.teamId);
                 const isMe = h.teamId === d.userTeamId;
-                const tag = h.tag
-                  ? `<span class="draft-tag ${h.tag.includes('BUST') ? 'bust' : 'steal'}">${h.tag}</span>`
-                  : '';
+                const outBadge =
+                  h.outcome === 'upgraded'
+                    ? `<span class="draft-tag steal">UPGRADE</span>`
+                    : h.outcome === 'kept_incumbent'
+                    ? `<span class="draft-arch">KEPT #${h.prevRank}</span>`
+                    : h.tag
+                    ? `<span class="draft-tag ${h.tag.includes('BUST') ? 'bust' : 'steal'}">${h.tag}</span>`
+                    : '';
                 return `
                   <div class="draft-ticker-row ${isMe ? 'me' : ''}">
                     <span class="draft-pick-num">#${h.overall}</span>
@@ -496,7 +660,7 @@
                     <span class="draft-pick-team">${t.abbr}</span>
                     <span class="draft-pick-pos">${h.posId}</span>
                     <span class="draft-grade-mini ${gradeClass(h.grade)}">${h.grade} (#${h.rank})</span>
-                    ${tag}
+                    ${outBadge}
                   </div>`;
               })
               .join('');
@@ -512,6 +676,16 @@
         const archLine = archMeta
           ? `<div class="draft-reveal-arch">ARCHETYPE: <strong>${archMeta.label.toUpperCase()}</strong></div>`
           : '';
+        let outcomeLine = '';
+        if (isOff) {
+          if (rev.outcome === 'upgraded') {
+            outcomeLine = `<div class="draft-reveal-outcome upgrade">UPGRADE! REPLACED ${rev.prevGrade} (#${rev.prevRank}) → ${rev.grade} (#${rev.rank})</div>`;
+          } else if (rev.outcome === 'kept_incumbent') {
+            outcomeLine = `<div class="draft-reveal-outcome kept">KEPT INCUMBENT ${rev.prevGrade} (#${rev.prevRank}) — ROOKIE WAS NOT AN UPGRADE</div>`;
+          } else {
+            outcomeLine = `<div class="draft-reveal-outcome upgrade">VACANT GAP FILLED!</div>`;
+          }
+        }
         revealModalHtml = `
           <div class="draft-reveal-backdrop" role="dialog" aria-modal="true" aria-label="Draft Pick Reveal">
             <div class="draft-reveal-card">
@@ -526,6 +700,7 @@
                 <span class="draft-reveal-rank">RANK #${rev.rank} OF 16</span>
               </div>
               ${archLine}
+              ${outcomeLine}
               ${tagBanner}
               <button type="button" class="season-btn primary big" data-action="dismiss-reveal">
                 ${d.completed ? 'VIEW DRAFT REPORT CARD →' : 'CONTINUE DRAFT →'}
@@ -534,23 +709,29 @@
           </div>`;
       }
 
+      const forcedBanner = forcedGapFill
+        ? `<div class="draft-forced-banner">REQUIRED PICK: You have ${userGaps} vacant position${userGaps === 1 ? '' : 's'} left with ${roundsLeft} round${roundsLeft === 1 ? '' : 's'} remaining — you must fill a GAP!</div>`
+        : '';
+
       this.rootEl.innerHTML = `
         <div class="season-topbar">
           <div>
-            <div class="season-kicker">ROUND ${curSlot.round} OF 8 • PICK #${curSlot.overall} OF 128</div>
+            <div class="season-kicker">${isOff ? 'OFFSEASON DRAFT (NO SNAKE) • ' : ''}ROUND ${curSlot.round} OF ${totalRounds} • PICK #${curSlot.overall} OF ${totalPicks}</div>
             <h2 class="season-heading">${isUserTurn ? 'YOU ARE ON THE CLOCK!' : this.pendingDraftReveal ? 'PICK ANNOUNCED!' : `${escapeHtml(onClockTeam.fullName)} PICKING...`}</h2>
           </div>
           <div class="season-top-actions">
             <button class="season-btn" data-action="auto-draft">AUTO-DRAFT REST</button>
-            <button class="hud-btn" data-action="cancel-draft">CANCEL</button>
+            <button class="hud-btn" data-action="cancel-draft">${isOff ? 'BACK' : 'CANCEL'}</button>
           </div>
         </div>
+
+        ${forcedBanner}
 
         <div class="draft-layout">
           <div class="draft-my-board">
             <div class="draft-board-head">
               ${this.League.getTeamLogoSvg(userTeam.id, 30)}
-              <span><strong>${escapeHtml(userTeam.fullName)}</strong> — YOUR ROSTER</span>
+              <span><strong>${escapeHtml(userTeam.fullName)}</strong> — YOUR ROSTER${isOff ? ` (${userGaps} GAP${userGaps === 1 ? '' : 'S'} LEFT)` : ''}</span>
             </div>
             <div class="draft-pos-grid">${posCards}</div>
           </div>
@@ -568,6 +749,7 @@
           if (!isUserTurn) return;
           this._stopDraftTimer();
           const rec = this.Engine.makeDraftPick(d, btn.dataset.pickPos);
+          if (!rec) return;
           this.pendingDraftReveal = rec;
           this.render();
         });
@@ -598,7 +780,7 @@
       this.rootEl.querySelector('[data-action="cancel-draft"]').addEventListener('click', () => {
         this._stopDraftTimer();
         this.pendingDraftReveal = null;
-        this.view = 'setup_options';
+        this.view = isOff ? 'offseason_retirements' : 'setup_options';
         this.render();
       });
     }
@@ -629,18 +811,24 @@
       const myRankIdx = powerList.findIndex((p) => p.team.id === userTeam.id);
       const myPower = powerList[myRankIdx];
 
+      const isOff = Boolean(d.isOffseason);
       const rosterHtml = this.Engine.POSITIONS.map((p) => {
         const g = userRoster[p.id];
-        const tag = g.tag
-          ? `<span class="draft-tag ${g.tag.includes('BUST') ? 'bust' : 'steal'}">${g.tag}</span>`
-          : '';
+        const statusTag =
+          g.offseasonStatus === 'upgraded'
+            ? `<span class="draft-tag steal">UPGRADED!</span>`
+            : g.offseasonStatus === 'filled_gap'
+            ? `<span class="draft-tag steal">ROOKIE</span>`
+            : g.tag
+            ? `<span class="draft-tag ${g.tag.includes('BUST') ? 'bust' : 'steal'}">${g.tag}</span>`
+            : '';
         const arch = g.archetype
           ? ` • ${this.Engine.QB_ARCHETYPES[g.archetype].label}`
           : '';
         return `
           <div class="grade-pos-row">
             <span class="grade-pos-name">${p.short} <small>${p.label}${arch}</small></span>
-            <span class="grade-pos-right">${tag} <span class="draft-grade-badge ${gradeClass(g.grade)}">${g.grade} (#${g.rank})</span></span>
+            <span class="grade-pos-right">${statusTag} <span class="draft-grade-badge ${gradeClass(g.grade)}">${g.grade} (#${g.rank})</span></span>
           </div>`;
       }).join('');
 
@@ -665,8 +853,8 @@
             <h2 class="season-heading">DRAFT REPORT CARD</h2>
           </div>
           <div class="season-top-actions">
-            <button class="season-btn" data-action="redraft">RE-DRAFT</button>
-            <button class="season-btn primary" data-action="start-season">START SEASON →</button>
+            ${isOff ? '' : '<button class="season-btn" data-action="redraft">RE-DRAFT</button>'}
+            <button class="season-btn primary" data-action="start-season">${isOff ? `START SEASON ${this.slotData.offseason ? this.slotData.offseason.nextSeasonNumber : ''} →` : 'START SEASON →'}</button>
           </div>
         </div>
 
@@ -696,15 +884,25 @@
         </div>
       `;
 
-      this.rootEl.querySelector('[data-action="redraft"]').addEventListener('click', () => {
-        const teamIds = this.League.TEAMS.map((t) => t.id);
-        this.draftState = this.Engine.createDraftState(teamIds, this.setupState.teamId);
-        this.view = 'draft';
-        this.render();
-        this._pumpCpuDraftPicks();
-      });
+      const redraftBtn = this.rootEl.querySelector('[data-action="redraft"]');
+      if (redraftBtn) {
+        redraftBtn.addEventListener('click', () => {
+          const teamIds = this.League.TEAMS.map((t) => t.id);
+          this.draftState = this.Engine.createDraftState(teamIds, this.setupState.teamId);
+          this.view = 'draft';
+          this.render();
+          this._pumpCpuDraftPicks();
+        });
+      }
 
       this.rootEl.querySelector('[data-action="start-season"]').addEventListener('click', () => {
+        if (isOff && this.slotData && this.slotData.offseason) {
+          const off = this.slotData.offseason;
+          this.setupState.teamId = off.userTeamId;
+          this.setupState.difficulty = off.difficulty;
+          this.setupState.quarterLengthMin = off.quarterLengthMin;
+          this.slotData.offseason = null;
+        }
         this._finalizeNewSeason(d.rosters);
       });
     }
@@ -1551,6 +1749,14 @@
         completedAt: Date.now(),
       });
       this.lastFinishedSeason = season;
+      this.slotData.offseason = {
+        nextSeasonNumber: season.seasonNumber + 1,
+        userTeamId: season.userTeamId,
+        difficulty: season.difficulty,
+        quarterLengthMin: season.quarterLengthMin,
+        retirements: this.Engine.rollOffseasonRetirements(season.rosters),
+        draftOrder: this.Engine.computeOffseasonDraftOrder(season.schedule, season.playoffs),
+      };
       this.slotData.activeSeason = null;
       this._saveCurrentSlot();
     }
@@ -1791,15 +1997,15 @@
           </div>
           <p class="season-intro">Season ${season ? season.seasonNumber : ''} has been saved to this slot's Trophy Case.</p>
           <div class="season-slot-actions center">
-            <button type="button" class="season-btn primary" data-action="next-season">START NEXT SEASON IN SLOT</button>
+            <button type="button" class="season-btn primary" data-action="enter-offseason">ENTER OFFSEASON (RETIREMENTS &amp; DRAFT) →</button>
             <button type="button" class="season-btn" data-action="back-slots">SAVE SLOTS</button>
             <button type="button" class="hud-btn" data-action="back-main">MAIN MENU</button>
           </div>
         </div>
       `;
 
-      this.rootEl.querySelector('[data-action="next-season"]').addEventListener('click', () => {
-        this.view = 'setup';
+      this.rootEl.querySelector('[data-action="enter-offseason"]').addEventListener('click', () => {
+        this.view = 'offseason_retirements';
         this.render();
       });
       this.rootEl.querySelector('[data-action="back-slots"]').addEventListener('click', () => {

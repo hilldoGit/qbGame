@@ -73,6 +73,12 @@
       this.isAdjustingOverlap = false;
       this.overlapDefender = null;
 
+      // Dynamic coverage & post-route improvisation ("scramble drill") state
+      this.liveCoverage = null;
+      this.improvTarget = null;
+      this.improvChecked = false;
+      this.idleAtEndSec = 0;
+
       // Precompute segment lengths
       this.segmentLengths = [];
       this.totalRouteLength = 0;
@@ -192,6 +198,18 @@
       return { x: this.x, y: this.y };
     }
 
+    startImprovisation(targetX, targetY) {
+      const minX = FIELD.SIDELINE_INBOUND_PAD + 0.5;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD - 0.5;
+      this.improvTarget = {
+        x: clamp(targetX, minX, maxX),
+        y: Math.max(1.5, targetY),
+      };
+      this.turnDuration = 0.16;
+      this.turnTimer = 0.16;
+      this.turnMinSpeedFactor = 0.45;
+    }
+
     update(dt) {
       // Ball-tracking adjustment on deep passes (overrides normal route)
       if (this.ballTrackTarget) {
@@ -246,6 +264,36 @@
       }
 
       if (this.finishedRoute || this.segmentIndex >= this.route.length - 1) {
+        if (this.improvTarget) {
+          const dx = this.improvTarget.x - this.x;
+          const dy = this.improvTarget.y - this.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= 0.2) {
+            this.x = this.improvTarget.x;
+            this.y = this.improvTarget.y;
+            this.improvTarget = null;
+            this.isMoving = false;
+            this.lastSpeedFactor = 0;
+            return;
+          }
+          let speedFactor = 0.92;
+          if (this.turnTimer > 0 && this.turnDuration > 0) {
+            this.turnTimer = Math.max(0, this.turnTimer - dt);
+            const tProg = 1 - this.turnTimer / this.turnDuration;
+            speedFactor *=
+              this.turnMinSpeedFactor + (1 - this.turnMinSpeedFactor) * (tProg * tProg);
+          }
+          this.dirX = dx / dist;
+          this.dirY = dy / dist;
+          const step = Math.min(dist, this.speed * speedFactor * dt);
+          this.x += this.dirX * step;
+          this.y += this.dirY * step;
+          this.x = clamp(this.x, FIELD.SIDELINE_INBOUND_PAD, FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD);
+          this.isMoving = true;
+          this.lastSpeedFactor = speedFactor;
+          return;
+        }
+        this.idleAtEndSec += dt;
         this.isMoving = false;
         this.lastSpeedFactor = 0;
         return;
@@ -1183,6 +1231,18 @@
       this.apexHeight = apex;
     }
 
+    startImprovisation(targetX, targetY) {
+      const minX = FIELD.SIDELINE_INBOUND_PAD + 0.5;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD - 0.5;
+      this.improvTarget = {
+        x: clamp(targetX, minX, maxX),
+        y: Math.max(1.5, targetY),
+      };
+      this.turnDuration = 0.16;
+      this.turnTimer = 0.16;
+      this.turnMinSpeedFactor = 0.45;
+    }
+
     update(dt) {
       if (this.grounded) return;
 
@@ -1269,6 +1329,18 @@
         }
       }
       return -Math.PI / 2 + (Math.random() * 2 - 1) * 1.4;
+    }
+
+    startImprovisation(targetX, targetY) {
+      const minX = FIELD.SIDELINE_INBOUND_PAD + 0.5;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD - 0.5;
+      this.improvTarget = {
+        x: clamp(targetX, minX, maxX),
+        y: Math.max(1.5, targetY),
+      };
+      this.turnDuration = 0.16;
+      this.turnTimer = 0.16;
+      this.turnMinSpeedFactor = 0.45;
     }
 
     update(dt) {

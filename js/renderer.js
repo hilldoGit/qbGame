@@ -1018,15 +1018,16 @@
         const r = wr.radius * this.scale;
         const eligible = state.phase === 'HURRY_UP' ? true : wr.isEligible(playableTopY);
 
-        // Color coding reveals on the receiver circle after the read delay (unless Coverage Colors is OFF)
+        // Dynamic live coverage color (reflects CBs, LBs & Safeties throughout the play)
         let fillColor = '#ffffff';
+        const covTier = wr.liveCoverage || wr.coverage;
         if (
           state.coverageColorsMode !== 'off' &&
           state.coverageRevealed &&
-          wr.coverage &&
-          DEFENSE.COLORS[wr.coverage]
+          covTier &&
+          DEFENSE.COLORS[covTier]
         ) {
-          fillColor = DEFENSE.COLORS[wr.coverage];
+          fillColor = DEFENSE.COLORS[covTier];
         }
 
         ctx.save();

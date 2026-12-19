@@ -3961,6 +3961,7 @@
           this.state.laserRobot.update(dt);
         }
         this._enforceDefenderSeparation();
+        this._updateDynamicReceiverCoverage(true);
 
         if (this.state.sackTimer <= 0) {
           this.state.sackTimer = 0;
@@ -3983,6 +3984,7 @@
           this.state.coverageRevealed = true;
         }
         this._stepBallFlight(dt);
+        this._updateDynamicReceiverCoverage(false);
       } else if (this.state.phase === 'YAC_RUN') {
         this._updateYacRun(dt);
       } else if (this.state.phase === 'RPO_RUN') {
@@ -3990,6 +3992,100 @@
       }
 
       this._updateCamera(dt);
+    }
+
+    _updateDynamicReceiverCoverage(allowImprov) {
+      const diffId = this.state.difficulty;
+      const playableTopY = this._getPlayableTopY();
+      const isDrill = this.state.mode === 'drill' || this.state.mode === 'full';
+      const goalLineY = isDrill ? GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine : Infinity;
+      const maxImprovY = isDrill
+        ? Math.min(playableTopY - 1.5, goalLineY + GAME.DRILL_END_ZONE_DEPTH - 1.5)
+        : playableTopY - 2.0;
+
+      const activeDefs = this.state.defenders.filter(
+        (d) => d.behavior !== 'blitz' && d.isEligible(playableTopY)
+      );
+
+      for (const wr of this.state.receivers) {
+        if (diffId === 'no_defense' || activeDefs.length === 0) {
+          wr.liveCoverage = 'green';
+          continue;
+        }
+
+        let minDist = Infinity;
+        let tightCount = 0;
+        let nearCount = 0;
+        let laneBlocked = false;
+
+        // Passing lane vector from QB to WR
+        const qx = this.qb.x;
+        const qy = this.qb.y;
+        const vx = wr.x - qx;
+        const vy = wr.y - qy;
+        const segLenSq = vx * vx + vy * vy;
+
+        for (const def of activeDefs) {
+          const dist = Math.hypot(def.x - wr.x, def.y - wr.y);
+          if (dist < minDist) minDist = dist;
+          if (dist <= 3.6) tightCount += 1;
+          if (dist <= 5.2) nearCount += 1;
+
+          // Check if defender sits directly in the throwing lane between QB and WR
+          if (!laneBlocked && segLenSq > 9) {
+            const t = ((def.x - qx) * vx + (def.y - qy) * vy) / segLenSq;
+            if (t > 0.25 && t < 0.98) {
+              const px = qx + vx * t;
+              const py = qy + vy * t;
+              const perpDist = Math.hypot(def.x - px, def.y - py);
+              if (perpDist <= 2.1 && dist <= 7.5) {
+                laneBlocked = true;
+              }
+            }
+          }
+        }
+
+        if (tightCount >= 2 || minDist <= 2.4 || (minDist <= 3.1 && laneBlocked)) {
+          wr.liveCoverage = 'red';
+        } else if (minDist <= 4.8 || nearCount >= 2 || laneBlocked) {
+          wr.liveCoverage = 'yellow';
+        } else {
+          wr.liveCoverage = 'green';
+        }
+
+        // Post-route improvisation ("scramble drill"):
+        // If receiver finished route, stood still briefly, and is NOT open,
+        // randomly break across the field or go deep (hidden from QB — no route line!).
+        if (
+          allowImprov &&
+          wr.finishedRoute &&
+          !wr.improvTarget &&
+          !wr.improvChecked &&
+          !wr.ballTrackTarget &&
+          wr.idleAtEndSec >= 0.35
+        ) {
+          if (wr.liveCoverage !== 'green') {
+            wr.improvChecked = true;
+            if (Math.random() < 0.65) {
+              const canGoDeep = wr.y < maxImprovY - 5.5;
+              const goDeep = canGoDeep && Math.random() < 0.45;
+              if (goDeep) {
+                const targetY = Math.min(maxImprovY, wr.y + 13 + Math.random() * 9);
+                const driftX = (Math.random() - 0.5) * 9;
+                wr.startImprovisation(wr.x + driftX, targetY);
+              } else {
+                // Cross the field to the opposite side to find open grass
+                const goRight = wr.x < FIELD.WIDTH / 2;
+                const targetX = goRight
+                  ? FIELD.WIDTH - (4.5 + Math.random() * 6.5)
+                  : 4.5 + Math.random() * 6.5;
+                const targetY = Math.min(maxImprovY, wr.y + 1.0 + Math.random() * 3.5);
+                wr.startImprovisation(targetX, targetY);
+              }
+            }
+          }
+        }
+      }
     }
 
     _enforceDefenderSeparation() {

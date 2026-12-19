@@ -155,11 +155,28 @@
     };
   }
 
+  function getAllowedPositionsForPick(draft, teamId) {
+    const roster = draft.rosters[teamId] || {};
+    const gaps = POSITIONS.filter((p) => !roster[p.id]);
+    if (!draft.isOffseason) {
+      return gaps;
+    }
+    const slot = draft.pickOrder[draft.currentPickIdx];
+    const totalRounds = draft.totalRounds || 4;
+    const roundsLeft = slot ? totalRounds - slot.round + 1 : 1;
+    // Forced to fill vacant positions if gaps >= remaining rounds
+    if (gaps.length >= roundsLeft) {
+      return gaps;
+    }
+    return POSITIONS.slice();
+  }
+
   function makeDraftPick(draft, posId) {
     if (draft.completed || draft.currentPickIdx >= draft.pickOrder.length) return null;
     const slot = draft.pickOrder[draft.currentPickIdx];
     const roster = draft.rosters[slot.teamId];
-    if (roster[posId]) return null;
+    const allowed = getAllowedPositionsForPick(draft, slot.teamId);
+    if (!allowed.some((p) => p.id === posId)) return null;
 
     const pool = draft.pools[posId];
     if (!pool || pool.length === 0) return null;
@@ -172,8 +189,9 @@
     let tag = '';
     if (drawnRank === 1 && posPickNum >= 3) tag = 'MEGA STEAL!';
     else if (drawnRank === 1) tag = 'ELITE #1';
-    else if (drawnRank <= posPickNum - 3) tag = 'STEAL!';
-    else if (drawnRank >= posPickNum + 4 || drawnRank >= bestAvailable + 5) tag = 'BUST!';
+    else if (drawnRank <= bestAvailable && drawnRank <= 2) tag = 'STAR PICK!';
+    else if (!draft.isOffseason && drawnRank <= posPickNum - 3) tag = 'STEAL!';
+    else if (drawnRank >= bestAvailable + 5) tag = 'BUST!';
 
     const entry = {
       rank: drawnRank,
@@ -187,7 +205,29 @@
       entry.archetype = rollQbArchetype(drawnRank);
     }
 
-    roster[posId] = entry;
+    let outcome = 'filled_gap';
+    let prevRank = null;
+    let prevGrade = null;
+
+    if (draft.isOffseason && roster[posId]) {
+      const prev = roster[posId];
+      prevRank = prev.rank;
+      prevGrade = prev.grade;
+      if (drawnRank < prev.rank) {
+        entry.offseasonStatus = 'upgraded';
+        entry.replacedRank = prev.rank;
+        roster[posId] = entry;
+        outcome = 'upgraded';
+      } else {
+        // Worse or equal rookie -> keep existing incumbent!
+        outcome = 'kept_incumbent';
+      }
+    } else {
+      if (draft.isOffseason) entry.offseasonStatus = 'filled_gap';
+      roster[posId] = entry;
+      outcome = 'filled_gap';
+    }
+
     const record = {
       overall: slot.overall,
       round: slot.round,
@@ -198,6 +238,9 @@
       grade: entry.grade,
       archetype: entry.archetype || null,
       tag,
+      outcome,
+      prevRank,
+      prevGrade,
     };
     draft.history.push(record);
     draft.currentPickIdx += 1;
@@ -209,12 +252,13 @@
 
   function pickCpuPosition(draft, teamId) {
     const roster = draft.rosters[teamId];
-    const needed = POSITIONS.filter((p) => !roster[p.id]);
-    if (needed.length === 0) return null;
+    const allowed = getAllowedPositionsForPick(draft, teamId);
+    if (allowed.length === 0) return null;
 
     // Slight positional priority + value weighting so CPU drafts realistically
-    const weights = needed.map((p) => {
-      const bestLeft = draft.pools[p.id][0] || 16;
+    const weights = allowed.map((p) => {
+      const pool = draft.pools[p.id];
+      const bestLeft = pool && pool.length > 0 ? pool[0] : 16;
       const basePref =
         p.id === 'QB'
           ? 2.2
@@ -224,16 +268,176 @@
           ? 1.15
           : 1.0;
       const scarcity = (17 - bestLeft) / 16;
-      return basePref * (0.55 + scarcity * 1.1) * randRange(0.75, 1.3);
+      let mult = 1.0;
+      if (draft.isOffseason) {
+        if (!roster[p.id]) {
+          mult = 3.2; // Strongly prioritize vacant gaps
+        } else {
+          // Only strongly consider upgrading if incumbent is noticeably worse than best available
+          const gain = roster[p.id].rank - bestLeft;
+          mult = gain >= 5 ? 1.45 : gain >= 2 ? 0.65 : 0.15;
+        }
+      }
+      return basePref * mult * (0.55 + scarcity * 1.1) * randRange(0.75, 1.3);
     });
 
     const total = weights.reduce((a, b) => a + b, 0);
     let r = Math.random() * total;
-    for (let i = 0; i < needed.length; i++) {
+    for (let i = 0; i < allowed.length; i++) {
       r -= weights[i];
-      if (r <= 0) return needed[i].id;
+      if (r <= 0) return allowed[i].id;
     }
-    return needed[needed.length - 1].id;
+    return allowed[allowed.length - 1].id;
+  }
+
+  // =========================================================================
+  // Offseason Dynasty Engine: Retirements + 4-Round Reverse-Standings Draft
+  // =========================================================================
+  function computeOffseasonDraftOrder(schedule, playoffs) {
+    const League = global.QBSeasonLeague;
+    const rows = computeStandings(schedule);
+    // Worst record first (reverse of compareStandingsRows)
+    const sorted = League.TEAMS.map((t) => rows[t.id]).sort((a, b) =>
+      compareStandingsRows(b, a)
+    );
+    let order = sorted.map((r) => r.teamId);
+
+    // Place Superb Owl Runner-Up at #15 and Superb Owl Champion at #16
+    if (playoffs && playoffs.champion) {
+      const owlGame = playoffs.rounds && playoffs.rounds[4] && playoffs.rounds[4][0];
+      const champId = playoffs.champion;
+      const runnerId = owlGame
+        ? owlGame.home === champId
+          ? owlGame.away
+          : owlGame.home
+        : null;
+      order = order.filter((id) => id !== champId && id !== runnerId);
+      if (runnerId) order.push(runnerId);
+      order.push(champId);
+    }
+    return order;
+  }
+
+  function rollOffseasonRetirements(rosters) {
+    const newRosters = {};
+    const retired = {};
+    const leagueNeedCounts = {};
+    for (const p of POSITIONS) leagueNeedCounts[p.id] = 0;
+
+    for (const teamId of Object.keys(rosters)) {
+      const copy = {};
+      for (const p of POSITIONS) {
+        if (rosters[teamId][p.id]) {
+          copy[p.id] = { ...rosters[teamId][p.id] };
+          delete copy[p.id].offseasonStatus;
+          delete copy[p.id].replacedRank;
+        }
+      }
+      // Pick 2 distinct random position groups to retire
+      const posIds = POSITIONS.map((p) => p.id);
+      for (let i = posIds.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [posIds[i], posIds[j]] = [posIds[j], posIds[i]];
+      }
+      const retiringTwo = posIds.slice(0, 2);
+      retired[teamId] = retiringTwo.map((pid) => ({
+        posId: pid,
+        prev: copy[pid] ? { ...copy[pid] } : null,
+      }));
+      for (const pid of retiringTwo) {
+        copy[pid] = null;
+        leagueNeedCounts[pid] += 1;
+      }
+      newRosters[teamId] = copy;
+    }
+
+    return { rosters: newRosters, retired, leagueNeedCounts };
+  }
+
+  function createOffseasonDraftState(rostersAfterRetirements, draftOrder, userTeamId) {
+    const totalRounds = 4;
+    // Reverse standings, NO snake (same order all 4 rounds = 64 picks)
+    const pickOrder = [];
+    for (let round = 1; round <= totalRounds; round++) {
+      for (let i = 0; i < draftOrder.length; i++) {
+        pickOrder.push({
+          overall: pickOrder.length + 1,
+          round,
+          pickInRound: i + 1,
+          teamId: draftOrder[i],
+        });
+      }
+    }
+
+    // Limited-star draft pool: <= 6 S-tier prospects across ALL 8 positions combined,
+    // with tapering A / B / C / D depth so every draft class has unique strengths!
+    const pools = {};
+    const posDraftedCount = {};
+    for (const p of POSITIONS) {
+      pools[p.id] = [];
+      posDraftedCount[p.id] = 0;
+    }
+
+    // 1. S-tier (ranks 1-2): 4 to 6 total (never more than 6!), max 1 per position
+    const numStars = 4 + Math.floor(Math.random() * 3); // 4, 5, or 6
+    const posOrder = POSITIONS.map((p) => p.id);
+    for (let i = posOrder.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [posOrder[i], posOrder[j]] = [posOrder[j], posOrder[i]];
+    }
+    for (let i = 0; i < numStars; i++) {
+      const pid = posOrder[i];
+      pools[pid].push(Math.random() < 0.45 ? 1 : 2);
+    }
+
+    // 2. A-tier (ranks 3-5): 1 to 2 per position (slightly fewer where an S already exists)
+    for (const p of POSITIONS) {
+      const hasS = pools[p.id].length > 0;
+      const aCount = hasS ? 1 : Math.random() < 0.65 ? 2 : 1;
+      for (let k = 0; k < aCount; k++) {
+        pools[p.id].push(3 + Math.floor(Math.random() * 3));
+      }
+      // 3. B-tier (ranks 6-9): 2 to 3 per position
+      const bCount = 2 + (Math.random() < 0.5 ? 1 : 0);
+      for (let k = 0; k < bCount; k++) {
+        pools[p.id].push(6 + Math.floor(Math.random() * 4));
+      }
+      // 4. C-tier (ranks 10-13): 4 per position
+      for (let k = 0; k < 4; k++) {
+        pools[p.id].push(10 + Math.floor(Math.random() * 4));
+      }
+      // 5. D-tier (ranks 14-16): 8 per position (guarantees pool never runs empty even on heavy runs)
+      for (let k = 0; k < 8; k++) {
+        pools[p.id].push(14 + Math.floor(Math.random() * 3));
+      }
+      pools[p.id].sort((a, b) => a - b);
+    }
+
+    // Deep-clone rosters
+    const rosters = {};
+    for (const id of draftOrder) {
+      rosters[id] = {};
+      for (const p of POSITIONS) {
+        rosters[id][p.id] = rostersAfterRetirements[id] && rostersAfterRetirements[id][p.id]
+          ? { ...rostersAfterRetirements[id][p.id] }
+          : null;
+      }
+    }
+
+    return {
+      isOffseason: true,
+      totalRounds,
+      order: draftOrder.slice(),
+      userTeamId,
+      pickOrder,
+      currentPickIdx: 0,
+      pools,
+      posDraftedCount,
+      rosters,
+      history: [],
+      completed: false,
+      starCount: numStars,
+    };
   }
 
   function autoCompleteDraft(draft) {
@@ -899,6 +1103,7 @@
         slotId: id,
         trophyCase: [],
         activeSeason: null,
+        offseason: null,
         updatedAt: null,
       };
     }
@@ -918,6 +1123,7 @@
               slotId: id,
               trophyCase: Array.isArray(parsed[id].trophyCase) ? parsed[id].trophyCase : [],
               activeSeason: parsed[id].activeSeason || null,
+              offseason: parsed[id].offseason || null,
               updatedAt: parsed[id].updatedAt || null,
             };
           }
@@ -943,6 +1149,7 @@
         slotId,
         trophyCase: Array.isArray(slotData.trophyCase) ? slotData.trophyCase : [],
         activeSeason: slotData.activeSeason || null,
+        offseason: slotData.offseason || null,
         updatedAt: Date.now(),
       };
       return this.saveAll(all);
@@ -954,6 +1161,7 @@
         slotId,
         trophyCase: [],
         activeSeason: null,
+        offseason: null,
         updatedAt: null,
       };
       return this.saveAll(all);
@@ -970,10 +1178,14 @@
     computeTeamOverall,
     computeSideOverall,
     createDraftState,
+    getAllowedPositionsForPick,
     makeDraftPick,
     pickCpuPosition,
     autoCompleteDraft,
     generateRandomizedRosters,
+    computeOffseasonDraftOrder,
+    rollOffseasonRetirements,
+    createOffseasonDraftState,
     computeMatchupModifiers,
     createEmptyTeamStats,
     mergeBoxScoreIntoSeasonStats,
