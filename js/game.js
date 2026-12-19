@@ -3339,7 +3339,7 @@
       const diffConfig = DIFFICULTIES[this.state.difficulty] || DIFFICULTIES.medium;
       const frontReactDelay = diffConfig.frontReactDelay ?? 1.5;
       for (const def of this.state.defenders) {
-        def.resetThrowState();
+        def.resetThrowState(targetX, targetY);
         if (def.behavior === 'front') {
           def.startFrontThrowReaction(frontReactDelay);
         }

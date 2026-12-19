@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '3.3',
+    VERSION: '3.31',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -160,6 +160,8 @@
     ZONE_SAFETY_SPEED: 8.6,      // Safety zone movement speed (yds/sec)
     ZONE_RETURN_SPEED_MULT: 0.72,// Speed multiplier when drifting back to zone anchor
     ZONE_BALL_CHASE_DELAY: 0.15, // Brief read delay before zone defenders break on a thrown ball
+    SAFETY_BALL_REACT_PENALTY: 0.10, // Extra delay for safeties to pick up the ball and adjust
+    FACING_AWAY_REACT_PENALTY: 0.50, // Delay when running downfield away from QB & not toward the ball
     ZONE_BALL_CHASE_SPEED_MULT: 1.06, // Burst speed multiplier chasing a thrown ball
     COLORS: {
       none: '#ffffff',

@@ -563,17 +563,41 @@
       this.frontReactActive = false;
     }
 
-    resetThrowState() {
+    _isFacingAwayFromBall(targetX, targetY) {
+      // Running downfield (+Y, back turned to QB) and NOT moving toward the ball's target
+      if (!this.isMoving || this.dirY <= 0.35) return false;
+      const dx = targetX - this.x;
+      const dy = targetY - this.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 0.2) return false;
+      const dot = (this.dirX * dx + this.dirY * dy) / dist;
+      return dot < 0.35;
+    }
+
+    resetThrowState(targetX = null, targetY = null) {
       this.attemptedPlay = false;
       this.bestApproach = null;
       this.prevApproachMetric = Infinity;
       this.ballTrackTarget = null;
+      this.ballTrackReactTimer = 0;
+      this.ballTrackTurnApplied = false;
       this.turnTimer = 0;
       this.turnDuration = 0;
       this.turnMinSpeedFactor = 1;
       this.frontReactTimer = 0;
       this.frontReactActive = false;
-      this.zoneBallReactTimer = DEFENSE.ZONE_BALL_CHASE_DELAY;
+      let reactDelay = DEFENSE.ZONE_BALL_CHASE_DELAY;
+      if (this.role === 'safety') {
+        reactDelay += DEFENSE.SAFETY_BALL_REACT_PENALTY;
+      }
+      if (
+        Number.isFinite(targetX) &&
+        Number.isFinite(targetY) &&
+        this._isFacingAwayFromBall(targetX, targetY)
+      ) {
+        reactDelay += DEFENSE.FACING_AWAY_REACT_PENALTY;
+      }
+      this.zoneBallReactTimer = reactDelay;
     }
 
     _applyTurnPenaltyToPoint(tx, ty) {
@@ -602,7 +626,18 @@
       const tx = clamp(targetX, minX, maxX);
       const ty = targetY;
 
-      this._applyTurnPenaltyToPoint(tx, ty);
+      let reactDelay = 0;
+      if (this.role === 'safety') {
+        reactDelay += DEFENSE.SAFETY_BALL_REACT_PENALTY;
+      }
+      if (this._isFacingAwayFromBall(tx, ty)) {
+        reactDelay += DEFENSE.FACING_AWAY_REACT_PENALTY;
+      }
+      this.ballTrackReactTimer = reactDelay;
+      this.ballTrackTurnApplied = reactDelay <= 0;
+      if (this.ballTrackTurnApplied) {
+        this._applyTurnPenaltyToPoint(tx, ty);
+      }
       this.ballTrackTarget = { x: tx, y: ty };
     }
 
@@ -935,24 +970,32 @@
       }
 
       if (this.ballTrackTarget) {
-        const speedFactor = this._stepTurnSpeedFactor(dt);
-        const dx = this.ballTrackTarget.x - this.x;
-        const dy = this.ballTrackTarget.y - this.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > 0.12) {
-          const nx = dx / dist;
-          const ny = dy / dist;
-          this.dirX = nx;
-          this.dirY = ny;
-          const step = Math.min(dist, this.speed * speedFactor * dt);
-          this.x += nx * step;
-          this.y += ny * step;
-          this.isMoving = step > 1e-4;
+        if (this.ballTrackReactTimer > 0) {
+          this.ballTrackReactTimer = Math.max(0, this.ballTrackReactTimer - dt);
         } else {
-          this.isMoving = false;
+          if (!this.ballTrackTurnApplied) {
+            this.ballTrackTurnApplied = true;
+            this._applyTurnPenaltyToPoint(this.ballTrackTarget.x, this.ballTrackTarget.y);
+          }
+          const speedFactor = this._stepTurnSpeedFactor(dt);
+          const dx = this.ballTrackTarget.x - this.x;
+          const dy = this.ballTrackTarget.y - this.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0.12) {
+            const nx = dx / dist;
+            const ny = dy / dist;
+            this.dirX = nx;
+            this.dirY = ny;
+            const step = Math.min(dist, this.speed * speedFactor * dt);
+            this.x += nx * step;
+            this.y += ny * step;
+            this.isMoving = step > 1e-4;
+          } else {
+            this.isMoving = false;
+          }
+          this.x = clamp(this.x, minX, maxX);
+          return;
         }
-        this.x = clamp(this.x, minX, maxX);
-        return;
       }
 
       if (this.behavior === 'zone_stay') {
