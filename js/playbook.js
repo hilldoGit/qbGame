@@ -40,10 +40,10 @@
     { id: 'GOAL_LINE', label: 'GOAL LINE / SHORT' },
   ];
 
-  // 48 plays total: 12 plays per formation (3WR, 3WR_1TE, 4WR, 2WR_2TE)
+  // 112 plays total: 24 plays per standard formation + 16 goal-line/short plays
   const PLAYBOOK = [
     // =========================================================================
-    // 3 WR (12 plays)
+    // 3 WR (24 plays)
     // =========================================================================
     {
       id: 'slant-go-out',
@@ -205,9 +205,89 @@
         wr('wr-bo-r', 'SPEED OUT', [{ x: 41.5, y: 0 }, { x: 41.5, y: 10 }, { x: RIGHT_SIDE - 1, y: 10 }], 8.2, 0.85, 0.96),
       ],
     },
+    {
+      id: '3wr-slot-fade-dig',
+      formation: '3WR',
+      name: 'SLOT FADE & DIG',
+      receivers: [
+        wr('wr-sfd-dig', 'DEEP DIG', [{ x: 8.0, y: 0 }, { x: 8.0, y: 16 }, { x: 36.0, y: 16 }], 8.4, 0.80, 0.95),
+        wr('wr-sfd-fade', 'SLOT FADE', [{ x: 19.0, y: 0 }, { x: 19.0, y: 10 }, { x: 13.0, y: 45 }], 8.7, 0.76, 0.94),
+        wr('wr-sfd-drag', 'SHALLOW', [{ x: 45.0, y: 0 }, { x: 45.0, y: 5.5 }, { x: 14.0, y: 7.5 }], 8.2, 0.85, 0.96),
+      ],
+    },
+    {
+      id: '3wr-mesh-wheel',
+      formation: '3WR',
+      name: 'MESH & WHEEL',
+      receivers: [
+        wr('wr-mw-whl', 'WHEEL', [{ x: 9.0, y: 0 }, { x: 9.0, y: 5 }, { x: LEFT_SIDE + 1.5, y: 11 }, { x: LEFT_SIDE + 1.5, y: 45 }], 8.7, 0.77, 0.94),
+        wr('wr-mw-m1', 'MESH R', [{ x: 19.5, y: 0 }, { x: 19.5, y: 6 }, { x: RIGHT_SIDE - 2, y: 8 }], 8.2, 0.85, 0.96),
+        wr('wr-mw-m2', 'MESH L', [{ x: 44.5, y: 0 }, { x: 44.5, y: 8 }, { x: 12.0, y: 10 }], 8.2, 0.85, 0.96),
+      ],
+    },
+    {
+      id: '3wr-flood-left',
+      formation: '3WR',
+      name: 'FLOOD LEFT',
+      receivers: [
+        wr('wr-fl-cor', 'CORNER', [{ x: 8.5, y: 0 }, { x: 8.5, y: 15 }, { x: LEFT_SIDE + 1, y: 33 }], 8.5, 0.78, 0.95),
+        wr('wr-fl-out', 'MID OUT', [{ x: 19.5, y: 0 }, { x: 19.5, y: 12 }, { x: LEFT_SIDE + 1, y: 12 }], 8.2, 0.83, 0.96),
+        wr('wr-fl-post', 'CLEAR POST', [{ x: 45.0, y: 0 }, { x: 45.0, y: 15 }, { x: 26.5, y: 45 }], 8.6, 0.76, 0.94),
+      ],
+    },
+    {
+      id: '3wr-post-wheel-r',
+      formation: '3WR',
+      name: 'POST / WHEEL RIGHT',
+      receivers: [
+        wr('wr-pwr-cb', 'COMEBACK', [{ x: 8.0, y: 0 }, { x: 8.0, y: 20 }, { x: LEFT_SIDE + 1.5, y: 16 }], 8.4, 0.81, 0.96),
+        wr('wr-pwr-post', 'POST', [{ x: 33.5, y: 0 }, { x: 33.5, y: 14 }, { x: 20.0, y: 44 }], 8.6, 0.76, 0.94),
+        wr('wr-pwr-whl', 'WHEEL', [{ x: 44.5, y: 0 }, { x: 44.5, y: 5 }, { x: RIGHT_SIDE - 1, y: 11 }, { x: RIGHT_SIDE - 1, y: 45 }], 8.7, 0.77, 0.94),
+      ],
+    },
+    {
+      id: '3wr-slot-choice',
+      formation: '3WR',
+      name: 'SLOT CHOICE & POST',
+      receivers: [
+        wr('wr-sc-curl', 'CURL', [{ x: 8.0, y: 0 }, { x: 8.0, y: 13 }, { x: 10.5, y: 11 }], 8.1, 0.85, 0.96),
+        wr('wr-sc-opt', 'CHOICE IN', [{ x: 20.5, y: 0 }, { x: 20.5, y: 9 }, { x: 17.0, y: 11 }, { x: 32.0, y: 13 }], 8.3, 0.86, 0.96),
+        wr('wr-sc-post', 'SKINNY POST', [{ x: 45.0, y: 0 }, { x: 45.0, y: 16 }, { x: 35.0, y: 45 }], 8.7, 0.76, 0.94),
+      ],
+    },
+    {
+      id: '3wr-bunch-smash',
+      formation: '3WR',
+      name: 'BUNCH SMASH RIGHT',
+      receivers: [
+        wr('wr-bsr-hitch', 'POINT HITCH', [{ x: 33.5, y: 0 }, { x: 33.5, y: 7 }, { x: 35.0, y: 6 }], 8.1, 0.86, 0.97),
+        wr('wr-bsr-cor', 'CORNER', [{ x: 38.5, y: 0 }, { x: 38.5, y: 14 }, { x: RIGHT_SIDE - 1, y: 31 }], 8.5, 0.78, 0.95),
+        wr('wr-bsr-cross', 'DEEP CROSS', [{ x: 44.5, y: 0 }, { x: 44.5, y: 11 }, { x: 10.0, y: 23 }], 8.4, 0.80, 0.95),
+      ],
+    },
+    {
+      id: '3wr-cross-comeback',
+      formation: '3WR',
+      name: 'CROSS & COMEBACK',
+      receivers: [
+        wr('wr-cc-cb', 'COMEBACK', [{ x: 8.0, y: 0 }, { x: 8.0, y: 21 }, { x: LEFT_SIDE + 1.5, y: 16.5 }], 8.4, 0.81, 0.96),
+        wr('wr-cc-over', 'DEEP OVER', [{ x: 19.0, y: 0 }, { x: 19.0, y: 11 }, { x: RIGHT_SIDE - 2, y: 24 }], 8.5, 0.79, 0.95),
+        wr('wr-cc-go', 'CLEAR GO', [{ x: 45.5, y: 0 }, { x: 45.5, y: 45 }], 8.7, 0.74, 0.94),
+      ],
+    },
+    {
+      id: '3wr-snag-corner-r',
+      formation: '3WR',
+      name: 'RIGHT SNAG CORNER',
+      receivers: [
+        wr('wr-scr-dig', 'MID DIG', [{ x: 8.0, y: 0 }, { x: 8.0, y: 14 }, { x: 30.0, y: 14 }], 8.3, 0.81, 0.96),
+        wr('wr-scr-snag', 'SNAG', [{ x: 35.0, y: 0 }, { x: 35.0, y: 7 }, { x: 39.5, y: 8 }], 8.1, 0.87, 0.97),
+        wr('wr-scr-cor', 'CORNER', [{ x: 44.5, y: 0 }, { x: 44.5, y: 13 }, { x: RIGHT_SIDE - 1, y: 30 }], 8.5, 0.79, 0.95),
+      ],
+    },
 
     // =========================================================================
-    // 3 WR • 1 TE (12 plays)
+    // 3 WR • 1 TE (24 plays)
     // =========================================================================
     {
       id: 'four-verts-te-drag',
@@ -385,9 +465,97 @@
         wr('wr-mbd-r', 'BENCH OUT', [{ x: 42.5, y: 0 }, { x: 42.5, y: 12 }, { x: RIGHT_SIDE - 1, y: 12 }], 8.2, 0.84, 0.96),
       ],
     },
+    {
+      id: '3wr1te-y-cross',
+      formation: '3WR_1TE',
+      name: 'Y-CROSS',
+      receivers: [
+        wr('wr-yc-go', 'CLEAR GO', [{ x: 7.5, y: 0 }, { x: 7.5, y: 45 }], 8.7, 0.75, 0.94),
+        wr('wr-yc-drag', 'SHALLOW', [{ x: 18.5, y: 0 }, { x: 18.5, y: 5.5 }, { x: RIGHT_SIDE - 2, y: 7 }], 8.2, 0.85, 0.96),
+        te('te-yc-cross', 'Y-CROSS', [{ x: 33.5, y: 0 }, { x: 33.5, y: 11 }, { x: LEFT_SIDE + 2, y: 22 }], 7.5, 0.72, 0.98),
+        wr('wr-yc-curl', 'DEEP CURL', [{ x: 45.5, y: 0 }, { x: 45.5, y: 16 }, { x: 43.0, y: 13.5 }], 8.3, 0.83, 0.96),
+      ],
+    },
+    {
+      id: '3wr1te-pa-shot',
+      formation: '3WR_1TE',
+      name: 'PA DEEP SHOT',
+      receivers: [
+        wr('wr-pas-post', 'DEEP POST', [{ x: 7.5, y: 0 }, { x: 7.5, y: 17 }, { x: 26.5, y: 45 }], 8.7, 0.75, 0.94),
+        wr('wr-pas-over', 'DEEP CROSS', [{ x: 18.5, y: 0 }, { x: 18.5, y: 12 }, { x: RIGHT_SIDE - 2, y: 27 }], 8.5, 0.78, 0.95),
+        te('te-pas-flat', 'TE CHECK', [{ x: 33.5, y: 0 }, { x: 33.5, y: 5 }, { x: 41.0, y: 6.5 }], 7.4, 0.74, 0.98),
+        wr('wr-pas-fade', 'FADE', [{ x: 45.5, y: 0 }, { x: 45.5, y: 12 }, { x: RIGHT_SIDE - 1, y: 45 }], 8.7, 0.74, 0.94),
+      ],
+    },
+    {
+      id: '3wr1te-te-seam-whip',
+      formation: '3WR_1TE',
+      name: 'TE SEAM & WHIP',
+      receivers: [
+        wr('wr-tsw-out', 'DEEP OUT', [{ x: 9.0, y: 0 }, { x: 9.0, y: 15 }, { x: LEFT_SIDE + 1, y: 15 }], 8.3, 0.81, 0.96),
+        wr('wr-tsw-whip', 'WHIP', [{ x: 19.0, y: 0 }, { x: 19.0, y: 6 }, { x: 24.0, y: 7.5 }, { x: 10.5, y: 9 }], 8.2, 0.87, 0.96),
+        te('te-tsw-seam', 'TE SEAM', [{ x: 33.5, y: 0 }, { x: 33.5, y: 15 }, { x: 30.5, y: 45 }], 7.6, 0.71, 0.98),
+        wr('wr-tsw-cb', 'COMEBACK', [{ x: 45.5, y: 0 }, { x: 45.5, y: 20 }, { x: RIGHT_SIDE - 1.5, y: 16 }], 8.4, 0.80, 0.96),
+      ],
+    },
+    {
+      id: '3wr1te-flood-left-te',
+      formation: '3WR_1TE',
+      name: 'TE FLOOD LEFT',
+      receivers: [
+        wr('wr-flt-go', 'GO', [{ x: 7.5, y: 0 }, { x: 7.5, y: 45 }], 8.7, 0.74, 0.94),
+        wr('wr-flt-out', 'SAIL OUT', [{ x: 18.0, y: 0 }, { x: 18.0, y: 14 }, { x: LEFT_SIDE + 1, y: 21 }], 8.4, 0.79, 0.95),
+        te('te-flt-flat', 'TE FLAT', [{ x: 33.5, y: 0 }, { x: 33.5, y: 5 }, { x: LEFT_SIDE + 2, y: 6.5 }], 7.4, 0.74, 0.98),
+        wr('wr-flt-dig', 'BACK DIG', [{ x: 45.5, y: 0 }, { x: 45.5, y: 16 }, { x: 18.0, y: 16 }], 8.3, 0.80, 0.96),
+      ],
+    },
+    {
+      id: '3wr1te-dagger-right',
+      formation: '3WR_1TE',
+      name: 'RIGHT DAGGER',
+      receivers: [
+        wr('wr-dr-drag', 'SHALLOW', [{ x: 8.0, y: 0 }, { x: 8.0, y: 5.5 }, { x: 38.0, y: 7.5 }], 8.2, 0.85, 0.96),
+        wr('wr-dr-seam', 'CLEAR SEAM', [{ x: 34.5, y: 0 }, { x: 34.5, y: 45 }], 8.7, 0.75, 0.94),
+        te('te-dr-flat', 'TE OUT', [{ x: 19.5, y: 0 }, { x: 19.5, y: 7 }, { x: LEFT_SIDE + 1.5, y: 7.5 }], 7.4, 0.74, 0.98),
+        wr('wr-dr-dig', 'DEEP DIG', [{ x: 45.5, y: 0 }, { x: 45.5, y: 17 }, { x: 15.0, y: 17 }], 8.4, 0.79, 0.95),
+      ],
+    },
+    {
+      id: '3wr1te-double-out-post',
+      formation: '3WR_1TE',
+      name: 'DOUBLE OUT & POST',
+      receivers: [
+        wr('wr-dop-out', 'SPEED OUT', [{ x: 9.0, y: 0 }, { x: 9.0, y: 9 }, { x: LEFT_SIDE + 1, y: 9 }], 8.2, 0.85, 0.96),
+        wr('wr-dop-post', 'POST', [{ x: 19.0, y: 0 }, { x: 19.0, y: 14 }, { x: 31.0, y: 45 }], 8.6, 0.77, 0.94),
+        te('te-dop-out', 'TE OUT', [{ x: 33.5, y: 0 }, { x: 33.5, y: 9 }, { x: RIGHT_SIDE - 1, y: 9 }], 7.5, 0.74, 0.98),
+        wr('wr-dop-fade', 'FADE', [{ x: 45.5, y: 0 }, { x: 45.5, y: 12 }, { x: RIGHT_SIDE - 1, y: 45 }], 8.7, 0.75, 0.94),
+      ],
+    },
+    {
+      id: '3wr1te-te-corner-post',
+      formation: '3WR_1TE',
+      name: 'TE CORNER-POST',
+      receivers: [
+        wr('wr-tcp-hitch', 'HITCH', [{ x: 7.5, y: 0 }, { x: 7.5, y: 9 }, { x: 9.5, y: 7.5 }], 8.1, 0.86, 0.97),
+        wr('wr-tcp-cross', 'SHALLOW', [{ x: 18.5, y: 0 }, { x: 18.5, y: 6 }, { x: RIGHT_SIDE - 2, y: 8 }], 8.2, 0.85, 0.96),
+        te('te-tcp-cp', 'TE COR-POST', [{ x: 33.5, y: 0 }, { x: 33.5, y: 11 }, { x: 40.5, y: 18 }, { x: 26.5, y: 42 }], 7.6, 0.73, 0.98),
+        wr('wr-tcp-out', 'DEEP OUT', [{ x: 45.0, y: 0 }, { x: 45.0, y: 16 }, { x: RIGHT_SIDE - 1, y: 16 }], 8.3, 0.81, 0.96),
+      ],
+    },
+    {
+      id: '3wr1te-bunch-te-sail',
+      formation: '3WR_1TE',
+      name: 'BUNCH TE SAIL',
+      receivers: [
+        wr('wr-bts-sl', 'BACK SLANT', [{ x: 8.0, y: 0 }, { x: 8.0, y: 6 }, { x: 26.0, y: 18 }], 8.3, 0.84, 0.96),
+        te('te-bts-seam', 'TE CLEAR', [{ x: 32.5, y: 0 }, { x: 32.5, y: 45 }], 7.6, 0.71, 0.98),
+        wr('wr-bts-sail', 'SAIL', [{ x: 38.5, y: 0 }, { x: 38.5, y: 14 }, { x: RIGHT_SIDE - 1, y: 23 }], 8.4, 0.79, 0.95),
+        wr('wr-bts-flat', 'SPEED FLAT', [{ x: 44.5, y: 0 }, { x: 44.5, y: 5.5 }, { x: RIGHT_SIDE - 1, y: 6 }], 8.2, 0.86, 0.97),
+      ],
+    },
 
     // =========================================================================
-    // 4 WR (12 plays)
+    // 4 WR (24 plays)
     // =========================================================================
     {
       id: 'trips-right-flood',
@@ -565,9 +733,97 @@
         wr('wr-sb-4', 'MID OUT', [{ x: 43.0, y: 0 }, { x: 43.0, y: 12 }, { x: RIGHT_SIDE - 1, y: 12 }], 8.2, 0.84, 0.96),
       ],
     },
+    {
+      id: '4wr-shallow-cross-post',
+      formation: '4WR',
+      name: 'SHALLOW CROSS & POST',
+      receivers: [
+        wr('wr-scp-1', 'POST', [{ x: 7.5, y: 0 }, { x: 7.5, y: 15 }, { x: 25.5, y: 45 }], 8.6, 0.76, 0.94),
+        wr('wr-scp-2', 'SHALLOW', [{ x: 18.5, y: 0 }, { x: 18.5, y: 5.5 }, { x: RIGHT_SIDE - 2, y: 7.5 }], 8.2, 0.85, 0.96),
+        wr('wr-scp-3', 'MID DIG', [{ x: 34.5, y: 0 }, { x: 34.5, y: 14 }, { x: 12.0, y: 14 }], 8.3, 0.81, 0.96),
+        wr('wr-scp-4', 'GO', [{ x: 45.5, y: 0 }, { x: 45.5, y: 45 }], 8.7, 0.74, 0.94),
+      ],
+    },
+    {
+      id: '4wr-trips-smash-right',
+      formation: '4WR',
+      name: 'TRIPS SMASH RIGHT',
+      receivers: [
+        wr('wr-tsr-1', 'BACK SLANT', [{ x: 7.5, y: 0 }, { x: 7.5, y: 6 }, { x: 26.0, y: 20 }], 8.3, 0.84, 0.96),
+        wr('wr-tsr-2', 'CORNER', [{ x: 33.0, y: 0 }, { x: 33.0, y: 14 }, { x: RIGHT_SIDE - 1, y: 31 }], 8.5, 0.78, 0.95),
+        wr('wr-tsr-3', 'SNAG', [{ x: 39.5, y: 0 }, { x: 39.5, y: 7.5 }, { x: 35.0, y: 8.5 }], 8.1, 0.87, 0.97),
+        wr('wr-tsr-4', 'FADE', [{ x: 46.0, y: 0 }, { x: 46.0, y: 10 }, { x: RIGHT_SIDE - 1, y: 45 }], 8.7, 0.75, 0.94),
+      ],
+    },
+    {
+      id: '4wr-switch-verts',
+      formation: '4WR',
+      name: 'SWITCH VERTICALS',
+      receivers: [
+        wr('wr-swv-1', 'SWITCH SEAM', [{ x: 7.5, y: 0 }, { x: 16.5, y: 8 }, { x: 18.5, y: 45 }], 8.7, 0.77, 0.94),
+        wr('wr-swv-2', 'SWITCH FADE', [{ x: 18.5, y: 0 }, { x: 9.5, y: 9 }, { x: LEFT_SIDE + 2, y: 45 }], 8.7, 0.77, 0.94),
+        wr('wr-swv-3', 'SWITCH FADE', [{ x: 34.5, y: 0 }, { x: 43.5, y: 9 }, { x: RIGHT_SIDE - 2, y: 45 }], 8.7, 0.77, 0.94),
+        wr('wr-swv-4', 'SWITCH SEAM', [{ x: 45.5, y: 0 }, { x: 36.5, y: 8 }, { x: 34.5, y: 45 }], 8.7, 0.77, 0.94),
+      ],
+    },
+    {
+      id: '4wr-mills-spread',
+      formation: '4WR',
+      name: 'SPREAD MILLS',
+      receivers: [
+        wr('wr-ms-1', 'DEEP POST', [{ x: 7.5, y: 0 }, { x: 7.5, y: 16 }, { x: 27.0, y: 45 }], 8.7, 0.76, 0.94),
+        wr('wr-ms-2', 'DIG', [{ x: 18.5, y: 0 }, { x: 18.5, y: 14 }, { x: 40.0, y: 14 }], 8.3, 0.80, 0.95),
+        wr('wr-ms-3', 'SHALLOW', [{ x: 34.5, y: 0 }, { x: 34.5, y: 6 }, { x: 11.0, y: 8 }], 8.2, 0.85, 0.96),
+        wr('wr-ms-4', 'COMEBACK', [{ x: 45.5, y: 0 }, { x: 45.5, y: 21 }, { x: RIGHT_SIDE - 1.5, y: 16.5 }], 8.4, 0.81, 0.96),
+      ],
+    },
+    {
+      id: '4wr-slot-wheel-comeback',
+      formation: '4WR',
+      name: 'SLOT WHEEL & SEAM',
+      receivers: [
+        wr('wr-swc-1', 'SLANT', [{ x: 7.5, y: 0 }, { x: 7.5, y: 6 }, { x: 25.0, y: 18 }], 8.3, 0.84, 0.96),
+        wr('wr-swc-2', 'WHEEL', [{ x: 18.5, y: 0 }, { x: 18.5, y: 5 }, { x: 9.5, y: 11 }, { x: 9.5, y: 45 }], 8.7, 0.77, 0.94),
+        wr('wr-swc-3', 'SEAM', [{ x: 34.5, y: 0 }, { x: 34.5, y: 45 }], 8.6, 0.75, 0.94),
+        wr('wr-swc-4', 'COMEBACK', [{ x: 45.5, y: 0 }, { x: 45.5, y: 20 }, { x: RIGHT_SIDE - 1.5, y: 16 }], 8.4, 0.81, 0.96),
+      ],
+    },
+    {
+      id: '4wr-levels-right',
+      formation: '4WR',
+      name: 'SPREAD LEVELS RIGHT',
+      receivers: [
+        wr('wr-lr-1', 'SHALLOW IN', [{ x: 7.5, y: 0 }, { x: 7.5, y: 6 }, { x: 39.0, y: 7 }], 8.2, 0.85, 0.96),
+        wr('wr-lr-2', 'MID DIG', [{ x: 18.5, y: 0 }, { x: 18.5, y: 13 }, { x: 43.0, y: 13 }], 8.3, 0.81, 0.96),
+        wr('wr-lr-3', 'DEEP OUT', [{ x: 34.5, y: 0 }, { x: 34.5, y: 17 }, { x: RIGHT_SIDE - 1, y: 17 }], 8.3, 0.79, 0.95),
+        wr('wr-lr-4', 'CLEAR GO', [{ x: 45.5, y: 0 }, { x: 45.5, y: 45 }], 8.7, 0.74, 0.94),
+      ],
+    },
+    {
+      id: '4wr-stick-spacing',
+      formation: '4WR',
+      name: 'SPREAD STICK',
+      receivers: [
+        wr('wr-stk-1', 'HITCH', [{ x: 7.5, y: 0 }, { x: 7.5, y: 7 }, { x: 9.0, y: 6 }], 8.1, 0.87, 0.97),
+        wr('wr-stk-2', 'QUICK OUT', [{ x: 18.5, y: 0 }, { x: 18.5, y: 6.5 }, { x: LEFT_SIDE + 1.5, y: 6.5 }], 8.2, 0.86, 0.97),
+        wr('wr-stk-3', 'STICK', [{ x: 34.5, y: 0 }, { x: 34.5, y: 7 }, { x: 37.5, y: 7.5 }], 8.1, 0.87, 0.97),
+        wr('wr-stk-4', 'FADE', [{ x: 45.5, y: 0 }, { x: 45.5, y: 10 }, { x: RIGHT_SIDE - 1, y: 45 }], 8.7, 0.75, 0.94),
+      ],
+    },
+    {
+      id: '4wr-double-dig-fades',
+      formation: '4WR',
+      name: 'DOUBLE DIG & FADES',
+      receivers: [
+        wr('wr-ddf-1', 'FADE', [{ x: 7.5, y: 0 }, { x: 7.5, y: 12 }, { x: LEFT_SIDE + 1, y: 45 }], 8.7, 0.75, 0.94),
+        wr('wr-ddf-2', 'DIG R', [{ x: 18.5, y: 0 }, { x: 18.5, y: 15 }, { x: 40.0, y: 15 }], 8.3, 0.80, 0.96),
+        wr('wr-ddf-3', 'DIG L', [{ x: 34.5, y: 0 }, { x: 34.5, y: 11 }, { x: 13.0, y: 11 }], 8.3, 0.82, 0.96),
+        wr('wr-ddf-4', 'FADE', [{ x: 45.5, y: 0 }, { x: 45.5, y: 12 }, { x: RIGHT_SIDE - 1, y: 45 }], 8.7, 0.75, 0.94),
+      ],
+    },
 
     // =========================================================================
-    // 2 WR • 2 TE (12 plays)
+    // 2 WR • 2 TE (24 plays)
     // =========================================================================
     {
       id: '2wr2te-twin-seams',
@@ -745,9 +1001,97 @@
         wr('wr-mmh-r', 'HITCH', [{ x: 45.5, y: 0 }, { x: 45.5, y: 8 }, { x: 43.5, y: 7 }], 8.1, 0.87, 0.97),
       ],
     },
+    {
+      id: '2wr2te-y-leak-post',
+      formation: '2WR_2TE',
+      name: 'Y-LEAK & POST',
+      receivers: [
+        wr('wr-ylp-l', 'DEEP POST', [{ x: 7.5, y: 0 }, { x: 7.5, y: 16 }, { x: 26.5, y: 45 }], 8.7, 0.75, 0.94),
+        te('te-ylp-l', 'TE LEAK', [{ x: 19.5, y: 0 }, { x: 19.5, y: 4 }, { x: 41.5, y: 13 }], 7.6, 0.74, 0.98),
+        te('te-ylp-r', 'TE SEAM', [{ x: 33.5, y: 0 }, { x: 33.5, y: 45 }], 7.6, 0.70, 0.98),
+        wr('wr-ylp-r', 'COMEBACK', [{ x: 45.5, y: 0 }, { x: 45.5, y: 20 }, { x: RIGHT_SIDE - 1.5, y: 16 }], 8.4, 0.80, 0.96),
+      ],
+    },
+    {
+      id: '2wr2te-twin-crossers',
+      formation: '2WR_2TE',
+      name: 'TWIN TE CROSSERS',
+      receivers: [
+        wr('wr-tc-l', 'CLEAR GO', [{ x: 7.5, y: 0 }, { x: 7.5, y: 45 }], 8.7, 0.74, 0.94),
+        te('te-tc-l', 'TE DEEP OVER', [{ x: 19.5, y: 0 }, { x: 19.5, y: 11 }, { x: RIGHT_SIDE - 2, y: 22 }], 7.5, 0.72, 0.98),
+        te('te-tc-r', 'TE MID CROSS', [{ x: 33.5, y: 0 }, { x: 33.5, y: 8.5 }, { x: LEFT_SIDE + 2, y: 14 }], 7.5, 0.73, 0.98),
+        wr('wr-tc-r', 'SPEED OUT', [{ x: 45.5, y: 0 }, { x: 45.5, y: 9 }, { x: RIGHT_SIDE - 1, y: 9 }], 8.2, 0.84, 0.96),
+      ],
+    },
+    {
+      id: '2wr2te-pa-corner-post',
+      formation: '2WR_2TE',
+      name: 'PA CORNER / POST',
+      receivers: [
+        wr('wr-pcp-l', 'POST', [{ x: 7.5, y: 0 }, { x: 7.5, y: 15 }, { x: 25.0, y: 45 }], 8.6, 0.76, 0.94),
+        te('te-pcp-l', 'TE FLAT', [{ x: 19.5, y: 0 }, { x: 19.5, y: 4.5 }, { x: LEFT_SIDE + 1.5, y: 6 }], 7.4, 0.74, 0.98),
+        te('te-pcp-r', 'TE CORNER', [{ x: 33.5, y: 0 }, { x: 33.5, y: 14 }, { x: RIGHT_SIDE - 1, y: 31 }], 7.6, 0.71, 0.98),
+        wr('wr-pcp-r', 'SHALLOW', [{ x: 45.5, y: 0 }, { x: 45.5, y: 6 }, { x: 14.0, y: 8 }], 8.2, 0.84, 0.96),
+      ],
+    },
+    {
+      id: '2wr2te-te-whip-seam',
+      formation: '2WR_2TE',
+      name: 'TE WHIP & SEAM',
+      receivers: [
+        wr('wr-tws-l', 'DEEP DIG', [{ x: 7.5, y: 0 }, { x: 7.5, y: 16 }, { x: 35.0, y: 16 }], 8.4, 0.79, 0.95),
+        te('te-tws-l', 'TE WHIP', [{ x: 19.5, y: 0 }, { x: 19.5, y: 6 }, { x: 24.0, y: 7.5 }, { x: 11.0, y: 9 }], 7.5, 0.78, 0.98),
+        te('te-tws-r', 'TE SEAM', [{ x: 33.5, y: 0 }, { x: 33.5, y: 14 }, { x: 31.0, y: 45 }], 7.6, 0.70, 0.98),
+        wr('wr-tws-r', 'CURL', [{ x: 45.5, y: 0 }, { x: 45.5, y: 13 }, { x: 43.0, y: 11 }], 8.2, 0.85, 0.97),
+      ],
+    },
+    {
+      id: '2wr2te-heavy-drive',
+      formation: '2WR_2TE',
+      name: 'HEAVY DRIVE',
+      receivers: [
+        wr('wr-hd-l', 'FADE', [{ x: 7.5, y: 0 }, { x: 7.5, y: 10 }, { x: LEFT_SIDE + 1, y: 45 }], 8.6, 0.75, 0.94),
+        te('te-hd-l', 'TE DRAG', [{ x: 19.5, y: 0 }, { x: 19.5, y: 5 }, { x: RIGHT_SIDE - 2, y: 7 }], 7.4, 0.74, 0.98),
+        te('te-hd-r', 'TE DIG', [{ x: 33.5, y: 0 }, { x: 33.5, y: 13 }, { x: 13.0, y: 13 }], 7.5, 0.72, 0.98),
+        wr('wr-hd-r', 'HITCH', [{ x: 45.5, y: 0 }, { x: 45.5, y: 9 }, { x: 43.5, y: 7.5 }], 8.1, 0.86, 0.97),
+      ],
+    },
+    {
+      id: '2wr2te-double-out-seam',
+      formation: '2WR_2TE',
+      name: 'DOUBLE OUT & TE SEAM',
+      receivers: [
+        wr('wr-dos-l', 'DEEP OUT', [{ x: 9.0, y: 0 }, { x: 9.0, y: 15 }, { x: LEFT_SIDE + 1, y: 15 }], 8.3, 0.81, 0.96),
+        te('te-dos-l', 'TE SEAM', [{ x: 19.5, y: 0 }, { x: 19.5, y: 14 }, { x: 22.0, y: 45 }], 7.6, 0.71, 0.98),
+        te('te-dos-r', 'TE FLAT', [{ x: 33.5, y: 0 }, { x: 33.5, y: 5.5 }, { x: RIGHT_SIDE - 1, y: 6.5 }], 7.4, 0.74, 0.98),
+        wr('wr-dos-r', 'DEEP POST', [{ x: 45.5, y: 0 }, { x: 45.5, y: 16 }, { x: 28.0, y: 45 }], 8.7, 0.75, 0.94),
+      ],
+    },
+    {
+      id: '2wr2te-te-wheel-dig',
+      formation: '2WR_2TE',
+      name: 'TE WHEEL & DIG',
+      receivers: [
+        wr('wr-twd-l', 'MID DIG', [{ x: 7.5, y: 0 }, { x: 7.5, y: 14 }, { x: 32.0, y: 14 }], 8.3, 0.80, 0.96),
+        te('te-twd-l', 'TE WHEEL', [{ x: 19.5, y: 0 }, { x: 19.5, y: 4 }, { x: 11.0, y: 10 }, { x: 11.0, y: 44 }], 7.6, 0.73, 0.98),
+        te('te-twd-r', 'TE STICK', [{ x: 33.5, y: 0 }, { x: 33.5, y: 7 }, { x: 36.5, y: 7.5 }], 7.4, 0.76, 0.98),
+        wr('wr-twd-r', 'FADE', [{ x: 45.5, y: 0 }, { x: 45.5, y: 10 }, { x: RIGHT_SIDE - 1, y: 45 }], 8.7, 0.75, 0.94),
+      ],
+    },
+    {
+      id: '2wr2te-heavy-flood-left',
+      formation: '2WR_2TE',
+      name: 'HEAVY FLOOD LEFT',
+      receivers: [
+        wr('wr-hfl-l', 'CORNER', [{ x: 7.5, y: 0 }, { x: 7.5, y: 15 }, { x: LEFT_SIDE + 1, y: 33 }], 8.5, 0.78, 0.95),
+        te('te-hfl-l', 'TE FLAT', [{ x: 19.5, y: 0 }, { x: 19.5, y: 5 }, { x: LEFT_SIDE + 1.5, y: 6 }], 7.4, 0.74, 0.98),
+        te('te-hfl-r', 'TE MID CROSS', [{ x: 33.5, y: 0 }, { x: 33.5, y: 11 }, { x: LEFT_SIDE + 2, y: 16 }], 7.5, 0.72, 0.98),
+        wr('wr-hfl-r', 'BACK SLANT', [{ x: 45.5, y: 0 }, { x: 45.5, y: 6 }, { x: 26.0, y: 19 }], 8.3, 0.83, 0.96),
+      ],
+    },
 
     // =========================================================================
-    // GOAL LINE / SHORT YARDAGE (8 plays — used inside the 5, 2-PT, & short yardage)
+    // GOAL LINE / SHORT YARDAGE (16 plays — used inside the 5, 2-PT, & short yardage)
     // =========================================================================
     {
       id: 'gl-slant-flat',
@@ -848,6 +1192,108 @@
         wr('gl-pc-l', 'PIVOT OUT', [{ x: 15.0, y: 0 }, { x: 15.0, y: 4.0 }, { x: 20.0, y: 5.0 }, { x: LEFT_SIDE + 2.0, y: 6.0 }], 8.2, 0.91, 0.97),
         wr('gl-pc-r', 'PYLON CORNER', [{ x: 38.0, y: 0 }, { x: 38.0, y: 5.0 }, { x: RIGHT_SIDE - 1.0, y: 10.5 }], 8.5, 0.84, 0.96),
         te('gl-pc-te', 'TE DRAG', [{ x: 33.0, y: 0 }, { x: 33.0, y: 2.5 }, { x: 12.0, y: 4.5 }], 7.5, 0.82, 0.98),
+      ],
+    },
+    {
+      id: 'gl-out-up-flat',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL OUT & FLAT',
+      receivers: [
+        wr('gl-ouf-l', 'SPEED OUT', [{ x: 12.0, y: 0 }, { x: 12.0, y: 4.5 }, { x: LEFT_SIDE + 1.5, y: 4.5 }], 8.3, 0.90, 0.97),
+        te('gl-ouf-te', 'TE FLAT R', [{ x: 33.5, y: 0 }, { x: 33.5, y: 2.0 }, { x: RIGHT_SIDE - 1.5, y: 4.0 }], 7.6, 0.82, 0.98),
+        wr('gl-ouf-r', 'PYLON FADE', [{ x: 45.0, y: 0 }, { x: 45.0, y: 4.5 }, { x: RIGHT_SIDE - 1.0, y: 11.0 }], 8.5, 0.82, 0.96),
+      ],
+    },
+    {
+      id: 'gl-stick-fade',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL STICK & FADE',
+      receivers: [
+        wr('gl-stf-l', 'PYLON FADE', [{ x: 8.0, y: 0 }, { x: 8.0, y: 4.0 }, { x: LEFT_SIDE + 1.0, y: 11.0 }], 8.5, 0.82, 0.96),
+        te('gl-stf-te1', 'TE STICK', [{ x: 19.5, y: 0 }, { x: 19.5, y: 5.0 }, { x: 16.5, y: 5.5 }], 7.5, 0.82, 0.98),
+        te('gl-stf-te2', 'TE DRAG', [{ x: 33.5, y: 0 }, { x: 33.5, y: 3.0 }, { x: 14.0, y: 4.5 }], 7.5, 0.82, 0.98),
+        wr('gl-stf-r', 'QUICK HITCH', [{ x: 45.0, y: 0 }, { x: 45.0, y: 5.5 }, { x: 43.0, y: 4.5 }], 8.2, 0.88, 0.97),
+      ],
+    },
+    {
+      id: 'gl-rub-wheel',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL RUB WHEEL',
+      receivers: [
+        wr('gl-rw-l', 'RUB SLANT', [{ x: 8.5, y: 0 }, { x: 8.5, y: 3.0 }, { x: 24.0, y: 8.0 }], 8.3, 0.88, 0.97),
+        wr('gl-rw-whl', 'WHEEL L', [{ x: 17.5, y: 0 }, { x: 17.5, y: 2.0 }, { x: LEFT_SIDE + 1.5, y: 4.0 }, { x: LEFT_SIDE + 1.5, y: 10.0 }], 8.4, 0.88, 0.97),
+        te('gl-rw-te', 'TE SIT', [{ x: 33.5, y: 0 }, { x: 33.5, y: 6.0 }, { x: 29.0, y: 6.0 }], 7.5, 0.80, 0.98),
+        wr('gl-rw-r', 'BACK FADE', [{ x: 45.0, y: 0 }, { x: 45.0, y: 4.5 }, { x: RIGHT_SIDE - 1.0, y: 11.0 }], 8.5, 0.82, 0.96),
+      ],
+    },
+    {
+      id: 'gl-twin-te-corner',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL TWIN TE CORNERS',
+      receivers: [
+        wr('gl-ttc-l', 'QUICK HITCH', [{ x: 8.0, y: 0 }, { x: 8.0, y: 5.0 }, { x: 9.5, y: 4.0 }], 8.2, 0.88, 0.97),
+        te('gl-ttc-te1', 'TE CORNER L', [{ x: 19.5, y: 0 }, { x: 19.5, y: 5.0 }, { x: LEFT_SIDE + 1.5, y: 10.5 }], 7.6, 0.80, 0.98),
+        te('gl-ttc-te2', 'TE CORNER R', [{ x: 33.5, y: 0 }, { x: 33.5, y: 5.0 }, { x: RIGHT_SIDE - 1.5, y: 10.5 }], 7.6, 0.80, 0.98),
+        wr('gl-ttc-r', 'QUICK HITCH', [{ x: 45.0, y: 0 }, { x: 45.0, y: 5.0 }, { x: 43.5, y: 4.0 }], 8.2, 0.88, 0.97),
+      ],
+    },
+    {
+      id: 'gl-cross-pylon',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL CROSS & PYLON',
+      receivers: [
+        wr('gl-cp-l', 'SHALLOW R', [{ x: 9.5, y: 0 }, { x: 9.5, y: 3.0 }, { x: 40.0, y: 5.0 }], 8.3, 0.88, 0.97),
+        te('gl-cp-te', 'TE POST', [{ x: 20.0, y: 0 }, { x: 20.0, y: 5.0 }, { x: 27.5, y: 10.5 }], 7.6, 0.80, 0.98),
+        wr('gl-cp-r', 'PYLON CORNER', [{ x: 42.0, y: 0 }, { x: 42.0, y: 5.0 }, { x: RIGHT_SIDE - 1.0, y: 10.5 }], 8.5, 0.84, 0.96),
+      ],
+    },
+    {
+      id: 'gl-spacing-quick',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL QUICK SPACING',
+      receivers: [
+        wr('gl-sq-l', 'HITCH', [{ x: 8.0, y: 0 }, { x: 8.0, y: 5.0 }, { x: 9.5, y: 4.0 }], 8.2, 0.89, 0.97),
+        wr('gl-sq-snag', 'SNAG', [{ x: 18.0, y: 0 }, { x: 18.0, y: 4.5 }, { x: 22.0, y: 5.5 }], 8.2, 0.89, 0.97),
+        te('gl-sq-te', 'TE OUT', [{ x: 33.5, y: 0 }, { x: 33.5, y: 4.5 }, { x: RIGHT_SIDE - 1.5, y: 4.5 }], 7.6, 0.82, 0.98),
+        wr('gl-sq-r', 'SLANT', [{ x: 45.0, y: 0 }, { x: 45.0, y: 3.0 }, { x: 30.0, y: 8.5 }], 8.3, 0.88, 0.97),
+      ],
+    },
+    {
+      id: 'gl-whip-fade-r',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL WHIP & FADE',
+      receivers: [
+        wr('gl-wfr-l', 'SLANT', [{ x: 8.0, y: 0 }, { x: 8.0, y: 3.0 }, { x: 23.0, y: 8.5 }], 8.3, 0.88, 0.97),
+        te('gl-wfr-te', 'TE DRAG', [{ x: 19.5, y: 0 }, { x: 19.5, y: 3.0 }, { x: 38.0, y: 4.5 }], 7.5, 0.82, 0.98),
+        wr('gl-wfr-whip', 'WHIP R', [{ x: 36.0, y: 0 }, { x: 36.0, y: 3.5 }, { x: 32.0, y: 4.5 }, { x: RIGHT_SIDE - 1.5, y: 5.5 }], 8.3, 0.91, 0.97),
+        wr('gl-wfr-r', 'BACK FADE', [{ x: 45.5, y: 0 }, { x: 45.5, y: 4.5 }, { x: RIGHT_SIDE - 1.0, y: 11.0 }], 8.5, 0.83, 0.96),
+      ],
+    },
+    {
+      id: 'gl-all-hitches-te',
+      formation: 'GOAL_LINE',
+      shortYardage: true,
+      goalLine: true,
+      name: 'GL ALL HITCHES',
+      receivers: [
+        wr('gl-aht-l', 'HITCH', [{ x: 8.5, y: 0 }, { x: 8.5, y: 5.5 }, { x: 10.0, y: 4.5 }], 8.2, 0.89, 0.97),
+        te('gl-aht-te1', 'TE SIT', [{ x: 19.5, y: 0 }, { x: 19.5, y: 5.5 }, { x: 22.5, y: 5.5 }], 7.5, 0.82, 0.98),
+        te('gl-aht-te2', 'TE OUT R', [{ x: 33.5, y: 0 }, { x: 33.5, y: 4.5 }, { x: RIGHT_SIDE - 1.5, y: 5.0 }], 7.6, 0.82, 0.98),
+        wr('gl-aht-r', 'PYLON FADE', [{ x: 45.0, y: 0 }, { x: 45.0, y: 4.0 }, { x: RIGHT_SIDE - 1.0, y: 10.5 }], 8.5, 0.83, 0.96),
       ],
     },
   ];
