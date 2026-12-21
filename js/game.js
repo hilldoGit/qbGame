@@ -80,6 +80,10 @@
       this.hudMenuBtn = document.getElementById('hud-menu-btn');
       this.hudSfxBtn = document.getElementById('hud-sfx-btn');
       this.hudFullscreenBtn = document.getElementById('hud-fullscreen-btn');
+      this.mobileMenuSfxBtn = document.getElementById('mobile-menu-sfx-btn');
+      this.mobileMenuFullscreenBtn = document.getElementById('mobile-menu-fullscreen-btn');
+      this.mobilePauseSfxBtn = document.getElementById('mobile-pause-sfx-btn');
+      this.mobilePauseFullscreenBtn = document.getElementById('mobile-pause-fullscreen-btn');
       this.hudAudibleBtn = document.getElementById('hud-audible-btn');
       this.hudFgBtn = document.getElementById('hud-fg-btn');
       this.hudSpikeBtn = document.getElementById('hud-spike-btn');
@@ -107,6 +111,31 @@
       this.decisionTitleEl = document.getElementById('decision-title');
       this.decisionDescEl = document.getElementById('decision-desc');
       this.decisionActionsEl = document.getElementById('decision-actions');
+      this.playCallOverlayEl = document.getElementById('playcall-overlay');
+      this.playCallKickerEl = document.getElementById('playcall-kicker');
+      this.playCallTitleEl = document.getElementById('playcall-title');
+      this.playCallBackBtn = document.getElementById('playcall-back-btn');
+      this.playCallFormationsViewEl = document.getElementById('playcall-formations-view');
+      this.playCallFormationsGridEl = document.getElementById('playcall-formations-grid');
+      this.playCallPlaysViewEl = document.getElementById('playcall-plays-view');
+      this.playCallFormationNameEl = document.getElementById('playcall-formation-name');
+      this.playCallPageLabelEl = document.getElementById('playcall-page-label');
+      this.playCallSwipeAreaEl = document.getElementById('playcall-swipe-area');
+      this.playCallPlaysGridEl = document.getElementById('playcall-plays-grid');
+      this.playCallPrevBtn = document.getElementById('playcall-prev-btn');
+      this.playCallDotsEl = document.getElementById('playcall-dots');
+      this.playCallNextBtn = document.getElementById('playcall-next-btn');
+      this.playCallTimeoutBtn = document.getElementById('playcall-timeout-btn');
+      this.playCallKneelBtn = document.getElementById('playcall-kneel-btn');
+      this._playCallState = {
+        view: 'formations',
+        formationId: null,
+        plays: [],
+        page: 0,
+        totalPages: 1,
+      };
+      this.callOwnPlays = this._loadCallOwnPlaysPref();
+      this.playPickCounts = this._loadPlayPickCounts();
       this.cpuDriveOverlayEl = document.getElementById('cpu-drive-overlay');
       this.cpuDriveTitleEl = document.getElementById('cpu-drive-title');
       this.cpuDriveScoreEl = document.getElementById('cpu-drive-score');
@@ -142,6 +171,8 @@
       this.coverageColorsDescEl = document.getElementById('coveragecolors-desc');
       this.superDefButtons = Array.from(document.querySelectorAll('.superdef-btn'));
       this.superDefDescEl = document.getElementById('superdef-desc');
+      this.playCallModeButtons = Array.from(document.querySelectorAll('.playcall-mode-btn'));
+      this.playCallModeDescEl = document.getElementById('playcall-mode-desc');
       this.practiceSectionEl = document.getElementById('practice-section');
       this.practicePlaySelect = document.getElementById('practice-play-select');
       this.practiceCoverageSelect = document.getElementById('practice-coverage-select');
@@ -293,6 +324,7 @@
       this._selectRouteLines('always');
       this._selectCoverageColors('on');
       this._selectSuperDef('off');
+      this._selectPlayCallMode(this.callOwnPlays ? 'manual' : 'auto', false);
       if (this.menuVersionEl && GAME.VERSION) {
         this.menuVersionEl.textContent = `v${GAME.VERSION}`;
       }
@@ -444,6 +476,39 @@
           this._selectSuperDef(btn.dataset.superdef);
         });
       });
+
+      this.playCallModeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectPlayCallMode(btn.dataset.playcall, true);
+        });
+      });
+
+      if (this.playCallBackBtn) {
+        this.playCallBackBtn.addEventListener('click', () => {
+          this._showPlayCallFormations();
+        });
+      }
+      if (this.playCallPrevBtn) {
+        this.playCallPrevBtn.addEventListener('click', () => {
+          this._setPlayCallPage(this._playCallState.page - 1);
+        });
+      }
+      if (this.playCallNextBtn) {
+        this.playCallNextBtn.addEventListener('click', () => {
+          this._setPlayCallPage(this._playCallState.page + 1);
+        });
+      }
+      if (this.playCallTimeoutBtn) {
+        this.playCallTimeoutBtn.addEventListener('click', () => {
+          this._triggerPlayCallTimeout();
+        });
+      }
+      if (this.playCallKneelBtn) {
+        this.playCallKneelBtn.addEventListener('click', () => {
+          this._triggerPlayCallKneel();
+        });
+      }
+      this._bindPlayCallSwipe();
 
       this.hudAudibleBtn.addEventListener('click', () => {
         this._triggerAudible();
@@ -608,27 +673,46 @@
         });
       }
 
-      this.hudSfxBtn.addEventListener('click', () => {
+      const sfxButtons = [
+        this.hudSfxBtn,
+        this.mobileMenuSfxBtn,
+        this.mobilePauseSfxBtn,
+      ].filter(Boolean);
+      const handleSfxToggle = () => {
         const muted = this.audio.toggleMute();
-        this.hudSfxBtn.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
-      });
+        const label = muted ? 'SFX: OFF' : 'SFX: ON';
+        sfxButtons.forEach((btn) => {
+          btn.textContent = label;
+        });
+      };
+      sfxButtons.forEach((btn) => btn.addEventListener('click', handleSfxToggle));
 
-      if (this.hudFullscreenBtn) {
+      const fsButtons = [
+        this.hudFullscreenBtn,
+        this.mobileMenuFullscreenBtn,
+        this.mobilePauseFullscreenBtn,
+      ].filter(Boolean);
+      if (fsButtons.length > 0) {
         const fsSupported = Boolean(
           document.documentElement.requestFullscreen ||
             document.documentElement.webkitRequestFullscreen
         );
         if (!fsSupported) {
-          this.hudFullscreenBtn.classList.add('hidden');
+          fsButtons.forEach((btn) => btn.classList.add('hidden'));
         } else {
-          this.hudFullscreenBtn.addEventListener('click', () => {
-            this._toggleFullscreen();
+          fsButtons.forEach((btn) => {
+            btn.addEventListener('click', () => {
+              this._toggleFullscreen();
+            });
           });
           const syncFs = () => {
             const isFs = Boolean(
               document.fullscreenElement || document.webkitFullscreenElement
             );
-            this.hudFullscreenBtn.textContent = isFs ? 'EXIT FULL' : 'FULLSCREEN';
+            const label = isFs ? 'EXIT FULL' : 'FULLSCREEN';
+            fsButtons.forEach((btn) => {
+              btn.textContent = label;
+            });
             this.renderer.resize();
             requestAnimationFrame(() => this.renderer.resize());
             setTimeout(() => this.renderer.resize(), 150);
@@ -645,6 +729,25 @@
       if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         this._toggleFullscreen();
+        return;
+      }
+
+      if (
+        this.playCallOverlayEl &&
+        !this.playCallOverlayEl.classList.contains('hidden')
+      ) {
+        if (this._playCallState.view === 'plays') {
+          if (e.code === 'Escape' || e.code === 'Backspace') {
+            e.preventDefault();
+            this._showPlayCallFormations();
+          } else if (e.code === 'ArrowLeft') {
+            e.preventDefault();
+            this._setPlayCallPage(this._playCallState.page - 1);
+          } else if (e.code === 'ArrowRight') {
+            e.preventDefault();
+            this._setPlayCallPage(this._playCallState.page + 1);
+          }
+        }
         return;
       }
 
@@ -819,6 +922,9 @@
     _updatePlayOptionsSummary() {
       if (!this.playOptionsSummaryEl) return;
       const active = [];
+      if (this.callOwnPlays) {
+        active.push('CALL OWN PLAYS');
+      }
       if (this.selectedWeather !== 'off' && WEATHER.MODES[this.selectedWeather]) {
         active.push(`WEATHER: ${WEATHER.MODES[this.selectedWeather].label}`);
       }
@@ -882,6 +988,445 @@
         this.superDefDescEl.textContent = SUPER_DEFENDERS.MODES[modeId].description;
       }
       this._updatePlayOptionsSummary();
+    }
+
+    _loadCallOwnPlaysPref() {
+      try {
+        return global.localStorage.getItem('qbGame.callOwnPlays') === 'true';
+      } catch (_e) {
+        return false;
+      }
+    }
+
+    _loadPlayPickCounts() {
+      try {
+        const raw = global.localStorage.getItem('qbGame.playPickCounts');
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (_e) {
+        return {};
+      }
+    }
+
+    _recordPlayPick(playId) {
+      if (!playId) return;
+      this.playPickCounts[playId] = (this.playPickCounts[playId] || 0) + 1;
+      try {
+        global.localStorage.setItem(
+          'qbGame.playPickCounts',
+          JSON.stringify(this.playPickCounts)
+        );
+      } catch (_e) {
+        // Ignore storage quota errors
+      }
+    }
+
+    _selectPlayCallMode(modeId, persist = true) {
+      const isManual = modeId === 'manual';
+      this.callOwnPlays = isManual;
+      this.playCallModeButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.playcall === (isManual ? 'manual' : 'auto'));
+      });
+      if (this.playCallModeDescEl) {
+        this.playCallModeDescEl.textContent = isManual
+          ? 'Choose your formation and play before each snap. Most-picked plays move to the top.'
+          : 'Game automatically selects formations and plays for you.';
+      }
+      if (persist) {
+        try {
+          global.localStorage.setItem('qbGame.callOwnPlays', isManual ? 'true' : 'false');
+        } catch (_e) {
+          // Ignore storage errors
+        }
+      }
+      this._updatePlayOptionsSummary();
+    }
+
+    _shouldOpenPlayCall() {
+      return Boolean(
+        this.callOwnPlays &&
+          (this.state.mode === 'full' || this.state.mode === 'drill')
+      );
+    }
+
+    _closePlayCallModal() {
+      if (this.playCallOverlayEl) {
+        this.playCallOverlayEl.classList.add('hidden');
+      }
+    }
+
+    _openPlayCallModal() {
+      if (!this.playCallOverlayEl) return;
+      this._playCallState.view = 'formations';
+      this._playCallState.formationId = null;
+      this._playCallState.plays = [];
+      this._playCallState.page = 0;
+      this._playCallState.totalPages = 1;
+      this._syncPlayCallHeaderAndFooter();
+      this._showPlayCallFormations();
+      this.playCallOverlayEl.classList.remove('hidden');
+    }
+
+    _syncPlayCallHeaderAndFooter() {
+      if (!this.playCallOverlayEl) return;
+      const isFull = this.state.mode === 'full' && Boolean(this.state.full);
+      const dd = formatDownDistance(
+        this.state.down,
+        this.state.yardsToGo,
+        this.state.yardLine
+      );
+      const spot = formatYardLine(this.state.yardLine);
+
+      if (isFull) {
+        const f = this.state.full;
+        const qLbl = f.quarter <= 4 ? `Q${f.quarter}` : 'OT';
+        const clkState = f.clockRunning ? 'CLOCK RUNNING' : 'CLOCK STOPPED';
+        if (this.playCallKickerEl) {
+          this.playCallKickerEl.textContent = `${qLbl} ${formatClock(f.clockSec)} (${clkState})  •  YOU ${f.playerScore} – ${f.cpuScore} CPU`;
+        }
+        if (this.playCallTitleEl) {
+          this.playCallTitleEl.textContent = f.isTwoPtAttempt
+            ? '2-PT CONVERSION AT OPP 2'
+            : `${dd} AT ${spot}`;
+        }
+        if (this.playCallTimeoutBtn) {
+          this.playCallTimeoutBtn.classList.remove('hidden');
+          const canTo = f.playerTimeouts > 0 && f.clockRunning && !f.isTwoPtAttempt;
+          this.playCallTimeoutBtn.disabled = !canTo;
+          this.playCallTimeoutBtn.textContent = canTo
+            ? `CALL TIMEOUT (${f.playerTimeouts})`
+            : `TIMEOUT (${f.playerTimeouts})`;
+        }
+        if (this.playCallKneelBtn) {
+          this.playCallKneelBtn.classList.remove('hidden');
+          this.playCallKneelBtn.disabled = Boolean(f.isTwoPtAttempt);
+          this.playCallKneelBtn.textContent = 'KNEEL (-1 YD)';
+        }
+      } else {
+        if (this.playCallKickerEl) {
+          this.playCallKickerEl.textContent = `2-MIN DRILL  •  ${formatClock(this.state.drillClock)}`;
+        }
+        if (this.playCallTitleEl) {
+          this.playCallTitleEl.textContent = `${dd} AT ${spot}`;
+        }
+        if (this.playCallTimeoutBtn) {
+          this.playCallTimeoutBtn.classList.remove('hidden');
+          this.playCallTimeoutBtn.disabled = true;
+          this.playCallTimeoutBtn.textContent = 'TIMEOUT (N/A)';
+        }
+        if (this.playCallKneelBtn) {
+          this.playCallKneelBtn.classList.remove('hidden');
+          this.playCallKneelBtn.disabled = true;
+          this.playCallKneelBtn.textContent = 'KNEEL (N/A)';
+        }
+      }
+    }
+
+    _showPlayCallFormations() {
+      this._playCallState.view = 'formations';
+      if (this.playCallBackBtn) this.playCallBackBtn.classList.add('hidden');
+      if (this.playCallPlaysViewEl) this.playCallPlaysViewEl.classList.add('hidden');
+      if (this.playCallFormationsViewEl) this.playCallFormationsViewEl.classList.remove('hidden');
+      if (!this.playCallFormationsGridEl) return;
+
+      this.playCallFormationsGridEl.innerHTML = '';
+      for (const form of FORMATIONS) {
+        const formPlays = PLAYBOOK.filter((p) => p.formation === form.id);
+        if (formPlays.length === 0) continue;
+        const totalPicks = formPlays.reduce(
+          (sum, p) => sum + (this.playPickCounts[p.id] || 0),
+          0
+        );
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'playcall-form-btn';
+        btn.innerHTML =
+          `<span class="playcall-form-name">${form.label}</span>` +
+          `<span class="playcall-form-meta">${formPlays.length} PLAYS${totalPicks > 0 ? `  •  ★ ${totalPicks}` : ''}</span>`;
+        btn.addEventListener('click', () => {
+          this._openPlayCallFormation(form.id);
+        });
+        this.playCallFormationsGridEl.appendChild(btn);
+      }
+    }
+
+    _openPlayCallFormation(formationId) {
+      const form = FORMATIONS.find((f) => f.id === formationId);
+      const indexed = PLAYBOOK.map((play, idx) => ({ play, idx })).filter(
+        (item) => item.play.formation === formationId
+      );
+      // Sort most-picked plays to the top (original playbook order as tie-breaker)
+      indexed.sort((a, b) => {
+        const ca = this.playPickCounts[a.play.id] || 0;
+        const cb = this.playPickCounts[b.play.id] || 0;
+        if (cb !== ca) return cb - ca;
+        return a.idx - b.idx;
+      });
+      const sortedPlays = indexed.map((item) => item.play);
+      const perPage = 6;
+      this._playCallState.view = 'plays';
+      this._playCallState.formationId = formationId;
+      this._playCallState.plays = sortedPlays;
+      this._playCallState.totalPages = Math.max(1, Math.ceil(sortedPlays.length / perPage));
+      this._playCallState.page = 0;
+
+      if (this.playCallFormationNameEl) {
+        this.playCallFormationNameEl.textContent = form ? form.label : formationId;
+      }
+      if (this.playCallBackBtn) this.playCallBackBtn.classList.remove('hidden');
+      if (this.playCallFormationsViewEl) this.playCallFormationsViewEl.classList.add('hidden');
+      if (this.playCallPlaysViewEl) this.playCallPlaysViewEl.classList.remove('hidden');
+
+      this._setPlayCallPage(0);
+    }
+
+    _setPlayCallPage(pageIdx) {
+      const total = this._playCallState.totalPages || 1;
+      const clamped = Math.max(0, Math.min(total - 1, pageIdx));
+      this._playCallState.page = clamped;
+
+      const perPage = 6;
+      const start = clamped * perPage;
+      const slice = this._playCallState.plays.slice(start, start + perPage);
+
+      if (this.playCallPageLabelEl) {
+        this.playCallPageLabelEl.textContent =
+          total > 1 ? `PAGE ${clamped + 1} / ${total} • SWIPE` : `PAGE 1 / 1`;
+      }
+      if (this.playCallPrevBtn) this.playCallPrevBtn.disabled = clamped <= 0;
+      if (this.playCallNextBtn) this.playCallNextBtn.disabled = clamped >= total - 1;
+
+      if (this.playCallDotsEl) {
+        this.playCallDotsEl.innerHTML = '';
+        for (let i = 0; i < total; i++) {
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.className = `playcall-dot${i === clamped ? ' active' : ''}`;
+          dot.setAttribute('aria-label', `Page ${i + 1}`);
+          dot.addEventListener('click', () => this._setPlayCallPage(i));
+          this.playCallDotsEl.appendChild(dot);
+        }
+      }
+
+      if (!this.playCallPlaysGridEl) return;
+      this.playCallPlaysGridEl.innerHTML = '';
+      for (const play of slice) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'playcall-play-card';
+
+        const cvs = document.createElement('canvas');
+        cvs.className = 'playcall-play-canvas';
+        cvs.width = 200;
+        cvs.height = 100;
+        this._drawMiniPlayDiagram(cvs, play);
+        card.appendChild(cvs);
+
+        const picks = this.playPickCounts[play.id] || 0;
+        if (picks > 0) {
+          const badge = document.createElement('span');
+          badge.className = 'playcall-play-picks';
+          badge.textContent = `★ ${picks}`;
+          card.appendChild(badge);
+        }
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'playcall-play-name';
+        nameEl.textContent = play.name;
+        card.appendChild(nameEl);
+
+        card.addEventListener('click', (e) => {
+          if (this._playCallSuppressClick) {
+            e.preventDefault();
+            return;
+          }
+          this._pickPlayFromPlayCall(play);
+        });
+        this.playCallPlaysGridEl.appendChild(card);
+      }
+    }
+
+    _drawMiniPlayDiagram(canvas, playSpec) {
+      const ctx = canvas.getContext('2d');
+      if (!ctx || !playSpec) return;
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Map world coordinates: x in [0..FIELD.WIDTH], y in [-6..34]
+      let maxY = 24;
+      for (const rec of playSpec.receivers || []) {
+        for (const pt of rec.route || []) {
+          if (pt.y > maxY) maxY = pt.y;
+        }
+      }
+      const viewMinY = -6;
+      const viewMaxY = Math.min(46, maxY + 4);
+      const padX = 12;
+      const padTop = 8;
+      const padBot = 8;
+      const toX = (wx) => padX + (clamp(wx, 0, FIELD.WIDTH) / FIELD.WIDTH) * (w - padX * 2);
+      const toY = (wy) =>
+        h - padBot - ((wy - viewMinY) / (viewMaxY - viewMinY)) * (h - padTop - padBot);
+
+      // Line of scrimmage
+      const losY = toY(0);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(6, losY);
+      ctx.lineTo(w - 6, losY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // QB dot
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.beginPath();
+      ctx.arc(toX(FIELD.WIDTH / 2), toY(-4.2), 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Receiver routes
+      for (const rec of playSpec.receivers || []) {
+        const pts = rec.route || [];
+        if (pts.length === 0) continue;
+        const color = rec.role === 'TE' ? '#facc15' : '#38bdf8';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(toX(pts[0].x), toY(pts[0].y));
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(toX(pts[i].x), toY(pts[i].y));
+        }
+        ctx.stroke();
+
+        // Starting receiver dot
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(toX(pts[0].x), toY(pts[0].y), 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Arrowhead at end of route
+        if (pts.length >= 2) {
+          const pPrev = pts[pts.length - 2];
+          const pEnd = pts[pts.length - 1];
+          const ex = toX(pEnd.x);
+          const ey = toY(pEnd.y);
+          const ang = Math.atan2(ey - toY(pPrev.y), ex - toX(pPrev.x));
+          const len = 5.5;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(ex, ey);
+          ctx.lineTo(ex - len * Math.cos(ang - 0.5), ey - len * Math.sin(ang - 0.5));
+          ctx.lineTo(ex - len * Math.cos(ang + 0.5), ey - len * Math.sin(ang + 0.5));
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    _pickPlayFromPlayCall(playSpec) {
+      if (!playSpec) return;
+      this._recordPlayPick(playSpec.id);
+      this._closePlayCallModal();
+      const playData = this._buildTurnPlay(
+        false,
+        this.state.yardLine,
+        this.qb.x,
+        null,
+        null,
+        playSpec.id
+      );
+      this._applyTurnPlay(playData);
+      this.audio.playAudible();
+      if (this.state.mode === 'full' && this.state.full) {
+        this._saveFullGame();
+      }
+    }
+
+    _triggerPlayCallTimeout() {
+      if (this.state.mode !== 'full' || !this.state.full) return;
+      const f = this.state.full;
+      if (f.playerTimeouts <= 0 || !f.clockRunning || f.isTwoPtAttempt) return;
+      f.playerTimeouts -= 1;
+      f.clockRunning = false;
+      this.audio.playAudible();
+      this._updateHUD();
+      this._syncPlayCallHeaderAndFooter();
+      this._saveFullGame();
+    }
+
+    _triggerPlayCallKneel() {
+      if (this.state.mode !== 'full' || !this.state.full || this.state.full.isTwoPtAttempt) {
+        return;
+      }
+      this._closePlayCallModal();
+      this._triggerFullKneel();
+    }
+
+    _bindPlayCallSwipe() {
+      const area = this.playCallSwipeAreaEl;
+      if (!area) return;
+      let startX = 0;
+      let startY = 0;
+      let tracking = false;
+
+      const onStart = (x, y) => {
+        if (this._playCallState.view !== 'plays') return;
+        startX = x;
+        startY = y;
+        tracking = true;
+      };
+
+      const onEnd = (x, y) => {
+        if (!tracking) return;
+        tracking = false;
+        const dx = x - startX;
+        const dy = y - startY;
+        if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          this._playCallSuppressClick = true;
+          setTimeout(() => {
+            this._playCallSuppressClick = false;
+          }, 120);
+          if (dx < 0) {
+            this._setPlayCallPage(this._playCallState.page + 1);
+          } else {
+            this._setPlayCallPage(this._playCallState.page - 1);
+          }
+        }
+      };
+
+      area.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches && e.touches.length === 1) {
+            onStart(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        },
+        { passive: true }
+      );
+      area.addEventListener(
+        'touchend',
+        (e) => {
+          if (e.changedTouches && e.changedTouches.length === 1) {
+            onEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+          }
+        },
+        { passive: true }
+      );
+      area.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse') {
+          onStart(e.clientX, e.clientY);
+        }
+      });
+      area.addEventListener('pointerup', (e) => {
+        if (e.pointerType === 'mouse') {
+          onEnd(e.clientX, e.clientY);
+        }
+      });
     }
 
     _triggerFx({ shake = 0, flashColor = null } = {}) {
@@ -1035,6 +1580,7 @@
       this.endOverlayEl.classList.add('hidden');
       if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
       if (this.decisionOverlayEl) this.decisionOverlayEl.classList.add('hidden');
+      if (this.playCallOverlayEl) this.playCallOverlayEl.classList.add('hidden');
       if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
       if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
       if (this._cpuDriveTimer) {
@@ -1272,6 +1818,9 @@
 
       this._setupTurn(false);
       this._updateHUD();
+      if (this._shouldOpenPlayCall()) {
+        this._openPlayCallModal();
+      }
     }
 
     _getPlayDepthCategory(playSpec) {
@@ -1346,7 +1895,19 @@
       this._setupTurn(true, lockForm, depthCategory);
     }
 
-    _nextPlaySpec(forceRandom = false, requiredFormation = null, depthCategory = null) {
+    _nextPlaySpec(
+      forceRandom = false,
+      requiredFormation = null,
+      depthCategory = null,
+      forcedPlayId = null
+    ) {
+      if (forcedPlayId) {
+        const forced = PLAYBOOK.find((p) => p.id === forcedPlayId);
+        if (forced) {
+          this.lastPlayId = forced.id;
+          return forced;
+        }
+      }
       if (
         !forceRandom &&
         !requiredFormation &&
@@ -1610,10 +2171,16 @@
       targetYardLine = this.state.yardLine,
       targetQbX = this.qb.x,
       requiredFormation = null,
-      depthCategory = null
+      depthCategory = null,
+      forcedPlayId = null
     ) {
       const diffConfig = DIFFICULTIES[this.state.difficulty];
-      const playSpec = this._nextPlaySpec(isAudible, requiredFormation, depthCategory);
+      const playSpec = this._nextPlaySpec(
+        isAudible,
+        requiredFormation,
+        depthCategory,
+        forcedPlayId
+      );
 
       // Determine Blitz and pocket timer per difficulty
       let isBlitz =
@@ -2090,7 +2657,12 @@
       this._updateHUD();
     }
 
-    _setupTurn(isAudible = false, requiredFormation = null, depthCategory = null) {
+    _setupTurn(
+      isAudible = false,
+      requiredFormation = null,
+      depthCategory = null,
+      forcedPlayId = null
+    ) {
       if (!isAudible) {
         this._rollTurnWind();
         if (this.state.mode === 'full') {
@@ -2102,7 +2674,8 @@
         this.state.yardLine,
         this.qb.x,
         requiredFormation,
-        depthCategory
+        depthCategory,
+        forcedPlayId
       );
       this._applyTurnPlay(playData);
     }
@@ -2500,6 +3073,12 @@
         const shouldPulse =
           clockActive && !isUrgent && this.state.phase === 'PRE_SNAP';
         this.hudClockEl.classList.toggle('running-pulse', shouldPulse);
+        if (
+          this.playCallOverlayEl &&
+          !this.playCallOverlayEl.classList.contains('hidden')
+        ) {
+          this._syncPlayCallHeaderAndFooter();
+        }
         return;
       }
       const clockActive =
@@ -2585,6 +3164,9 @@
           this.state.pendingDrillAdvance = null;
           this.state.turn += 1;
           this._setupTurn(false);
+          if (this._shouldOpenPlayCall()) {
+            this._openPlayCallModal();
+          }
         } else if (adv && adv.needsHurryUp) {
           // In-bounds completion: players hustle to new LOS while clock ticks
           this._startHurryUp(adv);
@@ -2598,9 +3180,15 @@
           this.state.pendingDrillAdvance = null;
           this.state.turn += 1;
           this._setupTurn(false);
+          if (this._shouldOpenPlayCall()) {
+            this._openPlayCallModal();
+          }
         } else {
           this.state.turn += 1;
           this._setupTurn(false);
+          if (this._shouldOpenPlayCall()) {
+            this._openPlayCallModal();
+          }
         }
       } else {
         this.state.turn += 1;
@@ -2634,9 +3222,35 @@
         targetY,
       };
 
+      const diffConfig = DIFFICULTIES[this.state.difficulty] || DIFFICULTIES.medium;
+      const biteChance = diffConfig.pumpBiteChance ?? 0.5;
+
       for (const def of this.state.defenders) {
-        if (def.behavior !== 'zone_stay' && def.behavior !== 'blitz') {
-          def.freezeTimer = GAME.PUMP_FAKE_FREEZE_SEC;
+        if (def.behavior === 'zone_stay' || def.behavior === 'blitz') continue;
+
+        // Defenders only risk biting on a pump fake if the receiver they cover is making a cut
+        let coveredWr = null;
+        if (def.behavior === 'zone') {
+          if (def.zoneTargetWr) {
+            coveredWr = def.zoneTargetWr;
+          } else {
+            let bestDist = (def.zoneRadius || 9) * 1.25;
+            for (const wr of this.state.receivers) {
+              const d = Math.hypot(wr.x - def.x, wr.y - def.y);
+              if (d < bestDist) {
+                bestDist = d;
+                coveredWr = wr;
+              }
+            }
+          }
+        } else {
+          coveredWr = def.receiver;
+        }
+
+        if (!coveredWr || !coveredWr.isMakingCut()) continue;
+
+        if (Math.random() < biteChance) {
+          def.applyPumpFakeBite();
         }
       }
 
@@ -2662,6 +3276,15 @@
           return;
         }
         const pt = this._getWorldPointFromEvent(e);
+        // Backfield click (behind LOS): start the run (RPO handoff or QB scramble) and never throw here
+        if (pt.y < 0) {
+          if (this.state.rb && this.state.rb.rpoOpen) {
+            this._triggerRpoHandoff();
+          } else if (this._canQbScramble()) {
+            this._triggerQbScramble();
+          }
+          return;
+        }
         // RPO Handoff: clicking/tapping on or near the RB while RPO window is open
         if (this.state.rb && this.state.rb.rpoOpen) {
           const distToRb = Math.hypot(pt.x - this.state.rb.x, pt.y - this.state.rb.y);
@@ -3300,6 +3923,10 @@
       );
       const pt = this._getWorldPointFromEvent(e);
       this.state.throwCharge = null;
+      // Never throw the ball into the backfield (behind LOS)
+      if (pt.y < 0) {
+        return;
+      }
       this._throwBall(pt.x, pt.y, loft);
     }
 
@@ -5203,6 +5830,9 @@
       this.qb.y = DEFAULT_QB.y;
       this._setupTurn(false);
       this._saveFullGame();
+      if (this._shouldOpenPlayCall()) {
+        this._openPlayCallModal();
+      }
     }
 
     _enterFullPreSnapOr4thDown() {
@@ -5216,6 +5846,9 @@
         f.awaitingAction = null;
         this._setupTurn(false);
         this._saveFullGame();
+        if (this._shouldOpenPlayCall()) {
+          this._openPlayCallModal();
+        }
       }
     }
 
@@ -5238,6 +5871,9 @@
             f.awaitingAction = null;
             this._hideDecisionModal();
             this._saveFullGame();
+            if (this._shouldOpenPlayCall()) {
+              this._openPlayCallModal();
+            }
           },
         },
       ];
@@ -5305,6 +5941,9 @@
               this.qb.y = DEFAULT_QB.y;
               this._setupTurn(false);
               this._saveFullGame();
+              if (this._shouldOpenPlayCall()) {
+                this._openPlayCallModal();
+              }
             },
           },
         ],
@@ -5443,6 +6082,15 @@
     _shouldCpuCallTimeout(isKneel = false) {
       const f = this.state.full;
       if (!f || f.cpuTimeouts <= 0) return false;
+      // Never call timeout if the clock has expired or is already stopping for the 2-minute warning
+      if (f.clockSec <= 0) return false;
+      if (
+        (f.quarter === 2 || f.quarter === 4) &&
+        !f.twoMinWarningDone &&
+        f.clockSec <= FULL_GAME.TWO_MIN_WARNING
+      ) {
+        return false;
+      }
       // On defense, CPU only calls timeouts in Q4 when losing to stop the player from bleeding the clock
       return (
         f.quarter === 4 &&
@@ -5466,8 +6114,8 @@
       this.state.yardsToGo += FULL_GAME.KNEEL_YARD_LOSS;
       this.state.down += 1;
 
-      // CPU calls timeout to stop the kneel clock burn if it has timeouts left!
-      if (this._shouldCpuCallTimeout(true)) {
+      // CPU calls timeout to stop the kneel clock burn if it has timeouts left (not on 4th-down turnover on downs)
+      if (this.state.down <= 4 && this._shouldCpuCallTimeout(true)) {
         f.cpuTimeouts -= 1;
         f.clockSec = Math.max(0, f.clockSec - 3);
         f.clockRunning = false;
@@ -6165,6 +6813,7 @@
     _handleFullQuarterExpired(nextPossession = null) {
       const f = this.state.full;
       f.clockRunning = false;
+      this._closePlayCallModal();
       const qDur = f.quarterDuration || FULL_GAME.QUARTER_DURATION;
       if (f.quarter === 1 || f.quarter === 3) {
         const finishedQ = f.quarter;

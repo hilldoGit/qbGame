@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '3.32',
+    VERSION: '3.33',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -36,8 +36,11 @@
     ROUTE_FADE_DELAY_SEC: 1.0,   // Seconds after snap before fading play lines disappear
     ROUTE_FADE_DURATION_SEC: 0.45, // Smooth fade-out duration in seconds
     SIDELINE_CLOCK_STOP_YDS: 4.5,// Distance from sideline that stops the clock on a catch
-    PUMP_FAKE_FREEZE_SEC: 0.42,  // How long defenders freeze on a pump fake
+    PUMP_FAKE_FREEZE_SEC: 0.42,  // How long a defender who bites freezes on a pump fake
     PUMP_FAKE_RECOVERY_SEC: 0.22,// Short QB throw recovery delay after pump fake
+    PUMP_FAKE_TURN_PENALTY_SEC: 0.55, // Time for a bitten defender to turn & accelerate in the right direction
+    PUMP_FAKE_TURN_MIN_SPEED: 0.15,   // Starting speed factor after biting before accelerating to top speed
+    PUMP_FAKE_RECOVERY_CAP_SEC: 2.4,  // Duration during which bitten defender's recovery is capped to top run speed
   };
 
   const MODES = {
@@ -182,6 +185,7 @@
       blitzChance: 0,
       blitzGuaranteesGreen: false,
       frontReactDelay: 2.0,
+      pumpBiteChance: 0,
     },
     easy: {
       id: 'easy',
@@ -193,6 +197,7 @@
       blitzChance: 0,
       blitzGuaranteesGreen: false,
       frontReactDelay: 2.0,
+      pumpBiteChance: 0.65,
     },
     medium: {
       id: 'medium',
@@ -204,6 +209,7 @@
       blitzChance: 0.40,
       blitzGuaranteesGreen: true,
       frontReactDelay: 1.5,
+      pumpBiteChance: 0.50,
     },
     hard: {
       id: 'hard',
@@ -217,6 +223,7 @@
       sackDuration: 4.0,
       blitzSackDuration: 2.5,
       frontReactDelay: 1.0,
+      pumpBiteChance: 0.35,
     },
   };
 

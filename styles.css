@@ -352,7 +352,8 @@ body {
 .mode-btn,
 .routelines-btn,
 .coveragecolors-btn,
-.superdef-btn {
+.superdef-btn,
+.playcall-mode-btn {
   flex: 1 1 0;
   padding: 11px 8px;
   background: transparent;
@@ -371,7 +372,8 @@ body {
 .mode-btn:hover,
 .routelines-btn:hover,
 .coveragecolors-btn:hover,
-.superdef-btn:hover {
+.superdef-btn:hover,
+.playcall-mode-btn:hover {
   border-color: rgba(255, 255, 255, 0.65);
   color: #ffffff;
 }
@@ -381,7 +383,8 @@ body {
 .mode-btn.active,
 .routelines-btn.active,
 .coveragecolors-btn.active,
-.superdef-btn.active {
+.superdef-btn.active,
+.playcall-mode-btn.active {
   background: #ffffff;
   color: #000000;
   border-color: #ffffff;
@@ -745,8 +748,27 @@ body {
   }
 
   #hud-audible-btn,
-  #hud-pump-btn {
+  #hud-pump-btn,
+  #hud-sfx-btn,
+  #hud-fullscreen-btn {
     display: none !important;
+  }
+
+  .mobile-menu-utils {
+    display: flex;
+    width: 100%;
+    gap: 8px;
+    padding-top: 10px;
+    margin-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  .mobile-util-btn {
+    flex: 1 1 0;
+    padding: 9px 10px;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-align: center;
   }
 
   #mobile-actions {
@@ -806,7 +828,8 @@ body {
   .mode-btn,
   .routelines-btn,
   .coveragecolors-btn,
-  .superdef-btn {
+  .superdef-btn,
+  .playcall-mode-btn {
     padding: 10px 6px;
     font-size: 11px;
     letter-spacing: 0.06em;
@@ -3658,5 +3681,300 @@ body {
   }
   .retire-demand-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Mobile-only utility bar under menu (SFX / Fullscreen) */
+.mobile-menu-utils {
+  display: none;
+}
+
+/* =========================================================================
+   Call Own Plays Overlay (Formations -> Swipeable Play Grid)
+   ========================================================================= */
+#decision-overlay {
+  z-index: 30;
+}
+
+#pause-overlay {
+  z-index: 35;
+}
+
+.playcall-card {
+  width: min(680px, 95vw);
+  max-width: 680px;
+  gap: 14px;
+  padding: 20px 20px 18px;
+}
+
+.playcall-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  padding-bottom: 10px;
+}
+
+.playcall-header-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.playcall-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #ffffff;
+  text-transform: uppercase;
+}
+
+.playcall-back-btn {
+  flex: 0 0 auto;
+  padding: 7px 11px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.playcall-view {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.playcall-sublabel {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.6);
+  text-align: left;
+}
+
+.playcall-formations-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.playcall-form-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 15px 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.playcall-form-btn:hover,
+.playcall-form-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: #ffffff;
+}
+
+.playcall-form-btn:active {
+  transform: scale(0.985);
+}
+
+.playcall-form-name {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.playcall-form-meta {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.playcall-plays-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.playcall-formation-name {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #ffffff;
+}
+
+.playcall-page-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.playcall-swipe-area {
+  width: 100%;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.playcall-plays-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.playcall-play-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.playcall-play-card:hover,
+.playcall-play-card:focus-visible {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: #ffffff;
+}
+
+.playcall-play-card:active {
+  transform: scale(0.98);
+}
+
+.playcall-play-canvas {
+  width: 100%;
+  height: 76px;
+  display: block;
+  background: #0b120e;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.playcall-play-name {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  line-height: 1.25;
+  color: #ffffff;
+}
+
+.playcall-play-picks {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 2px 5px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(0, 0, 0, 0.78);
+  color: #facc15;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.playcall-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  padding-top: 2px;
+}
+
+.playcall-page-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.playcall-page-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.playcall-dots {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.playcall-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+}
+
+.playcall-dot.active {
+  background: #ffffff;
+  transform: scale(1.2);
+}
+
+.playcall-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.playcall-footer-btn {
+  flex: 1 1 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.playcall-footer-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+@media (max-width: 640px) {
+  .playcall-card {
+    padding: 14px 12px 12px;
+    gap: 10px;
+  }
+
+  .playcall-title {
+    font-size: 15px;
+    letter-spacing: 0.09em;
+  }
+
+  .playcall-plays-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .playcall-play-canvas {
+    height: 66px;
+  }
+
+  .playcall-form-btn {
+    padding: 13px 11px;
   }
 }

@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  const { FIELD, BALL, DEFENSE, SUPER_DEFENDERS } = global.QBConfig;
+  const { FIELD, GAME, BALL, DEFENSE, SUPER_DEFENDERS } = global.QBConfig;
 
   function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
@@ -424,6 +424,57 @@
 
       return { traversed, remaining };
     }
+
+    /**
+     * Returns true if the receiver is actively making a cut (approaching a route break,
+     * turning through a break, or just coming out of a break).
+     */
+    isMakingCut() {
+      if (this.turnTimer > 0) return true;
+      const MIN_CUT_ANGLE = 0.35; // ~20 degrees
+
+      // Approaching an upcoming route break
+      if (!this.finishedRoute && this.segmentIndex + 2 < this.route.length) {
+        const p0 = this.route[this.segmentIndex];
+        const p1 = this.route[this.segmentIndex + 1];
+        const p2 = this.route[this.segmentIndex + 2];
+        const v1x = p1.x - p0.x;
+        const v1y = p1.y - p0.y;
+        const v2x = p2.x - p1.x;
+        const v2y = p2.y - p1.y;
+        const l1 = Math.hypot(v1x, v1y);
+        const l2 = Math.hypot(v2x, v2y);
+        if (l1 > 1e-5 && l2 > 1e-5) {
+          const angle = Math.acos(clamp((v1x * v2x + v1y * v2y) / (l1 * l2), -1, 1));
+          if (angle >= MIN_CUT_ANGLE) {
+            const distToBreak = Math.hypot(p1.x - this.x, p1.y - this.y);
+            if (distToBreak <= 4.0) return true;
+          }
+        }
+      }
+
+      // Just exited a route break
+      if (this.segmentIndex > 0 && this.segmentIndex < this.route.length - 1) {
+        const p0 = this.route[this.segmentIndex - 1];
+        const p1 = this.route[this.segmentIndex];
+        const p2 = this.route[this.segmentIndex + 1];
+        const v1x = p1.x - p0.x;
+        const v1y = p1.y - p0.y;
+        const v2x = p2.x - p1.x;
+        const v2y = p2.y - p1.y;
+        const l1 = Math.hypot(v1x, v1y);
+        const l2 = Math.hypot(v2x, v2y);
+        if (l1 > 1e-5 && l2 > 1e-5) {
+          const angle = Math.acos(clamp((v1x * v2x + v1y * v2y) / (l1 * l2), -1, 1));
+          if (angle >= MIN_CUT_ANGLE) {
+            const distFromBreak = Math.hypot(this.x - p1.x, this.y - p1.y);
+            if (distFromBreak <= 3.5) return true;
+          }
+        }
+      }
+
+      return false;
+    }
   }
 
   class Defender {
@@ -541,8 +592,17 @@
       this.turnDuration = 0;
       this.turnMinSpeedFactor = 1;
 
-      // Pump-fake hesitation freeze timer
+      // Pump-fake hesitation freeze & recovery state
       this.freezeTimer = 0;
+      this.pumpBiteRecoveryPending = false;
+      this.pumpRecoveryTimer = 0;
+    }
+
+    applyPumpFakeBite() {
+      this.freezeTimer = GAME.PUMP_FAKE_FREEZE_SEC;
+      this.pumpBiteRecoveryPending = true;
+      this.pumpRecoveryTimer = GAME.PUMP_FAKE_RECOVERY_CAP_SEC;
+      this.frontGuessedRight = false;
     }
 
     initBlitz(qb, sackDuration) {
@@ -581,9 +641,11 @@
       this.ballTrackTarget = null;
       this.ballTrackReactTimer = 0;
       this.ballTrackTurnApplied = false;
-      this.turnTimer = 0;
-      this.turnDuration = 0;
-      this.turnMinSpeedFactor = 1;
+      if (this.pumpRecoveryTimer <= 0) {
+        this.turnTimer = 0;
+        this.turnDuration = 0;
+        this.turnMinSpeedFactor = 1;
+      }
       this.frontReactTimer = 0;
       this.frontReactActive = false;
       let reactDelay = DEFENSE.ZONE_BALL_CHASE_DELAY;
@@ -711,7 +773,9 @@
             this._applyTurnPenaltyToPoint(tx, ty);
           }
           const speedFactor = this._stepTurnSpeedFactor(dt);
-          this._moveToward(tx, ty, this.speed * DEFENSE.ZONE_BALL_CHASE_SPEED_MULT * speedFactor, dt);
+          const chaseMult =
+            this.pumpRecoveryTimer > 0 ? 1.0 : DEFENSE.ZONE_BALL_CHASE_SPEED_MULT;
+          this._moveToward(tx, ty, this.speed * chaseMult * speedFactor, dt);
           return;
         }
       }
@@ -749,7 +813,8 @@
               : 0.7;
           const tx = clamp(wr.x, minX, maxX);
           const ty = clamp(wr.y + cushionY, 1.5, playableTopY - 0.5);
-          const trailMult = this.zoneDeepTrailActive ? 1.04 : 1.0;
+          const trailMult =
+            this.pumpRecoveryTimer > 0 ? 1.0 : this.zoneDeepTrailActive ? 1.04 : 1.0;
           this._moveToward(tx, ty, this.speed * trailMult * speedFactor, dt);
           return;
         }
@@ -902,7 +967,16 @@
       if (this.freezeTimer > 0) {
         this.freezeTimer = Math.max(0, this.freezeTimer - dt);
         this.isMoving = false;
+        if (this.freezeTimer <= 0 && this.pumpBiteRecoveryPending) {
+          this.pumpBiteRecoveryPending = false;
+          this.turnDuration = GAME.PUMP_FAKE_TURN_PENALTY_SEC;
+          this.turnTimer = GAME.PUMP_FAKE_TURN_PENALTY_SEC;
+          this.turnMinSpeedFactor = GAME.PUMP_FAKE_TURN_MIN_SPEED;
+        }
         return;
+      }
+      if (this.pumpRecoveryTimer > 0) {
+        this.pumpRecoveryTimer = Math.max(0, this.pumpRecoveryTimer - dt);
       }
       if (!rb) return;
       const dist = Math.hypot(rb.x - this.x, rb.y - this.y);
@@ -930,7 +1004,20 @@
       if (this.freezeTimer > 0) {
         this.freezeTimer = Math.max(0, this.freezeTimer - dt);
         this.isMoving = false;
+        if (this.freezeTimer <= 0 && this.pumpBiteRecoveryPending) {
+          this.pumpBiteRecoveryPending = false;
+          this.turnDuration = GAME.PUMP_FAKE_TURN_PENALTY_SEC;
+          this.turnTimer = GAME.PUMP_FAKE_TURN_PENALTY_SEC;
+          this.turnMinSpeedFactor = GAME.PUMP_FAKE_TURN_MIN_SPEED;
+          if (this.behavior === 'front' && this.receiver) {
+            this.frontEstDirX = this.receiver.dirX;
+            this.frontEstDirY = this.receiver.dirY;
+          }
+        }
         return;
+      }
+      if (this.pumpRecoveryTimer > 0) {
+        this.pumpRecoveryTimer = Math.max(0, this.pumpRecoveryTimer - dt);
       }
 
       const minX = FIELD.SIDELINE_INBOUND_PAD;
@@ -1190,12 +1277,20 @@
       const dy = targetPt.y - this.y;
       const dist = Math.hypot(dx, dy);
 
+      const speedFactor = this._stepTurnSpeedFactor(dt);
       if (dist > 0.02) {
         this.dirX = dx / dist;
         this.dirY = dy / dist;
-        // Tight tracking when near the receiver, capped to realistic sprint speed when caught out of position
-        const rawSpeed = Math.max(this.speed, dist * 6.5);
-        const moveSpeed = dist > 4.0 ? Math.min(this.speed * 1.24, rawSpeed) : rawSpeed;
+        let moveSpeed;
+        if (this.pumpRecoveryTimer > 0) {
+          // After biting on a pump fake, recovery is strictly limited to top run speed (with turn penalty)
+          moveSpeed = this.speed * speedFactor;
+        } else {
+          // Tight tracking when near the receiver, capped to realistic sprint speed when caught out of position
+          const rawSpeed = Math.max(this.speed, dist * 6.5);
+          moveSpeed =
+            (dist > 4.0 ? Math.min(this.speed * 1.24, rawSpeed) : rawSpeed) * speedFactor;
+        }
         const step = Math.min(dist, moveSpeed * dt);
         this.x += this.dirX * step;
         this.y += this.dirY * step;

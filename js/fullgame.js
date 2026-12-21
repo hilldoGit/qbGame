@@ -28,6 +28,13 @@
     return q <= 4 ? `Q${q}` : 'OT';
   }
 
+  function formatDownDist(down, yardsToGo, yardLine) {
+    const ord = down === 1 ? '1ST' : down === 2 ? '2ND' : down === 3 ? '3RD' : '4TH';
+    const isGoal = yardLine + yardsToGo >= 100;
+    const dist = isGoal ? 'GOAL' : String(Math.max(1, Math.round(yardsToGo)));
+    return `${ord} & ${dist}`;
+  }
+
   // =========================================================================
   // LocalStorage Save / Resume for Full Game Mode
   // =========================================================================
@@ -203,7 +210,7 @@
           isWarning: true,
           tone: 'info',
         });
-        return;
+        return true;
       }
 
       // Situational CPU offensive timeout: end of Q2 trying to score, or late Q4/OT when losing
@@ -228,11 +235,12 @@
           quarterAfter: q,
           tone: 'info',
         });
-        return;
+        return true;
       }
 
       clk = nextClk;
       driveElapsedSec += Math.max(0, prevClk - clk);
+      return false;
     }
 
     function checkQuarterExpired() {
@@ -290,6 +298,8 @@
     for (let step = 0; step < 22; step++) {
       if (checkQuarterExpired()) break;
 
+      const playDownDist = formatDownDist(down, yardsToGo, yardLine);
+
       const hurryUp =
         isEndHalfQ() &&
         clk <= 150 &&
@@ -304,9 +314,9 @@
         yardLine = Math.max(1, yardLine - 1);
         down += 1;
         yardsToGo += 1;
-        burnClock(Math.min(clk, 38), false);
+        const stoppedByEvent = burnClock(Math.min(clk, 38), false);
         plays.push({
-          text: `CPU QB kneels (-1 yd) — running clock`,
+          text: `${playDownDist} • CPU QB kneels (-1 yd) — running clock`,
           startYard: startYd,
           yardLine,
           down,
@@ -314,7 +324,7 @@
           clockBefore: clkBefore,
           clockAfter: clk,
           quarterAfter: q,
-          clockRunningAfter: clk > 0,
+          clockRunningAfter: !stoppedByEvent && clk > 0,
           tone: 'neutral',
         });
         if (checkQuarterExpired()) break;
@@ -346,7 +356,7 @@
           outcome = 'FG_GOOD';
           playerStartYard = FULL_GAME.KICKOFF_YARD_LINE;
           plays.push({
-            text: `CPU ${fgDist}-YD FIELD GOAL IS GOOD! (+3)`,
+            text: `${playDownDist} • CPU ${fgDist}-YD FIELD GOAL IS GOOD! (+3)`,
             yardLine: 100,
             down,
             yardsToGo,
@@ -359,7 +369,7 @@
           outcome = 'FG_MISS';
           playerStartYard = Math.max(20, 100 - Math.max(7, yardLine - 7));
           plays.push({
-            text: `CPU ${fgDist}-YD FIELD GOAL IS NO GOOD!`,
+            text: `${playDownDist} • CPU ${fgDist}-YD FIELD GOAL IS NO GOOD!`,
             yardLine,
             down,
             yardsToGo,
@@ -391,7 +401,7 @@
             outcome = 'FG_GOOD';
             playerStartYard = FULL_GAME.KICKOFF_YARD_LINE;
             plays.push({
-              text: `4TH DOWN — CPU ${fgDist}-YD FIELD GOAL IS GOOD! (+3)`,
+              text: `${playDownDist} • CPU ${fgDist}-YD FIELD GOAL IS GOOD! (+3)`,
               yardLine: 100,
               down: 4,
               yardsToGo,
@@ -404,7 +414,7 @@
             outcome = 'FG_MISS';
             playerStartYard = Math.max(20, 100 - Math.max(7, yardLine - 7));
             plays.push({
-              text: `4TH DOWN — CPU ${fgDist}-YD FG MISSES WIDE!`,
+              text: `${playDownDist} • CPU ${fgDist}-YD FG MISSES WIDE!`,
               yardLine,
               down: 4,
               yardsToGo,
@@ -425,8 +435,8 @@
           outcome = 'PUNT';
           plays.push({
             text: tb
-              ? `4TH DOWN — CPU punts ${puntYds} yds (TOUCHBACK → OWN 20)`
-              : `4TH DOWN — CPU punts ${puntYds} yds (${formatSpot(playerStartYard)})`,
+              ? `${playDownDist} • CPU punts ${puntYds} yds (TOUCHBACK → OWN 20)`
+              : `${playDownDist} • CPU punts ${puntYds} yds (${formatSpot(playerStartYard)})`,
             yardLine: tb ? 80 : land,
             down: 4,
             yardsToGo,
@@ -465,10 +475,10 @@
         outcome = 'TURNOVER';
         plays.push({
           text: isEzInt
-            ? 'INTERCEPTED IN THE END ZONE! Touchback — your ball at OWN 20!'
+            ? `${playDownDist} • INTERCEPTED IN THE END ZONE! Touchback — your ball at OWN 20!`
             : isInt
-            ? `INTERCEPTED! Your defense picks it off at ${formatSpot(spot)}!`
-            : `FUMBLE RECOVERED! Your defense forces a turnover at ${formatSpot(spot)}!`,
+            ? `${playDownDist} • INTERCEPTED! Your defense picks it off at ${formatSpot(spot)}!`
+            : `${playDownDist} • FUMBLE RECOVERED! Your defense forces a turnover at ${formatSpot(spot)}!`,
           yardLine: spot,
           down,
           yardsToGo,
@@ -533,7 +543,7 @@
         const fkTb = fkLand >= 100;
         playerStartYard = fkTb ? FULL_GAME.TOUCHBACK_YARD_LINE : Math.max(2, 100 - fkLand);
         plays.push({
-          text: `SAFETY!! ${desc} in own end zone (+2 YOU) • Free kick from CPU 20 → ${formatSpot(playerStartYard)}`,
+          text: `${playDownDist} • SAFETY!! ${desc} in own end zone (+2 YOU) • Free kick from CPU 20 → ${formatSpot(playerStartYard)}`,
           startYard: playStartYard,
           yardLine: 0,
           down,
@@ -577,7 +587,7 @@
         outcome = 'TOUCHDOWN';
         playerStartYard = FULL_GAME.KICKOFF_YARD_LINE;
         plays.push({
-          text: `TOUCHDOWN CPU! ${desc} • ${convText}`,
+          text: `${playDownDist} • TOUCHDOWN CPU! ${desc} • ${convText}`,
           startYard: playStartYard,
           yardLine: 100,
           down,
@@ -601,14 +611,19 @@
       }
 
       const clkBeforePlay = clk;
-      burnClock(Math.min(clk, playSec), clockStops);
+      const isTurnoverOnDowns = down > 4;
+      const effectivePlaySec = isTurnoverOnDowns ? Math.round(randRange(5, 8)) : playSec;
+      const stoppedByEvent = burnClock(
+        Math.min(clk, effectivePlaySec),
+        clockStops || isTurnoverOnDowns
+      );
 
-      if (down > 4) {
+      if (isTurnoverOnDowns) {
         // Turnover on downs!
         outcome = 'DOWNS';
         playerStartYard = Math.max(1, 100 - yardLine);
         plays.push({
-          text: `4TH DOWN STOP! ${desc} — YOUR BALL AT ${formatSpot(playerStartYard)}!`,
+          text: `${playDownDist} • 4TH DOWN STOP! ${desc} — YOUR BALL AT ${formatSpot(playerStartYard)}!`,
           yardLine,
           down: 4,
           yardsToGo,
@@ -623,7 +638,7 @@
       }
 
       plays.push({
-        text: `${desc}${gotFirst ? ' (1ST DOWN)' : ''} • ${formatSpot(yardLine)}`,
+        text: `${playDownDist} • ${desc}${gotFirst ? ' (1ST DOWN)' : ''} • ${formatSpot(yardLine)}`,
         startYard: playStartYard,
         yardLine,
         down,
@@ -631,7 +646,7 @@
         clockBefore: clkBeforePlay,
         clockAfter: clk,
         quarterAfter: q,
-        clockRunningAfter: !clockStops && clk > 0,
+        clockRunningAfter: !clockStops && !stoppedByEvent && clk > 0,
         tone,
       });
 
