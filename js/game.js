@@ -2264,6 +2264,9 @@
       forcedPlayId = null
     ) {
       const diffConfig = DIFFICULTIES[this.state.difficulty];
+      const isTwoPt = Boolean(
+        this.state.mode === 'full' && this.state.full && this.state.full.isTwoPtAttempt
+      );
       const playSpec = this._nextPlaySpec(
         isAudible,
         requiredFormation,
