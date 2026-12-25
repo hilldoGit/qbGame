@@ -204,7 +204,7 @@
       } else if (state.phase === 'PLAYING') {
         this._drawCountdown(ctx, state.sackTimer, state.isBlitz);
         if (state.isBlitz) {
-          this._drawBlitzBanner(ctx, state.postSnapElapsed);
+          this._drawBlitzBanner(ctx, state.postSnapElapsed, state.blitzType);
         }
       } else if (state.phase === 'RPO_RUN' && state.run) {
         this._drawRunBanner(ctx, state.run);
@@ -1696,10 +1696,14 @@
       ctx.restore();
     }
 
-    _drawBlitzBanner(ctx, elapsed) {
+    _drawBlitzBanner(ctx, elapsed, blitzType = 'lb') {
       const cx = this.cssWidth / 2;
       const cy = this.cssHeight * 0.22;
-      const fontSize = Math.max(26, Math.round(this.cssWidth * 0.082));
+      const isCorner = blitzType === 'corner';
+      const fontSize = Math.max(
+        isCorner ? 22 : 26,
+        Math.round(this.cssWidth * (isCorner ? 0.068 : 0.082))
+      );
       const alpha = elapsed < 0.9 ? 0.96 : 0.65;
 
       ctx.save();
@@ -1707,7 +1711,7 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = `rgba(239, 68, 68, ${alpha})`;
-      ctx.fillText('BLITZ!!', cx, cy);
+      ctx.fillText(isCorner ? 'CORNER BLITZ!!' : 'BLITZ!!', cx, cy);
       ctx.restore();
     }
 

@@ -549,8 +549,11 @@
       // - 'deep': prioritize trailing receivers running deep routes
       // - 'jump_short': baited by short-pass streak to jump underneath routes
       // - 'run_box': plays shallower for run support, then reacts late to chase deep on pass
+      // - 'corner_blitz_help': rotates over late on a corner blitz to cover the open short WR
       this.safetyMode = opts.safetyMode || 'deep';
       this.safetySide = opts.safetySide || 'mid'; // 'left' | 'right' | 'mid'
+      this.blitzHelpWr = opts.blitzHelpWr || null;
+      this.blitzHelpDelay = opts.blitzHelpDelay || 0;
       this.boxReactTimer =
         this.role === 'safety' && this.safetyMode === 'run_box'
           ? DEFENSE.ZONE_SAFETY_BOX_REACT_DELAY
@@ -821,6 +824,35 @@
       }
 
       // Safety-specific adaptive reads:
+      // 0) 'corner_blitz_help': rotate over late on a corner blitz to take away the open short receiver
+      if (this.role === 'safety' && this.safetyMode === 'corner_blitz_help' && this.blitzHelpWr) {
+        const wr = this.blitzHelpWr;
+        if (wr.isEligible(playableTopY)) {
+          if (this.blitzHelpDelay > 0) {
+            this.blitzHelpDelay = Math.max(0, this.blitzHelpDelay - dt);
+            // Subtle early drift toward the blitz side before fully breaking late
+            const driftX = clamp(this.startX + (wr.x - this.startX) * 0.25, minX, maxX);
+            const driftY = Math.max(6.0, this.startY - 1.5);
+            this._moveToward(driftX, driftY, this.speed * 0.45, dt);
+            return;
+          }
+          // Break late toward the open receiver to contest the quick short pass
+          this.zoneTargetWr = wr;
+          this.zoneShadowTimer = 0;
+          this.zoneDeepTrailActive = true;
+          this.zonePhase = 'cover';
+          this._applyTurnPenaltyToPoint(wr.x, wr.y + 0.6);
+          const speedFactor = this._stepTurnSpeedFactor(dt);
+          this._moveToward(
+            clamp(wr.x, minX, maxX),
+            clamp(wr.y + 0.6, 1.5, playableTopY - 0.5),
+            this.speed * 1.08 * speedFactor,
+            dt
+          );
+          return;
+        }
+      }
+
       // 1) 'run_box': play shallow for run key first, then react late and sprint to chase a deep receiver
       if (this.role === 'safety' && this.safetyMode === 'run_box') {
         if (this.boxReactTimer > 0) {

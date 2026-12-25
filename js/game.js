@@ -287,6 +287,7 @@
         },
         windTime: 0,
         isBlitz: false,
+        blitzType: null, // 'lb' | 'corner' | null
         coverageRevealed: false,
         postSnapElapsed: 0,
         readDelay: DEFENSE.READ_DELAY_NORMAL,
@@ -1656,6 +1657,7 @@
       this.state.laserRobot = null;
       this.state.laserFx = null;
       this.state.isBlitz = false;
+      this.state.blitzType = null;
       if (this._endLockoutTimer) {
         clearTimeout(this._endLockoutTimer);
         this._endLockoutTimer = null;
@@ -2272,12 +2274,22 @@
       // Determine Blitz and pocket timer per difficulty
       let isBlitz =
         diffConfig.blitzChance > 0 && Math.random() < diffConfig.blitzChance;
+      let blitzType = isBlitz
+        ? Math.random() < DEFENSE.CORNER_BLITZ_CHANCE
+          ? 'corner'
+          : 'lb'
+        : null;
       const baseSack = diffConfig.sackDuration ?? GAME.SACK_DURATION;
-      const blitzSack =
+      const lbBlitzSack =
         diffConfig.blitzSackDuration ?? (baseSack - DEFENSE.BLITZ_TIME_REDUCTION);
+      const blitzSack =
+        blitzType === 'corner'
+          ? lbBlitzSack - DEFENSE.CORNER_BLITZ_SPEEDUP_SEC
+          : lbBlitzSack;
       const sMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
+      const minSackFloor = blitzType === 'corner' ? 1.2 : 1.8;
       let sackTimer = Math.max(
-        1.8,
+        minSackFloor,
         (isBlitz ? blitzSack : baseSack) + (sMod ? sMod.sackTimeDelta : 0)
       );
       let readDelay = Math.max(
@@ -2350,13 +2362,16 @@
             availableSlots -= blitzerCount;
           } else {
             isBlitz = false;
-            sackTimer = baseSack;
+            blitzType = null;
+            sackTimer = Math.max(1.8, baseSack + (sMod ? sMod.sackTimeDelta : 0));
             readDelay = DEFENSE.READ_DELAY_NORMAL;
           }
         }
 
-        // Each receiver takes 1 defender, plus 1 extra if double-covered (Red)
-        const maxDoublesByBudget = Math.max(0, availableSlots - receivers.length);
+        // Each receiver takes 1 defender, plus 1 extra if double-covered (Red).
+        // On a Corner Blitz, keep 1 slot open for a safety to rotate over late onto the open WR.
+        const safetyReserve = isBlitz && blitzType === 'corner' && !isTwoPt ? 1 : 0;
+        const maxDoublesByBudget = Math.max(0, availableSlots - receivers.length - safetyReserve);
 
         if (practiceLock) {
           let redAssigned = 0;
@@ -2526,28 +2541,110 @@
           }
         });
 
-        // Spawn blitzing linebacker(s) timed to reach the QB as the blitz clock expires
+        // Spawn blitzer(s) timed to reach the QB as the blitz clock expires
+        let cornerBlitzSide = 0;
+        let cornerBlitzOpenWr = null;
         if (blitzerCount > 0) {
-          const sides =
-            blitzerCount === 2 ? [-1, 1] : [Math.random() < 0.5 ? -1 : 1];
-          sides.forEach((blitzSide, bIdx) => {
-            const blitzX = clamp(
-              targetQbX + blitzSide * (3.8 + Math.random() * 3.8),
-              9.0,
-              FIELD.WIDTH - 9.0
+          if (blitzType === 'corner') {
+            // Corner Blitz: outside corner comes off the edge (may cheat toward the LOS pre-snap)
+            const cornerSide = Math.random() < 0.5 ? -1 : 1;
+            cornerBlitzSide = cornerSide;
+            const sideWrs = receivers.filter((w) =>
+              cornerSide < 0 ? w.x < targetQbX : w.x >= targetQbX
             );
-            const blitzY = DEFENSE.ZONE_LB_DEPTH_Y + (Math.random() - 0.5) * 1.4;
-            defenders.push(
-              new Defender({
+            const greenSideWrs = sideWrs.filter((w) => w.coverage === 'green');
+            const anyGreenWrs = receivers.filter((w) => w.coverage === 'green');
+            if (greenSideWrs.length > 0) {
+              cornerBlitzOpenWr = greenSideWrs[0];
+            } else if (anyGreenWrs.length > 0) {
+              cornerBlitzOpenWr = anyGreenWrs[0];
+            } else if (sideWrs.length > 0) {
+              cornerBlitzOpenWr = sideWrs.reduce((best, w) =>
+                Math.abs(w.x - targetQbX) > Math.abs(best.x - targetQbX) ? w : best
+              );
+            } else {
+              cornerBlitzOpenWr = receivers[0] || null;
+            }
+            let edgeX;
+            if (sideWrs.length > 0) {
+              const widest = sideWrs.reduce((best, w) =>
+                Math.abs(w.x - targetQbX) > Math.abs(best.x - targetQbX) ? w : best
+              );
+              edgeX = clamp(
+                widest.x + cornerSide * (1.8 + Math.random() * 1.6),
+                2.5,
+                FIELD.WIDTH - 2.5
+              );
+            } else {
+              edgeX = clamp(
+                targetQbX + cornerSide * (14.0 + Math.random() * 4.5),
+                2.5,
+                FIELD.WIDTH - 2.5
+              );
+            }
+            const startY = 3.2 + Math.random() * 1.3;
+            const cornerDef = new Defender({
+              id: 'def-corner-blitzer',
+              receiver: null,
+              role: 'cb',
+              behavior: 'blitz',
+              startX: edgeX,
+              startY,
+            });
+            cornerDef.blitzVariant = 'corner';
+            if (Math.random() < DEFENSE.CORNER_BLITZ_CHEAT_CHANCE) {
+              const inwardShift = -cornerSide * (2.2 + Math.random() * 1.4);
+              cornerDef.cornerCheat = {
+                delay: 0.25 + Math.random() * 0.45,
+                targetX: clamp(edgeX + inwardShift, 2.5, FIELD.WIDTH - 2.5),
+                targetY: 1.05 + Math.random() * 0.25,
+                progress: 0,
+              };
+            }
+            defenders.push(cornerDef);
+
+            // If 2 blitzers are required (3-WR formation), add an opposite-side LB blitzer
+            if (blitzerCount >= 2) {
+              const oppSide = -cornerSide;
+              const blitzX = clamp(
+                targetQbX + oppSide * (3.8 + Math.random() * 3.8),
+                9.0,
+                FIELD.WIDTH - 9.0
+              );
+              const blitzY = DEFENSE.ZONE_LB_DEPTH_Y + (Math.random() - 0.5) * 1.4;
+              const lbDef = new Defender({
+                id: 'def-blitzer-1',
+                receiver: null,
+                role: 'blitzer',
+                behavior: 'blitz',
+                startX: blitzX,
+                startY: blitzY,
+              });
+              lbDef.blitzVariant = 'lb';
+              defenders.push(lbDef);
+            }
+          } else {
+            const sides =
+              blitzerCount === 2 ? [-1, 1] : [Math.random() < 0.5 ? -1 : 1];
+            sides.forEach((blitzSide, bIdx) => {
+              const blitzX = clamp(
+                targetQbX + blitzSide * (3.8 + Math.random() * 3.8),
+                9.0,
+                FIELD.WIDTH - 9.0
+              );
+              const blitzY = DEFENSE.ZONE_LB_DEPTH_Y + (Math.random() - 0.5) * 1.4;
+              const lbDef = new Defender({
                 id: blitzerCount === 1 ? 'def-blitzer' : `def-blitzer-${bIdx}`,
                 receiver: null,
                 role: 'blitzer',
                 behavior: 'blitz',
                 startX: blitzX,
                 startY: blitzY,
-              })
-            );
-          });
+              });
+              lbDef.blitzVariant = 'lb';
+              defenders.push(lbDef);
+            });
+          }
         }
 
         // Distribute leftover players (up to the 11-man total) into Linebackers and Safeties playing zone
@@ -2621,7 +2718,11 @@
           );
 
           if (numSafeties === 1) {
-            const safetyMode = wantBoxSafety
+            const useCornerHelp =
+              !practiceLock && blitzType === 'corner' && Boolean(cornerBlitzOpenWr);
+            const safetyMode = useCornerHelp
+              ? 'corner_blitz_help'
+              : wantBoxSafety
               ? 'run_box'
               : wantJumpShort
               ? 'jump_short'
@@ -2629,6 +2730,8 @@
             const sy =
               safetyMode === 'run_box'
                 ? boxSafetyY + (Math.random() - 0.5) * 1.4
+                : safetyMode === 'corner_blitz_help'
+                ? Math.min(safetyBaseY, 12.5 + Math.random() * 1.8)
                 : safetyBaseY + (Math.random() - 0.5) * 1.6;
             defenders.push(
               new Defender({
@@ -2638,6 +2741,8 @@
                 behavior: 'zone',
                 safetyMode,
                 safetySide: 'mid',
+                blitzHelpWr: useCornerHelp ? cornerBlitzOpenWr : null,
+                blitzHelpDelay: useCornerHelp ? 0.32 + Math.random() * 0.22 : 0,
                 startX: FIELD.WIDTH / 2 + (Math.random() - 0.5) * 1.6,
                 startY: sy,
               })
@@ -2647,18 +2752,29 @@
               16.5 + (Math.random() - 0.5) * 2.5,
               FIELD.WIDTH - 16.5 + (Math.random() - 0.5) * 2.5,
             ];
+            const useCornerHelp =
+              !practiceLock && blitzType === 'corner' && Boolean(cornerBlitzOpenWr);
+            const cornerHelpIdx = useCornerHelp
+              ? cornerBlitzOpenWr.x < FIELD.WIDTH / 2
+                ? 0
+                : 1
+              : -1;
             const boxIdx = wantBoxSafety ? (Math.random() < 0.5 ? 0 : 1) : -1;
             const jumpIdx = wantJumpShort ? (Math.random() < 0.5 ? 0 : 1) : -1;
             safetyXs.forEach((sx, sIdx) => {
-              const safetyMode =
-                wantTwoBoxSafeties || sIdx === boxIdx
-                  ? 'run_box'
-                  : sIdx === jumpIdx
-                  ? 'jump_short'
-                  : 'deep';
+              const isHelpSafety = sIdx === cornerHelpIdx;
+              const safetyMode = isHelpSafety
+                ? 'corner_blitz_help'
+                : wantTwoBoxSafeties || sIdx === boxIdx
+                ? 'run_box'
+                : sIdx === jumpIdx
+                ? 'jump_short'
+                : 'deep';
               const sy =
                 safetyMode === 'run_box'
                   ? boxSafetyY + (Math.random() - 0.5) * 1.4
+                  : isHelpSafety
+                  ? Math.min(safetyBaseY, 12.5 + Math.random() * 1.8)
                   : safetyBaseY + (Math.random() - 0.5) * 1.6;
               defenders.push(
                 new Defender({
@@ -2668,6 +2784,8 @@
                   behavior: 'zone',
                   safetyMode,
                   safetySide: sIdx === 0 ? 'left' : 'right',
+                  blitzHelpWr: isHelpSafety ? cornerBlitzOpenWr : null,
+                  blitzHelpDelay: isHelpSafety ? 0.32 + Math.random() * 0.22 : 0,
                   startX: sx,
                   startY: sy,
                 })
@@ -2728,7 +2846,7 @@
         inPassPro: false,
       };
 
-      return { playSpec, isBlitz, sackTimer, readDelay, receivers, defenders, laserRobot, rb };
+      return { playSpec, isBlitz, blitzType: isBlitz ? blitzType : null, sackTimer, readDelay, receivers, defenders, laserRobot, rb };
     }
 
     _applyTurnPlay(playData) {
@@ -2758,6 +2876,7 @@
       this._lastCountdownTick = null;
 
       this.state.isBlitz = playData.isBlitz;
+      this.state.blitzType = playData.blitzType || null;
       this.state.sackTimer = playData.sackTimer;
       this.state.readDelay = playData.readDelay;
       this.state.receivers = playData.receivers;
@@ -3214,6 +3333,22 @@
       this.state.postSnapElapsed = 0;
       this.state.coverageRevealed = false;
       this.state.snapTimestamp = performance.now();
+      // If a blitzing corner cheated toward the LOS pre-snap, apply their extra 0.1s head start
+      if (this.state.isBlitz && this.state.blitzType === 'corner') {
+        const cheated = this.state.defenders.some(
+          (d) =>
+            d.behavior === 'blitz' &&
+            d.blitzVariant === 'corner' &&
+            d.cornerCheat &&
+            d.cornerCheat.progress > 0.05
+        );
+        if (cheated) {
+          this.state.sackTimer = Math.max(
+            1.1,
+            this.state.sackTimer - DEFENSE.CORNER_BLITZ_CHEAT_BONUS_SEC
+          );
+        }
+      }
       this._lastCountdownTick = Math.ceil(this.state.sackTimer);
       for (const def of this.state.defenders) {
         def._preSnapTarget = null;
@@ -5249,6 +5384,24 @@
               const step = Math.min(dist, hustleSpeed * dt);
               def.x += (dx / dist) * step;
               def.y += (dy / dist) * step;
+            }
+          } else if (def.cornerCheat && def.cornerCheat.progress < 1) {
+            if (def.cornerCheat.delay > 0) {
+              def.cornerCheat.delay = Math.max(0, def.cornerCheat.delay - dt);
+            } else {
+              const dx = def.cornerCheat.targetX - def.x;
+              const dy = def.cornerCheat.targetY - def.y;
+              const dist = Math.hypot(dx, dy);
+              if (dist <= 0.08) {
+                def.x = def.cornerCheat.targetX;
+                def.y = def.cornerCheat.targetY;
+                def.cornerCheat.progress = 1;
+              } else {
+                const creepStep = Math.min(dist, 2.8 * dt);
+                def.x += (dx / dist) * creepStep;
+                def.y += (dy / dist) * creepStep;
+                def.cornerCheat.progress = Math.min(1, def.cornerCheat.progress + dt * 0.9);
+              }
             }
           }
         }

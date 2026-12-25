@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '3.37',
+    VERSION: '3.38',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -131,6 +131,10 @@
     READ_DELAY_NORMAL: 1.0,      // Seconds after snap to reveal coverage color
     READ_DELAY_BLITZ: 0.5,       // Faster read reveal during a blitz
     BLITZ_TIME_REDUCTION: 2.0,   // Seconds removed from sack timer on blitz
+    CORNER_BLITZ_CHANCE: 0.40,   // Chance a blitz play is a Corner Blitz instead of LB Blitz
+    CORNER_BLITZ_SPEEDUP_SEC: 0.5, // Corner blitz arrives 0.5s faster than LB blitz
+    CORNER_BLITZ_CHEAT_CHANCE: 0.55, // Chance blitzing corner cheats toward the LOS pre-snap
+    CORNER_BLITZ_CHEAT_BONUS_SEC: 0.1, // Extra 0.1s head start when corner cheats in pre-snap
     YELLOW_OFFSET_YDS: 2.35,     // Distance ahead or behind receiver for yellow defender
     RED_FRONT_OFFSET_YDS: 2.25,  // Distance ahead for red bracket defender
     RED_BACK_OFFSET_YDS: 2.25,   // Distance behind for red bracket defender
