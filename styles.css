@@ -730,6 +730,11 @@ body {
   }
 }
 
+/* Mobile-only utility bar under menu (SFX / Fullscreen) */
+.mobile-menu-utils {
+  display: none;
+}
+
 /* Responsive: Mobile Portrait (e.g. Pixel 10 ~412px wide) */
 @media (max-width: 640px) {
   #hud {
@@ -3686,11 +3691,6 @@ body {
   .retire-demand-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-}
-
-/* Mobile-only utility bar under menu (SFX / Fullscreen) */
-.mobile-menu-utils {
-  display: none;
 }
 
 /* =========================================================================
