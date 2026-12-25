@@ -245,6 +245,7 @@
         coverageColorsMode: 'on',
         superDefender: 'off',
         runMode: 'standard',
+        jukeDismissLockoutUntil: 0,
         practicePlay: 'random',
         practiceCoverage: 'auto',
         turn: 1,
@@ -393,6 +394,27 @@
         if (e.button !== 0) return;
         this._handlePointerDown(e);
       });
+
+      // Prevent accidental clicks/taps on the next window during post-juke wait timer
+      const blockDuringJukeLockout = (e) => {
+        const until = this.state.jukeDismissLockoutUntil || 0;
+        if (!until || performance.now() >= until) return;
+        if (this.state.phase === 'RPO_RUN' && this.state.run && this.state.run.stage === 'JUKE_TIMING') {
+          return;
+        }
+        const target = e.target;
+        if (
+          target &&
+          target.closest &&
+          target.closest('#hud-menu-btn, #hud-sfx-btn, #hud-fullscreen-btn')
+        ) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      window.addEventListener('pointerdown', blockDuringJukeLockout, true);
+      window.addEventListener('click', blockDuringJukeLockout, true);
 
       // Allow tapping anywhere on screen to lock the run quality / juke meter during RPO_RUN
       window.addEventListener('pointerdown', (e) => {
@@ -575,6 +597,7 @@
             this._triggerQbScramble();
           }
         } else if (this.state.phase === 'RPO_RUN' && this.state.run) {
+          if (performance.now() < (this.state.run.timingReadyAt || 0)) return;
           if (this.state.run.stage === 'TIMING') {
             this._lockRunTiming(false);
           } else if (this.state.run.stage === 'JUKE_TIMING') {
@@ -835,12 +858,14 @@
         } else if (this.state.run.stage === 'TIMING') {
           if (e.code === 'Space' || e.code === 'Enter') {
             e.preventDefault();
+            if (performance.now() < (this.state.run.timingReadyAt || 0)) return;
             this._lockRunTiming(false);
             return;
           }
         } else if (this.state.run.stage === 'JUKE_TIMING') {
           if (e.code === 'Space' || e.code === 'Enter') {
             e.preventDefault();
+            if (performance.now() < (this.state.run.timingReadyAt || 0)) return;
             this._lockJukeTiming(false);
             return;
           }
@@ -848,6 +873,10 @@
       }
 
       if (e.code === 'Space' || e.code === 'Enter') {
+        if (performance.now() < (this.state.jukeDismissLockoutUntil || 0)) {
+          e.preventDefault();
+          return;
+        }
         if (phase === 'PRE_SNAP') {
           e.preventDefault();
           this._triggerSnap();
@@ -3183,7 +3212,10 @@
 
     _advanceAfterResult() {
       const now = performance.now();
-      if (now - this.state.resultTimestamp < GAME.RESULT_DEBOUNCE_MS) {
+      if (
+        now - this.state.resultTimestamp < GAME.RESULT_DEBOUNCE_MS ||
+        now < (this.state.jukeDismissLockoutUntil || 0)
+      ) {
         return;
       }
       if (this.state.mode === 'classic' && this.state.turn >= this.state.totalTurns) {
@@ -3904,8 +3936,9 @@
         diffId === 'no_defense' ? 0.78 : diffId === 'easy' ? 0.92 : diffId === 'hard' ? 1.24 : 1.08;
 
       const step = run.jukeAttempt - 1; // 0..4
-      const attemptWidthMult = Math.max(0.68, 1.0 - step * 0.06);
-      const attemptSpeedMult = 1.0 + step * 0.065;
+      const attemptGreenMult = Math.max(0.42, 1.0 - step * 0.14);
+      const attemptYellowMult = Math.max(0.62, 1.0 - step * 0.09);
+      const attemptSpeedMult = 1.0 + step * 0.10;
       const initBonus = run.jukeAttempt === 1 && run.initialTier === 'GREEN' ? 1.15 : 1.0;
       const isFourMinRun = !run.isScramble && this._isFourMinuteRunMode();
       const fourMinMult = isFourMinRun ? 1.12 : 1.0;
@@ -3924,13 +3957,13 @@
       }
       run.sweetSpot = nextSpot;
       run.lastJukeSweetSpot = nextSpot;
-      run.greenHalf = clamp(0.066 * diffWidth * attemptWidthMult * initBonus * fourMinMult, 0.030, 0.11);
-      run.yellowHalf = clamp(0.145 * diffWidth * attemptWidthMult * fourMinMult, 0.072, 0.22);
+      run.greenHalf = clamp(0.068 * diffWidth * attemptGreenMult * initBonus * fourMinMult, 0.020, 0.11);
+      run.yellowHalf = clamp(0.145 * diffWidth * attemptYellowMult * fourMinMult, 0.060, 0.22);
       run.meterSpeed = RPO.JUKE_METER_BASE_SPEED * diffSpeed * attemptSpeedMult;
       run.meterPos = 0.02;
       run.meterDir = 1;
       run.meterCycles = 0;
-      run.timingReadyAt = performance.now() + 140;
+      run.timingReadyAt = performance.now() + 200;
 
       this.audio.playTick(false);
       this._updateHUD();
@@ -3940,6 +3973,7 @@
       const run = this.state.run;
       if (!run || run.stage !== 'JUKE_TIMING') return;
 
+      const lockoutMs = RPO.JUKE_DISMISS_LOCKOUT_MS || 650;
       const dist = Math.abs(run.meterPos - run.sweetSpot);
       const tier = autoMiss
         ? 'RED'
@@ -4016,6 +4050,7 @@
             run.pathDist = 0;
             run.pathTotal = Math.max(1.0, totalLen);
             run.pendingJuke = false;
+            this.state.jukeDismissLockoutUntil = performance.now() + lockoutMs;
             run.outcome = {
               yardsGained: Math.ceil(goalLineY),
               isTouchdown: true,
@@ -4106,6 +4141,7 @@
         run.pathDist = 0;
         run.pathTotal = Math.max(1.0, totalLen);
         run.pendingJuke = false;
+        this.state.jukeDismissLockoutUntil = performance.now() + lockoutMs;
         run.outcome = {
           yardsGained,
           isTouchdown,
@@ -4157,6 +4193,7 @@
       run.pathDist = 0;
       run.pathTotal = Math.max(0.5, totalLen);
       run.pendingJuke = false;
+      this.state.jukeDismissLockoutUntil = performance.now() + lockoutMs;
       run.outcome = {
         yardsGained,
         isTouchdown,
@@ -4326,6 +4363,10 @@
     _resolveRpoRun(outcome) {
       const run = this.state.run;
       const rb = run.rb;
+      if (run && run.isExperimental && run.jukeAttempt > 0) {
+        const until = performance.now() + (RPO.JUKE_DISMISS_LOCKOUT_MS || 650);
+        this.state.jukeDismissLockoutUntil = Math.max(this.state.jukeDismissLockoutUntil || 0, until);
+      }
       const {
         yardsGained,
         isTouchdown,

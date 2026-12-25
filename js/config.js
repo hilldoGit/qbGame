@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '3.34',
+    VERSION: '3.35',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -342,6 +342,7 @@
     JUKE_MAX_ATTEMPTS: 5,          // Experimental mode: max consecutive juke meters
     JUKE_METER_BASE_SPEED: 1.52,   // Experimental mode: base juke needle speed (1x back-and-forth)
     JUKE_BONUS_POINTS: 45,         // Bonus points per successful juke in Drill/Practice
+    JUKE_DISMISS_LOCKOUT_MS: 650,  // Wait timer after dismissing a juke to avoid accidental next-window clicks
   };
 
   const DEFAULT_QB = {
