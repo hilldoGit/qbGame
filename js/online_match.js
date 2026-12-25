@@ -331,6 +331,7 @@
           quarterDuration: qDur,
           clockSec: qDur,
           possession: 'home',
+          firstHalfReceiver: 'home',
           homeScore: 0,
           awayScore: 0,
           homeTimeouts: 3,
@@ -456,6 +457,7 @@
           quarterDuration: qDur,
           clockSec: qDur,
           possession: 'home',
+          firstHalfReceiver: 'home',
           homeScore: 0,
           awayScore: 0,
           homeTimeouts: 3,
@@ -708,6 +710,7 @@
           quarterDuration: qDur,
           clockSec: qDur,
           possession: 'home',
+          firstHalfReceiver: 'home',
           homeScore: 0,
           awayScore: 0,
           homeTimeouts: 3,
@@ -866,6 +869,11 @@
         rosters && rosters[myTeamId] && rosters[oppTeamId]
           ? this.Engine.computeMatchupModifiers(rosters[myTeamId], rosters[oppTeamId])
           : null;
+      const firstHalfSide = gs.firstHalfReceiver || 'home';
+      const firstHalfForSnap =
+        (isHome && firstHalfSide === 'home') || (!isHome && firstHalfSide === 'away')
+          ? 'player'
+          : 'cpu';
 
       // Start fresh drive summary if beginning a new possession
       let currentDriveLog = gs.midDrive && Array.isArray(m.drive_summary)
@@ -903,7 +911,7 @@
         cpuScore: isHome ? gs.awayScore || 0 : gs.homeScore || 0,
         playerTimeouts: isHome ? (gs.homeTimeouts ?? 3) : (gs.awayTimeouts ?? 3),
         cpuTimeouts: isHome ? (gs.awayTimeouts ?? 3) : (gs.homeTimeouts ?? 3),
-        firstHalfReceiver: 'player',
+        firstHalfReceiver: firstHalfForSnap,
         possession: 'player',
         isTwoPtAttempt: false,
         awaitingAction: null,
@@ -956,6 +964,7 @@
           clockSec: Math.max(0, Math.round(liveSnap.clockSec)),
           twoMinWarningDone: Boolean(liveSnap.twoMinWarningDone),
           possession: role,
+          firstHalfReceiver: firstHalfSide,
           homeScore: isHome ? liveSnap.playerScore : liveSnap.cpuScore,
           awayScore: isHome ? liveSnap.cpuScore : liveSnap.playerScore,
           homeTimeouts: isHome ? liveSnap.playerTimeouts : liveSnap.cpuTimeouts,
@@ -1014,6 +1023,7 @@
             clockSec: Math.max(0, Math.round(snapshot.clockSec)),
             twoMinWarningDone: Boolean(snapshot.twoMinWarningDone),
             possession: nextPoss,
+            firstHalfReceiver: firstHalfSide,
             homeScore,
             awayScore,
             homeTimeouts: isHome ? snapshot.playerTimeouts : snapshot.cpuTimeouts,
@@ -1679,6 +1689,36 @@
       });
     }
 
+    _syncTopHud(m) {
+      if (!m) return;
+      const gs = m.game_state || {};
+      const homeT = this.League.getTeam(m.home_team_id);
+      const awayT = m.away_team_id ? this.League.getTeam(m.away_team_id) : null;
+      const turnEl = document.getElementById('hud-turn');
+      const clockEl = document.getElementById('hud-clock');
+      const scoreEl = document.getElementById('hud-score');
+      const modeEl = document.getElementById('hud-mode');
+      const ord = (d) => (d === 1 ? '1ST' : d === 2 ? '2ND' : d === 3 ? '3RD' : '4TH');
+      if (turnEl) {
+        turnEl.textContent =
+          m.status === 'final'
+            ? 'FINAL'
+            : m.status === 'waiting'
+            ? 'WAITING FOR P2'
+            : `${ord(gs.down || 1)} & ${gs.yardsToGo || 10} • ${formatSpot(gs.yardLine)}`;
+      }
+      if (clockEl) {
+        clockEl.classList.remove('hidden');
+        clockEl.textContent = `Q${gs.quarter || 1} ${formatClock(gs.clockSec)}`;
+      }
+      if (scoreEl) {
+        scoreEl.textContent = `${homeT.abbr} ${gs.homeScore || 0} – ${gs.awayScore || 0} ${awayT ? awayT.abbr : 'TBD'}`;
+      }
+      if (modeEl) {
+        modeEl.textContent = `ONLINE 1v1 • ${m.code}`;
+      }
+    }
+
     _renderRoom() {
       const m = this.activeMatch;
       if (!m) {
@@ -1696,10 +1736,12 @@
 
       const role = this._getMyRole(m);
       const gs = m.game_state || {};
+      this._syncTopHud(m);
       const homeT = this.League.getTeam(m.home_team_id);
       const awayT = m.away_team_id ? this.League.getTeam(m.away_team_id) : null;
       const isMyTurn = m.status === 'active' && role === gs.possession;
       const offenseName = gs.possession === 'home' ? m.home_name : m.away_name || 'Opponent';
+      const downOrd = (d) => (d === 1 ? '1ST' : d === 2 ? '2ND' : d === 3 ? '3RD' : '4TH');
 
       let actionHtml = '';
       let defTimeoutHtml = '';
@@ -1748,7 +1790,7 @@
           <div class="online-clock-banner">
             <div>
               <div class="online-clock-kicker">${role === 'watcher' ? '👁 WATCHING LIVE / ASYNC' : 'GAME PAUSED — WAITING FOR OPPONENT'}</div>
-              <div class="online-clock-who">${escapeHtml(offenseName)} has the ball at ${formatSpot(gs.yardLine)}</div>
+              <div class="online-clock-who">${escapeHtml(offenseName)} — ${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} at ${formatSpot(gs.yardLine)}</div>
             </div>
             <button class="season-btn" data-om-action="share-link">SHARE LINK (${escapeHtml(m.code)})</button>
           </div>

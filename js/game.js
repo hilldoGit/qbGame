@@ -1943,15 +1943,17 @@
       if (playSpec.goalLine) return 'short';
       let maxY = 0;
       let sumY = 0;
+      let deepCount = 0;
       for (const rec of playSpec.receivers) {
         const rMax = (rec.route || []).reduce((m, pt) => Math.max(m, pt.y), 0);
         if (rMax > maxY) maxY = rMax;
+        if (rMax >= 35) deepCount += 1;
         sumY += rMax;
       }
       const avgY = sumY / playSpec.receivers.length;
-      if (maxY <= 18 || avgY <= 12) return 'short';
-      if (maxY <= 36 || avgY <= 22) return 'medium';
-      return 'long';
+      if (maxY <= 18) return 'short';
+      if (maxY >= 38 && (deepCount >= 2 || avgY >= 31)) return 'long';
+      return 'medium';
     }
 
     _triggerAudible() {
@@ -2032,7 +2034,7 @@
         if (found) return found;
       }
 
-      // Depth-filtered audible selection (respecting requiredFormation when locked)
+      // Depth-filtered audible selection (respecting requiredFormation when it has plays of that depth)
       if (depthCategory) {
         let basePool = requiredFormation
           ? PLAYBOOK.filter((p) => p.formation === requiredFormation)
@@ -2045,24 +2047,19 @@
         if (depthPool.length === 0) {
           depthPool = basePool.filter((p) => this._getPlayDepthCategory(p) === depthCategory);
         }
-        // If locked formation has no exact match for that bucket, pick closest depth in that formation
+        // If locked formation has no plays in that depth bucket (e.g. GOAL_LINE audibling to medium/long),
+        // widen to the full playbook's matching depth bucket rather than returning a short play!
         if (depthPool.length === 0) {
-          const scorePlay = (p) =>
-            (p.receivers || []).reduce(
-              (s, r) => s + (r.route || []).reduce((m, pt) => Math.max(m, pt.y), 0),
-              0
-            ) / Math.max(1, (p.receivers || []).length);
-          const sorted = basePool
-            .filter((p) => p.id !== this.lastPlayId)
-            .sort((a, b) => scorePlay(a) - scorePlay(b));
-          const list = sorted.length > 0 ? sorted : basePool.slice().sort((a, b) => scorePlay(a) - scorePlay(b));
-          const sliceSize = Math.max(1, Math.ceil(list.length / 3));
-          depthPool =
-            depthCategory === 'short'
-              ? list.slice(0, sliceSize)
-              : depthCategory === 'long'
-              ? list.slice(-sliceSize)
-              : list.slice(Math.floor(list.length / 3), Math.max(sliceSize, Math.ceil((list.length * 2) / 3)));
+          const widePool = PLAYBOOK.filter(
+            (p) =>
+              (!p.goalLine || depthCategory === 'short') &&
+              this._getPlayDepthCategory(p) === depthCategory
+          );
+          const freshWide = widePool.filter((p) => p.id !== this.lastPlayId);
+          depthPool = freshWide.length > 0 ? freshWide : widePool;
+        }
+        if (depthPool.length === 0) {
+          depthPool = basePool;
         }
         const play = depthPool[Math.floor(Math.random() * depthPool.length)];
         this.lastPlayId = play.id;
