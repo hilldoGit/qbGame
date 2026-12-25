@@ -15,6 +15,7 @@
     ROUTE_LINES,
     COVERAGE_COLORS,
     SUPER_DEFENDERS,
+    RUN_MODES,
     RPO,
     DEFAULT_QB,
     FORMATIONS,
@@ -171,6 +172,8 @@
       this.coverageColorsDescEl = document.getElementById('coveragecolors-desc');
       this.superDefButtons = Array.from(document.querySelectorAll('.superdef-btn'));
       this.superDefDescEl = document.getElementById('superdef-desc');
+      this.runModeButtons = Array.from(document.querySelectorAll('.runmode-btn'));
+      this.runModeDescEl = document.getElementById('runmode-desc');
       this.playCallModeButtons = Array.from(document.querySelectorAll('.playcall-mode-btn'));
       this.playCallModeDescEl = document.getElementById('playcall-mode-desc');
       this.practiceSectionEl = document.getElementById('practice-section');
@@ -221,6 +224,7 @@
       this.selectedRouteLines = 'always';
       this.selectedCoverageColors = 'on';
       this.selectedSuperDef = 'off';
+      this.selectedRunMode = 'standard';
       this.selectedTurns = GAME.DEFAULT_TURNS;
       this.selectedPracticePlay = 'random';
       this.selectedPracticeCoverage = 'auto';
@@ -240,6 +244,7 @@
         routeLinesMode: 'always',
         coverageColorsMode: 'on',
         superDefender: 'off',
+        runMode: 'standard',
         practicePlay: 'random',
         practiceCoverage: 'auto',
         turn: 1,
@@ -324,6 +329,7 @@
       this._selectRouteLines('always');
       this._selectCoverageColors('on');
       this._selectSuperDef('off');
+      this._selectRunMode('standard');
       this._selectPlayCallMode(this.callOwnPlays ? 'manual' : 'auto', false);
       if (this.menuVersionEl && GAME.VERSION) {
         this.menuVersionEl.textContent = `v${GAME.VERSION}`;
@@ -388,14 +394,14 @@
         this._handlePointerDown(e);
       });
 
-      // Allow tapping anywhere on screen to lock the run quality meter during RPO_RUN TIMING
+      // Allow tapping anywhere on screen to lock the run quality / juke meter during RPO_RUN
       window.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         if (
           this.state.paused ||
           this.state.phase !== 'RPO_RUN' ||
           !this.state.run ||
-          this.state.run.stage !== 'TIMING'
+          (this.state.run.stage !== 'TIMING' && this.state.run.stage !== 'JUKE_TIMING')
         ) {
           return;
         }
@@ -409,7 +415,11 @@
           return;
         }
         if (performance.now() < (this.state.run.timingReadyAt || 0)) return;
-        this._lockRunTiming(false);
+        if (this.state.run.stage === 'JUKE_TIMING') {
+          this._lockJukeTiming(false);
+        } else {
+          this._lockRunTiming(false);
+        }
       });
 
       this.canvas.addEventListener('pointermove', (e) => {
@@ -474,6 +484,12 @@
       this.superDefButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
           this._selectSuperDef(btn.dataset.superdef);
+        });
+      });
+
+      this.runModeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectRunMode(btn.dataset.runmode);
         });
       });
 
@@ -561,6 +577,8 @@
         } else if (this.state.phase === 'RPO_RUN' && this.state.run) {
           if (this.state.run.stage === 'TIMING') {
             this._lockRunTiming(false);
+          } else if (this.state.run.stage === 'JUKE_TIMING') {
+            this._lockJukeTiming(false);
           } else if (this.state.run.stage === 'GAP_SELECT') {
             this._selectRunGap('mid', false);
           }
@@ -820,6 +838,12 @@
             this._lockRunTiming(false);
             return;
           }
+        } else if (this.state.run.stage === 'JUKE_TIMING') {
+          if (e.code === 'Space' || e.code === 'Enter') {
+            e.preventDefault();
+            this._lockJukeTiming(false);
+            return;
+          }
         }
       }
 
@@ -937,6 +961,9 @@
       if (this.selectedSuperDef !== 'off' && SUPER_DEFENDERS.MODES[this.selectedSuperDef]) {
         active.push(SUPER_DEFENDERS.MODES[this.selectedSuperDef].label);
       }
+      if (this.selectedRunMode !== 'standard' && RUN_MODES[this.selectedRunMode]) {
+        active.push(`RUN: ${RUN_MODES[this.selectedRunMode].label}`);
+      }
       if (active.length === 0) {
         this.playOptionsSummaryEl.classList.add('hidden');
         this.playOptionsSummaryEl.textContent = '';
@@ -986,6 +1013,18 @@
       });
       if (this.superDefDescEl) {
         this.superDefDescEl.textContent = SUPER_DEFENDERS.MODES[modeId].description;
+      }
+      this._updatePlayOptionsSummary();
+    }
+
+    _selectRunMode(modeId) {
+      if (!RUN_MODES[modeId]) return;
+      this.selectedRunMode = modeId;
+      this.runModeButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.runmode === modeId);
+      });
+      if (this.runModeDescEl) {
+        this.runModeDescEl.textContent = RUN_MODES[modeId].description;
       }
       this._updatePlayOptionsSummary();
     }
@@ -1482,7 +1521,7 @@
         cam.targetX = this.state.yac.wr.x;
         cam.targetY = this.state.yac.wr.y;
       } else if (phase === 'RPO_RUN' && this.state.run && this.state.run.rb) {
-        if (this.state.run.stage === 'RUN_OUT') {
+        if (this.state.run.stage === 'RUN_OUT' || this.state.run.stage === 'JUKE_TIMING') {
           cam.targetZoom = 1.85;
           cam.targetX = this.state.run.rb.x;
           cam.targetY = this.state.run.rb.y + 3.0;
@@ -1758,6 +1797,7 @@
       this.state.routeLinesMode = this.selectedRouteLines;
       this.state.coverageColorsMode = this.selectedCoverageColors;
       this.state.superDefender = this.selectedSuperDef;
+      this.state.runMode = this.selectedRunMode;
       this.state.practicePlay = this.selectedPracticePlay;
       this.state.practiceCoverage = this.selectedPracticeCoverage;
       this.state.totalTurns = this.selectedTurns;
@@ -3019,8 +3059,13 @@
       const showRunTiming =
         this.state.phase === 'RPO_RUN' &&
         Boolean(this.state.run && this.state.run.stage === 'TIMING');
-      const showRunBtn = showRunHandoff || showScramble || showRunTiming;
-      const runBtnLabel = showRunTiming
+      const showJukeTiming =
+        this.state.phase === 'RPO_RUN' &&
+        Boolean(this.state.run && this.state.run.stage === 'JUKE_TIMING');
+      const showRunBtn = showRunHandoff || showScramble || showRunTiming || showJukeTiming;
+      const runBtnLabel = showJukeTiming
+        ? 'JUKE!'
+        : showRunTiming
         ? 'HIT HOLE!'
         : showScramble
         ? 'SCRAMBLE'
@@ -3429,7 +3474,8 @@
 
       this.state.run = {
         isScramble,
-        stage: 'GAP_SELECT', // 'GAP_SELECT' | 'TIMING' | 'RUN_OUT'
+        isExperimental: this.state.runMode === 'experimental',
+        stage: 'GAP_SELECT', // 'GAP_SELECT' | 'TIMING' | 'JUKE_TIMING' | 'RUN_OUT'
         rb,
         lanes,
         selectedLane: null,
@@ -3443,6 +3489,14 @@
         yellowHalf: 0.20,
         boxLabel: 'BALANCED BOX',
         timingTier: null, // 'GREEN' | 'YELLOW' | 'RED'
+        initialTier: null,
+        jukeAttempt: 0,
+        jukeMax: RPO.JUKE_MAX_ATTEMPTS,
+        jukeSuccesses: 0,
+        jukeHistory: [],
+        lastJukeSweetSpot: null,
+        pendingJuke: false,
+        jukeDir: Math.random() < 0.5 ? -1 : 1,
         outcome: null,
         path: [],
         pathDist: 0,
@@ -3529,6 +3583,131 @@
       const goalLineY = isDriveMode
         ? GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine
         : FIELD.PLAYABLE_DEPTH;
+
+      // Experimental Running Mode:
+      // Initial basic meter gets carrier past the first 2 yards (on GREEN/YELLOW),
+      // then triggers up to 5 shifting juke meters. RED is stuffed before 2 yards.
+      if (run.isExperimental) {
+        run.initialTier = tier;
+        const minX = FIELD.SIDELINE_INBOUND_PAD;
+        const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+        const rb = run.rb;
+
+        if (tier === 'RED') {
+          let rawRedYards;
+          if (diffId === 'no_defense') rawRedYards = randRange(0.5, 1.4);
+          else if (isLight) rawRedYards = randRange(0, 1.4);
+          else if (isStacked || this.state.isBlitz) rawRedYards = randRange(-3.5, 0);
+          else rawRedYards = randRange(-2, 0.5);
+          if (isScramble && diffId !== 'no_defense') rawRedYards -= 0.5;
+          const yardsGained = Math.min(1, Math.round(rawRedYards));
+          const endY = Math.max(-4.0, yardsGained);
+          const endX = clamp((rb.x + lane.x) * 0.5, minX + 1.5, maxX - 1.5);
+          const pts = [{ x: rb.x, y: rb.y }, { x: endX, y: endY }];
+          const totalLen = Math.hypot(endX - rb.x, endY - rb.y);
+
+          const sRunMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
+          const canFumble =
+            (isStacked || (isScramble && this.state.isBlitz)) &&
+            (this.state.difficulty === 'medium' || this.state.difficulty === 'hard');
+          const baseFumbleProb = isScramble ? 0.12 : RPO.FUMBLE_RED_CHANCE;
+          const fumbleMult = sRunMod
+            ? isScramble
+              ? sRunMod.qbFumbleMult
+              : sRunMod.rbFumbleMult
+            : 1;
+          const fumble = canFumble && Math.random() < baseFumbleProb * fumbleMult;
+
+          run.path = pts;
+          run.pathDist = 0;
+          run.pathTotal = Math.max(1.0, totalLen);
+          run.pendingJuke = false;
+          run.outcome = {
+            yardsGained,
+            isTouchdown: false,
+            isHugeBreakaway: false,
+            outOfBounds: false,
+            fumble,
+            tier: 'RED',
+            boxLabel: run.boxLabel,
+            jukeSuccesses: 0,
+            isExperimentalBigRun: false,
+          };
+          run.stage = 'RUN_OUT';
+          this.audio.playNegative(false);
+          this._updateHUD();
+          return;
+        }
+
+        // GREEN or YELLOW on initial meter: burst forward to 2 yards (or TD if goal line <= 2 yds)
+        const triggerY = RPO.JUKE_TRIGGER_YDS;
+        if (goalLineY <= triggerY) {
+          const endY = goalLineY + 1.2;
+          const endX = clamp(lane.x, minX + 1.5, maxX - 1.5);
+          const midY = Math.max(rb.y + 1.0, Math.min(1.0, endY));
+          const pts = [
+            { x: rb.x, y: rb.y },
+            { x: lane.x, y: midY },
+            { x: endX, y: endY },
+          ];
+          let totalLen = 0;
+          for (let i = 0; i < pts.length - 1; i++) {
+            totalLen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+          }
+          run.path = pts;
+          run.pathDist = 0;
+          run.pathTotal = Math.max(1.0, totalLen);
+          run.pendingJuke = false;
+          run.outcome = {
+            yardsGained: Math.ceil(goalLineY),
+            isTouchdown: true,
+            isHugeBreakaway: false,
+            outOfBounds: false,
+            fumble: false,
+            tier,
+            boxLabel: run.boxLabel,
+            jukeSuccesses: 0,
+            isExperimentalBigRun: false,
+          };
+          run.stage = 'RUN_OUT';
+          if (tier === 'GREEN') {
+            run.breakFx = { timer: 0.65, duration: 0.65, label: 'BROKEN TACKLE!' };
+            this.audio.playPumpFake();
+          } else {
+            this.audio.playTick(false);
+          }
+          this._updateHUD();
+          return;
+        }
+
+        const midY = Math.max(rb.y + 1.2, 0.2);
+        const endX = clamp(lane.x + (Math.random() - 0.5) * 1.2, minX + 2.0, maxX - 2.0);
+        const pts = [
+          { x: rb.x, y: rb.y },
+          { x: lane.x, y: midY },
+          { x: endX, y: triggerY },
+        ];
+        let totalLen = 0;
+        for (let i = 0; i < pts.length - 1; i++) {
+          totalLen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+        }
+        run.path = pts;
+        run.pathDist = 0;
+        run.pathTotal = Math.max(1.0, totalLen);
+        run.pendingJuke = true;
+        run.outcome = null;
+        run.stage = 'RUN_OUT';
+
+        if (tier === 'GREEN') {
+          run.breakFx = { timer: 0.55, duration: 0.55, label: 'THROUGH THE HOLE!' };
+          this.audio.playPumpFake();
+          this._triggerFx({ shake: 2.5, flashColor: 'rgba(34, 197, 94, 0.14)' });
+        } else {
+          this.audio.playTick(false);
+        }
+        this._updateHUD();
+        return;
+      }
 
       let rawYards;
       let isHugeBreakaway = false;
@@ -3710,6 +3889,295 @@
       this._updateHUD();
     }
 
+    _startJukeMeter() {
+      const run = this.state.run;
+      if (!run) return;
+
+      run.pendingJuke = false;
+      run.jukeAttempt += 1;
+      run.stage = 'JUKE_TIMING';
+
+      const diffId = this.state.difficulty;
+      const diffWidth =
+        diffId === 'no_defense' ? 1.42 : diffId === 'easy' ? 1.06 : diffId === 'hard' ? 0.74 : 0.90;
+      const diffSpeed =
+        diffId === 'no_defense' ? 0.78 : diffId === 'easy' ? 0.92 : diffId === 'hard' ? 1.24 : 1.08;
+
+      const step = run.jukeAttempt - 1; // 0..4
+      const attemptWidthMult = Math.max(0.68, 1.0 - step * 0.06);
+      const attemptSpeedMult = 1.0 + step * 0.065;
+      const initBonus = run.jukeAttempt === 1 && run.initialTier === 'GREEN' ? 1.15 : 1.0;
+      const isFourMinRun = !run.isScramble && this._isFourMinuteRunMode();
+      const fourMinMult = isFourMinRun ? 1.12 : 1.0;
+
+      // Move the green zone to a new spot on the bar every juke attempt
+      let nextSpot = 0.16 + Math.random() * 0.68;
+      if (run.lastJukeSweetSpot !== null) {
+        let tries = 0;
+        while (Math.abs(nextSpot - run.lastJukeSweetSpot) < 0.20 && tries < 14) {
+          nextSpot = 0.16 + Math.random() * 0.68;
+          tries += 1;
+        }
+        if (Math.abs(nextSpot - run.lastJukeSweetSpot) < 0.16) {
+          nextSpot = clamp(1.0 - run.lastJukeSweetSpot, 0.16, 0.84);
+        }
+      }
+      run.sweetSpot = nextSpot;
+      run.lastJukeSweetSpot = nextSpot;
+      run.greenHalf = clamp(0.066 * diffWidth * attemptWidthMult * initBonus * fourMinMult, 0.030, 0.11);
+      run.yellowHalf = clamp(0.145 * diffWidth * attemptWidthMult * fourMinMult, 0.072, 0.22);
+      run.meterSpeed = RPO.JUKE_METER_BASE_SPEED * diffSpeed * attemptSpeedMult;
+      run.meterPos = 0.02;
+      run.meterDir = 1;
+      run.meterCycles = 0;
+      run.timingReadyAt = performance.now() + 140;
+
+      this.audio.playTick(false);
+      this._updateHUD();
+    }
+
+    _lockJukeTiming(autoMiss = false) {
+      const run = this.state.run;
+      if (!run || run.stage !== 'JUKE_TIMING') return;
+
+      const dist = Math.abs(run.meterPos - run.sweetSpot);
+      const tier = autoMiss
+        ? 'RED'
+        : dist <= run.greenHalf
+        ? 'GREEN'
+        : dist <= run.yellowHalf
+        ? 'YELLOW'
+        : 'RED';
+
+      run.timingTier = tier;
+      run.jukeHistory.push(tier);
+
+      const diffId = this.state.difficulty;
+      const isScramble = Boolean(run.isScramble);
+      const randRange = (a, b) => a + Math.random() * (b - a);
+      const minX = FIELD.SIDELINE_INBOUND_PAD;
+      const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
+      const rb = run.rb;
+      const currentY = Math.max(0, rb.y);
+
+      const isDriveMode = this.state.mode === 'full' || this.state.mode === 'drill';
+      const goalLineY = isDriveMode
+        ? GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine
+        : FIELD.PLAYABLE_DEPTH;
+
+      const sRunMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
+      const isFourMinRun = !isScramble && this._isFourMinuteRunMode();
+
+      const scaleGain = (yds) => {
+        let g = yds;
+        if (isScramble && diffId !== 'no_defense') g *= 0.90;
+        if (isFourMinRun) g += 0.45;
+        if (sRunMod) {
+          g *= isScramble ? sRunMod.qbScrambleSpeedMult : sRunMod.rbYardsMult;
+        }
+        return g;
+      };
+
+      if (tier === 'GREEN') {
+        run.jukeSuccesses += 1;
+
+        // Jukes 1..4: cut laterally, gain a chunk of yards, then pop the next juke meter
+        if (run.jukeAttempt < run.jukeMax) {
+          const segYards = scaleGain(
+            diffId === 'no_defense'
+              ? randRange(3.2, 4.8)
+              : diffId === 'easy'
+              ? randRange(2.4, 3.8)
+              : diffId === 'medium'
+              ? randRange(2.2, 3.4)
+              : randRange(2.0, 3.1)
+          );
+          const nextY = currentY + segYards;
+
+          // Pick a crisp lateral juke cut that stays comfortably in-bounds
+          run.jukeDir = -run.jukeDir;
+          if (rb.x < minX + 6.5) run.jukeDir = 1;
+          else if (rb.x > maxX - 6.5) run.jukeDir = -1;
+          const shiftX = run.jukeDir * randRange(2.2, 3.8);
+          const nextX = clamp(rb.x + shiftX, minX + 2.2, maxX - 2.2);
+
+          if (nextY >= goalLineY) {
+            const endY = goalLineY + 1.2;
+            const pts = [
+              { x: rb.x, y: rb.y },
+              { x: clamp(rb.x + shiftX * 0.6, minX + 1.5, maxX - 1.5), y: currentY + (endY - currentY) * 0.45 },
+              { x: nextX, y: endY },
+            ];
+            let totalLen = 0;
+            for (let i = 0; i < pts.length - 1; i++) {
+              totalLen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+            }
+            run.path = pts;
+            run.pathDist = 0;
+            run.pathTotal = Math.max(1.0, totalLen);
+            run.pendingJuke = false;
+            run.outcome = {
+              yardsGained: Math.ceil(goalLineY),
+              isTouchdown: true,
+              isHugeBreakaway: false,
+              outOfBounds: false,
+              fumble: false,
+              tier: 'GREEN',
+              boxLabel: run.boxLabel,
+              jukeSuccesses: run.jukeSuccesses,
+              isExperimentalBigRun: false,
+            };
+            run.stage = 'RUN_OUT';
+            run.breakFx = { timer: 0.7, duration: 0.7, label: `JUKE ${run.jukeSuccesses}/5 — TD!` };
+            this.audio.playPumpFake();
+            this._triggerFx({ shake: 3.5, flashColor: 'rgba(34, 197, 94, 0.22)' });
+            this._updateHUD();
+            return;
+          }
+
+          const midX = clamp(rb.x + shiftX * 0.75, minX + 1.8, maxX - 1.8);
+          const pts = [
+            { x: rb.x, y: rb.y },
+            { x: midX, y: currentY + segYards * 0.45 },
+            { x: nextX, y: nextY },
+          ];
+          let totalLen = 0;
+          for (let i = 0; i < pts.length - 1; i++) {
+            totalLen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+          }
+          run.path = pts;
+          run.pathDist = 0;
+          run.pathTotal = Math.max(1.0, totalLen);
+          run.pendingJuke = true;
+          run.outcome = null;
+          run.stage = 'RUN_OUT';
+          run.breakFx = { timer: 0.55, duration: 0.55, label: `JUKE ${run.jukeSuccesses}/${run.jukeMax}!` };
+          this.audio.playPumpFake();
+          this._triggerFx({ shake: 2.5, flashColor: 'rgba(34, 197, 94, 0.16)' });
+          this._updateHUD();
+          return;
+        }
+
+        // 5th GREEN! Small chance for an explosive big run!
+        const bigRunProb = isScramble
+          ? diffId === 'no_defense' ? 0.35 : diffId === 'easy' ? 0.18 : diffId === 'medium' ? 0.14 : 0.10
+          : diffId === 'no_defense' ? 0.45 : diffId === 'easy' ? 0.25 : diffId === 'medium' ? 0.20 : 0.15;
+        const isBigRun = Math.random() < bigRunProb;
+
+        let extraYards;
+        let isHugeBreakaway = false;
+        if (isBigRun) {
+          const toTheHouse = Math.random() < 0.28;
+          extraYards = toTheHouse ? goalLineY - currentY + 1 : scaleGain(randRange(18, 36));
+          isHugeBreakaway = true;
+        } else {
+          extraYards = scaleGain(randRange(3.2, 5.5));
+        }
+
+        let yardsGained = Math.round(currentY + extraYards);
+        let isTouchdown = false;
+        if (yardsGained >= goalLineY) {
+          yardsGained = Math.ceil(goalLineY);
+          isTouchdown = true;
+        }
+
+        run.jukeDir = -run.jukeDir;
+        if (rb.x < minX + 6.5) run.jukeDir = 1;
+        else if (rb.x > maxX - 6.5) run.jukeDir = -1;
+        const shiftX = run.jukeDir * (isBigRun ? randRange(3.5, 6.5) : randRange(2.2, 3.8));
+        const endX = clamp(rb.x + shiftX, minX + 1.5, maxX - 1.5);
+        const endY = isTouchdown ? goalLineY + 1.2 : yardsGained;
+        const outOfBounds =
+          !isTouchdown &&
+          (endX <= GAME.SIDELINE_CLOCK_STOP_YDS || endX >= FIELD.WIDTH - GAME.SIDELINE_CLOCK_STOP_YDS);
+
+        const midX = clamp(rb.x + shiftX * 0.65, minX + 1.5, maxX - 1.5);
+        const pts = [
+          { x: rb.x, y: rb.y },
+          { x: midX, y: currentY + (endY - currentY) * 0.38 },
+          { x: endX, y: endY },
+        ];
+        let totalLen = 0;
+        for (let i = 0; i < pts.length - 1; i++) {
+          totalLen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+        }
+
+        run.path = pts;
+        run.pathDist = 0;
+        run.pathTotal = Math.max(1.0, totalLen);
+        run.pendingJuke = false;
+        run.outcome = {
+          yardsGained,
+          isTouchdown,
+          isHugeBreakaway,
+          outOfBounds,
+          fumble: false,
+          tier: 'GREEN',
+          boxLabel: run.boxLabel,
+          jukeSuccesses: run.jukeSuccesses,
+          isExperimentalBigRun: isBigRun,
+        };
+        run.stage = 'RUN_OUT';
+
+        if (isBigRun) {
+          run.breakFx = {
+            timer: 0.95,
+            duration: 0.95,
+            label: isTouchdown ? 'TO THE HOUSE!!' : 'BIG RUN!!',
+          };
+          this.audio.playPumpFake();
+          this._triggerFx({ shake: 5, flashColor: 'rgba(34, 197, 94, 0.28)' });
+        } else {
+          run.breakFx = { timer: 0.7, duration: 0.7, label: '5/5 JUKES!' };
+          this.audio.playPumpFake();
+          this._triggerFx({ shake: 3, flashColor: 'rgba(34, 197, 94, 0.18)' });
+        }
+        this._updateHUD();
+        return;
+      }
+
+      // YELLOW or RED on juke meter: chain ends and carrier is tackled
+      const extraYards = tier === 'YELLOW' ? randRange(0.7, 1.6) : randRange(0.0, 0.35);
+      let yardsGained = Math.max(Math.round(currentY), Math.round(currentY + extraYards));
+      let isTouchdown = false;
+      if (yardsGained >= goalLineY) {
+        yardsGained = Math.ceil(goalLineY);
+        isTouchdown = true;
+      }
+      const endX = clamp(rb.x + (Math.random() - 0.5) * 1.4, minX + 1.0, maxX - 1.0);
+      const endY = isTouchdown ? goalLineY + 1.2 : Math.max(rb.y + 0.2, yardsGained);
+      const outOfBounds =
+        !isTouchdown &&
+        (endX <= GAME.SIDELINE_CLOCK_STOP_YDS || endX >= FIELD.WIDTH - GAME.SIDELINE_CLOCK_STOP_YDS);
+
+      const pts = [{ x: rb.x, y: rb.y }, { x: endX, y: endY }];
+      const totalLen = Math.hypot(endX - rb.x, endY - rb.y);
+
+      run.path = pts;
+      run.pathDist = 0;
+      run.pathTotal = Math.max(0.5, totalLen);
+      run.pendingJuke = false;
+      run.outcome = {
+        yardsGained,
+        isTouchdown,
+        isHugeBreakaway: false,
+        outOfBounds,
+        fumble: false,
+        tier,
+        boxLabel: run.boxLabel,
+        jukeSuccesses: run.jukeSuccesses,
+        isExperimentalBigRun: false,
+      };
+      run.stage = 'RUN_OUT';
+
+      if (tier === 'RED') {
+        this.audio.playNegative(false);
+      } else {
+        this.audio.playTick(false);
+      }
+      this._updateHUD();
+    }
+
     _updateRpoRun(dt) {
       const run = this.state.run;
       if (!run || !run.rb) return;
@@ -3760,6 +4228,29 @@
             this.state.rb.x = rb.x;
             this.state.rb.y = rb.y;
           }
+        }
+        return;
+      }
+
+      if (run.stage === 'JUKE_TIMING') {
+        run.meterPos += run.meterDir * run.meterSpeed * dt;
+        if (run.meterPos >= 1.0) {
+          run.meterPos = 1.0;
+          run.meterDir = -1;
+          run.meterCycles += 1;
+        } else if (run.meterPos <= 0.0) {
+          run.meterPos = 0.0;
+          run.meterDir = 1;
+          run.meterCycles += 1;
+          if (run.meterCycles >= 2) {
+            this._lockJukeTiming(true);
+            return;
+          }
+        }
+        // Slow-motion pursuit during the juke window
+        const playableTopY = this._getPlayableTopY();
+        for (const def of this.state.defenders) {
+          def.updateRunPursuit(dt * 0.14, run.rb, playableTopY);
         }
         return;
       }
@@ -3823,7 +4314,11 @@
         }
 
         if (run.pathDist >= run.pathTotal - 1e-4) {
-          this._resolveRpoRun(run.outcome);
+          if (run.pendingJuke) {
+            this._startJukeMeter();
+          } else {
+            this._resolveRpoRun(run.outcome);
+          }
         }
       }
     }
@@ -3831,7 +4326,17 @@
     _resolveRpoRun(outcome) {
       const run = this.state.run;
       const rb = run.rb;
-      const { yardsGained, isTouchdown, isHugeBreakaway, outOfBounds, fumble, tier, boxLabel } = outcome;
+      const {
+        yardsGained,
+        isTouchdown,
+        isHugeBreakaway,
+        outOfBounds,
+        fumble,
+        tier,
+        boxLabel,
+        jukeSuccesses = 0,
+        isExperimentalBigRun = false,
+      } = outcome;
       const impactPoint = { x: rb.x, y: rb.y };
 
       if (fumble) {
@@ -3848,8 +4353,16 @@
       }
 
       const callouts = [];
-      if (isHugeBreakaway) {
+      if (isExperimentalBigRun) {
+        callouts.push(isTouchdown ? 'TO THE HOUSE!!' : '5/5 JUKES — BIG RUN!!');
+      } else if (isHugeBreakaway) {
         callouts.push('TO THE HOUSE!!');
+      } else if (jukeSuccesses > 0) {
+        callouts.push(
+          jukeSuccesses >= RPO.JUKE_MAX_ATTEMPTS
+            ? '5/5 JUKES!'
+            : `${jukeSuccesses} JUKE${jukeSuccesses === 1 ? '' : 'S'}!`
+        );
       } else if (tier === 'GREEN') {
         callouts.push('BROKEN TACKLE!');
       } else if (boxLabel === 'OPEN LANE!' && yardsGained >= 5) {
@@ -3861,7 +4374,9 @@
         callouts.push('TACKLE FOR LOSS');
       }
 
-      const breakBonus = tier === 'GREEN' ? RPO.BREAK_TACKLE_BONUS : 0;
+      const breakBonus =
+        (tier === 'GREEN' || run.initialTier === 'GREEN' ? RPO.BREAK_TACKLE_BONUS : 0) +
+        jukeSuccesses * (RPO.JUKE_BONUS_POINTS || 0);
       const tdBonus =
         isTouchdown && this.state.mode === 'drill' ? SCORING.TOUCHDOWN_BONUS : 0;
       const basePts = Math.max(0, yardsGained) * RPO.POINTS_PER_YARD;
@@ -5543,6 +6058,7 @@
         routeLinesMode: this.state.routeLinesMode,
         coverageColorsMode: this.state.coverageColorsMode,
         superDefender: this.state.superDefender,
+        runMode: this.state.runMode,
         wind: { ...this.state.wind },
         yardLine: this.state.yardLine,
         down: this.state.down,
@@ -5620,6 +6136,7 @@
       this.state.routeLinesMode = snap.routeLinesMode || 'always';
       this.state.coverageColorsMode = snap.coverageColorsMode || 'on';
       this.state.superDefender = snap.superDefender || 'off';
+      this.state.runMode = snap.runMode || 'standard';
       this.state.wind = snap.wind ? { ...snap.wind } : { mode: 'off', angle: 0, baseMph: 0, mph: 0, ax: 0, ay: 0 };
       this.state.yardLine = snap.yardLine ?? FULL_GAME.KICKOFF_YARD_LINE;
       this.state.down = snap.down ?? 1;

@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '3.33',
+    VERSION: '3.34',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -315,6 +315,19 @@
     },
   };
 
+  const RUN_MODES = {
+    standard: {
+      id: 'standard',
+      label: 'STANDARD',
+      description: 'Classic single break-tackle timing meter after picking your gap.',
+    },
+    experimental: {
+      id: 'experimental',
+      label: 'EXPERIMENTAL JUKE',
+      description: 'Start with the basic meter, then hit up to 5 shifting juke meters after 2 yds — nail the 5th green for a big-run chance!',
+    },
+  };
+
   const RPO = {
     HANDOFF_WINDOW_SEC: 1.05,      // Post-snap window to hand off to RB
     RB_CLICK_RADIUS_YDS: 3.6,      // Generous click/tap radius around RB for handoff
@@ -325,6 +338,10 @@
     FUMBLE_RED_CHANCE: 0.06,       // Small fumble risk on a RED miss into a crowded box (Medium/Hard)
     POINTS_PER_YARD: 14,           // Points per rushing yard in Drill/Practice
     BREAK_TACKLE_BONUS: 100,       // Bonus points for hitting GREEN sweet spot
+    JUKE_TRIGGER_YDS: 2.0,         // Experimental mode: yards before first juke meter
+    JUKE_MAX_ATTEMPTS: 5,          // Experimental mode: max consecutive juke meters
+    JUKE_METER_BASE_SPEED: 1.52,   // Experimental mode: base juke needle speed (1x back-and-forth)
+    JUKE_BONUS_POINTS: 45,         // Bonus points per successful juke in Drill/Practice
   };
 
   const DEFAULT_QB = {
@@ -350,6 +367,7 @@
     ROUTE_LINES,
     COVERAGE_COLORS,
     SUPER_DEFENDERS,
+    RUN_MODES,
     RPO,
     DEFAULT_QB,
     FORMATIONS: [],

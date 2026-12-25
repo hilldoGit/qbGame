@@ -1196,6 +1196,20 @@
         ctx.lineTo(tip.x, tip.y);
         ctx.stroke();
         ctx.restore();
+      } else if (run.stage === 'JUKE_TIMING' && rb) {
+        // Pulsing cyan/green ring around ball carrier during juke timing
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.015);
+        const p = this.worldToCanvas(rb.x, rb.y);
+        const isFinalJuke = run.jukeAttempt >= run.jukeMax;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, this.scale * (1.35 + pulse * 0.45), 0, Math.PI * 2);
+        ctx.strokeStyle = isFinalJuke
+          ? `rgba(34, 197, 94, ${(0.55 + pulse * 0.4).toFixed(3)})`
+          : `rgba(56, 189, 248, ${(0.55 + pulse * 0.4).toFixed(3)})`;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.restore();
       }
     }
 
@@ -1327,6 +1341,102 @@
         ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
         ctx.fillText(
           isCompact ? 'TAP ANYWHERE TO HIT THE HOLE!' : 'CLICK OR PRESS SPACE TO HIT THE HOLE!',
+          cx,
+          barY + barH + 16
+        );
+        ctx.restore();
+        return;
+      }
+
+      if (run.stage === 'JUKE_TIMING') {
+        // Experimental Juke Meter (1x back-and-forth, shifting green zone, up to 5 attempts)
+        const barW = Math.min(360, this.cssWidth - 36);
+        const barH = isCompact ? 26 : 30;
+        const barX = cx - barW / 2;
+        const barY = this.cssHeight - (isCompact ? 84 : 104);
+        const isFinalJuke = run.jukeAttempt >= run.jukeMax;
+
+        ctx.save();
+        const cardPadX = 16;
+        const cardTop = barY - 56;
+        const cardH = barH + 84;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
+        ctx.fillRect(barX - cardPadX, cardTop, barW + cardPadX * 2, cardH);
+        ctx.strokeStyle = isFinalJuke ? 'rgba(34, 197, 94, 0.82)' : 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(barX - cardPadX, cardTop, barW + cardPadX * 2, cardH);
+
+        // Header
+        ctx.font = `900 ${isCompact ? 12 : 14}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isFinalJuke ? '#22c55e' : '#38bdf8';
+        const headerText = isFinalJuke
+          ? `JUKE ${run.jukeAttempt} / ${run.jukeMax}  •  BIG RUN CHANCE!`
+          : `JUKE ${run.jukeAttempt} / ${run.jukeMax}  •  HIT GREEN TO KEEP GOING`;
+        ctx.fillText(headerText, cx, barY - 38, barW + cardPadX);
+
+        // 5 progress pips
+        const totalPips = run.jukeMax || 5;
+        const pipGap = 18;
+        const pipsStartX = cx - ((totalPips - 1) * pipGap) / 2;
+        const pipY = barY - 17;
+        for (let i = 0; i < totalPips; i++) {
+          const px = pipsStartX + i * pipGap;
+          const completed = i < run.jukeSuccesses;
+          const isCurrent = i === run.jukeAttempt - 1;
+          ctx.beginPath();
+          ctx.arc(px, pipY, isCurrent ? 5.2 : 4.2, 0, Math.PI * 2);
+          if (completed) {
+            ctx.fillStyle = '#22c55e';
+            ctx.fill();
+          } else if (isCurrent) {
+            ctx.fillStyle = isFinalJuke ? 'rgba(34, 197, 94, 0.35)' : 'rgba(56, 189, 248, 0.35)';
+            ctx.fill();
+            ctx.strokeStyle = isFinalJuke ? '#22c55e' : '#38bdf8';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          }
+        }
+
+        // Red base bar
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
+        ctx.fillRect(barX, barY, barW, barH);
+
+        // Yellow caution zone
+        const yLeft = Math.max(0, run.sweetSpot - run.yellowHalf);
+        const yRight = Math.min(1, run.sweetSpot + run.yellowHalf);
+        ctx.fillStyle = 'rgba(234, 179, 8, 0.82)';
+        ctx.fillRect(barX + yLeft * barW, barY, (yRight - yLeft) * barW, barH);
+
+        // Green shifting juke sweet spot
+        const gLeft = Math.max(0, run.sweetSpot - run.greenHalf);
+        const gRight = Math.min(1, run.sweetSpot + run.greenHalf);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(barX + gLeft * barW, barY, (gRight - gLeft) * barW, barH);
+
+        // Bar border
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(barX, barY, barW, barH);
+
+        // Sweeping cursor needle
+        const needleX = barX + run.meterPos * barW;
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = '#ffffff';
+        ctx.shadowBlur = 10;
+        ctx.fillRect(needleX - 3, barY - 5, 6, barH + 10);
+        ctx.shadowBlur = 0;
+
+        // Bottom prompt
+        ctx.font = `700 ${isCompact ? 10 : 12}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.fillText(
+          isCompact ? 'TAP ANYWHERE TO JUKE!' : 'CLICK OR PRESS SPACE TO JUKE!',
           cx,
           barY + barH + 16
         );
