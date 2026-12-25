@@ -1682,6 +1682,8 @@
       this.state.laserFx = null;
       this.state.isBlitz = false;
       this.state.blitzType = null;
+      this.state.isOnlineMatchSession = false;
+      this._onlineHandoffInFlight = false;
       if (this._endLockoutTimer) {
         clearTimeout(this._endLockoutTimer);
         this._endLockoutTimer = null;
@@ -6521,6 +6523,8 @@
 
     startOnlineDrive(onlineCtx, snap) {
       if (!onlineCtx || !snap) return;
+      this.state.isOnlineMatchSession = true;
+      this._onlineHandoffInFlight = false;
       this.state.seasonContext = onlineCtx;
       this.state.seasonTheme = onlineCtx.theme || null;
       this._restoreFullGameFromSnapshot(snap);
@@ -6528,6 +6532,8 @@
 
     startSeasonGame(seasonCtx) {
       if (!seasonCtx) return;
+      this.state.isOnlineMatchSession = false;
+      this._onlineHandoffInFlight = false;
       this._startingSeasonGame = true;
       this.state.seasonContext = seasonCtx;
       this.state.seasonTheme = seasonCtx.theme || null;
@@ -6680,6 +6686,8 @@
       }
       this.state.seasonContext = null;
       this.state.seasonTheme = null;
+      this.state.isOnlineMatchSession = false;
+      this._onlineHandoffInFlight = false;
       this._restoreFullGameFromSnapshot(snap);
     }
 
@@ -7181,7 +7189,11 @@
           });
           this._updateHUD();
           if (f.clockSec <= 0) {
-            this._handleFullQuarterExpired();
+            this._handleFullQuarterExpired({
+              team: 'cpu',
+              startYard: oppStart,
+              reason: `Opponent takes over at ${formatYardLine(oppStart)} after the punt`,
+            });
             return;
           }
           if (yardLineOverride === null && this._checkFullOtAfterPlayerEmpty()) return;
@@ -8104,25 +8116,28 @@
       f.clockRunning = false;
 
       // Same-Game Async Online Multiplayer: hand possession over to the opponent instead of CPU sim
-      if (
-        this.state.seasonContext &&
-        typeof this.state.seasonContext.onPossessionEnd === 'function'
-      ) {
+      if (this.state.isOnlineMatchSession) {
+        if (this._onlineHandoffInFlight) return;
         const onlineCtx = this.state.seasonContext;
-        const handoffSnap = this._buildFullGameSnapshot();
-        this.state.seasonContext = null;
-        this.state.seasonTheme = null;
-        this.state.phase = 'MENU';
-        if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
-        if (this.decisionOverlayEl) this.decisionOverlayEl.classList.add('hidden');
-        if (this.playCallOverlayEl) this.playCallOverlayEl.classList.add('hidden');
-        if (this.hudMenuBtn) this.hudMenuBtn.classList.add('hidden');
-        if (this.hudAudibleBtn) this.hudAudibleBtn.classList.add('hidden');
-        if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
-        onlineCtx.onPossessionEnd({
-          nextStartYard: f.cpuStartYard,
-          snapshot: handoffSnap,
-        });
+        if (onlineCtx && typeof onlineCtx.onPossessionEnd === 'function') {
+          this._onlineHandoffInFlight = true;
+          const handoffSnap = this._buildFullGameSnapshot();
+          this.state.seasonContext = null;
+          this.state.seasonTheme = null;
+          this.state.phase = 'MENU';
+          if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+          if (this.decisionOverlayEl) this.decisionOverlayEl.classList.add('hidden');
+          if (this.playCallOverlayEl) this.playCallOverlayEl.classList.add('hidden');
+          if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
+          if (this.hudMenuBtn) this.hudMenuBtn.classList.add('hidden');
+          if (this.hudAudibleBtn) this.hudAudibleBtn.classList.add('hidden');
+          if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
+          onlineCtx.onPossessionEnd({
+            nextStartYard: f.cpuStartYard,
+            snapshot: handoffSnap,
+          });
+        }
+        // Hard guard: never fall through to the offline CPU drive simulator in an online match
         return;
       }
 
