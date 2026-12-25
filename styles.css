@@ -4469,9 +4469,19 @@ body {
   }
 
   .online-form-grid,
-  .online-team-grid,
   .online-standings-grid {
     grid-template-columns: 1fr;
+  }
+
+  .online-team-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .online-team-btn {
+    padding: 6px 7px;
+    font-size: 10px;
+    gap: 5px;
   }
 
   .online-join-row {
@@ -4767,4 +4777,202 @@ body {
   flex: 1 1 160px;
   min-width: 140px;
   padding: 7px 9px;
+}
+
+/* =========================================================================
+   Online Multiplayer UI QOL Polish (v4.06)
+   ========================================================================= */
+.online-profile-pill {
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  cursor: pointer;
+  letter-spacing: 0.04em;
+}
+
+.online-profile-pill:hover {
+  background: rgba(56, 189, 248, 0.25);
+}
+
+.online-my-turn-card {
+  border-color: rgba(34, 197, 94, 0.72) !important;
+  background: rgba(34, 197, 94, 0.07) !important;
+}
+
+.season-pill.green {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+  border-color: rgba(34, 197, 94, 0.6);
+}
+
+.online-scorebug {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.online-scorebug-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.online-scorebug-meta {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #38bdf8;
+}
+
+.online-scorebug-main {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.online-sb-side.compact {
+  padding: 6px 8px;
+  gap: 6px;
+}
+
+.online-sb-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.online-sb-info.right {
+  text-align: right;
+}
+
+.online-to-pips {
+  display: flex;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.online-to-pips.right {
+  justify-content: flex-end;
+}
+
+.online-to-pip {
+  width: 12px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.online-to-pip.on {
+  background: #facc15;
+}
+
+.online-scorebug-clock {
+  text-align: center;
+  padding: 0 6px;
+  min-width: 96px;
+}
+
+.online-sb-qtr {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+}
+
+.online-sb-down {
+  font-size: 10px;
+  font-weight: 800;
+  color: #facc15;
+  margin-top: 2px;
+}
+
+.online-field-strip {
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+  height: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #07160c;
+  overflow: hidden;
+}
+
+.online-fs-ez {
+  width: 34px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.online-fs-ez.right {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+}
+
+.online-fs-turf {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent,
+    transparent calc(10% - 1px),
+    rgba(255, 255, 255, 0.12) calc(10% - 1px),
+    rgba(255, 255, 255, 0.12) 10%
+  );
+}
+
+.online-fs-mid {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 9px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.25);
+}
+
+.online-fs-fd {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #facc15;
+}
+
+.online-fs-ball {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 12px;
+  line-height: 1;
+  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.9));
+}
+
+@media (max-width: 640px) {
+  .online-scorebug-main {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .online-scorebug-clock {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 3px 0;
+  }
 }

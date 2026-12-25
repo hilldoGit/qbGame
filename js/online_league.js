@@ -71,6 +71,8 @@
       this.games = [];
       this.lastDraftReveal = null;
       this.draftPollTimer = null;
+      this.statusTimer = null;
+      this.editingProfile = false;
 
       // Create / Join form state
       this.createForm = {
@@ -189,6 +191,23 @@
       await this._handleLookupJoinCode();
     }
 
+    _setStatus(msg, autoClearMs = 3200) {
+      if (this.statusTimer) {
+        clearTimeout(this.statusTimer);
+        this.statusTimer = null;
+      }
+      this.statusMsg = msg || null;
+      if (msg && autoClearMs > 0) {
+        this.statusTimer = setTimeout(() => {
+          this.statusTimer = null;
+          if (this.statusMsg === msg) {
+            this.statusMsg = null;
+            this.render();
+          }
+        }, autoClearMs);
+      }
+    }
+
     async _shareLeagueLink(code, name) {
       const url = `${global.location.origin}${global.location.pathname}?league=${encodeURIComponent(code)}`;
       if (navigator.share) {
@@ -198,7 +217,7 @@
             text: `Join my QB Passing Game Online League (Code: ${code})`,
             url,
           });
-          this.statusMsg = `Shared invite link for ${code}!`;
+          this._setStatus(`Shared invite link for ${code}!`);
           this.render();
           return;
         } catch (_e) {
@@ -208,14 +227,14 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         try {
           await navigator.clipboard.writeText(url);
-          this.statusMsg = `Copied league invite link (${code})!`;
+          this._setStatus(`Copied league invite link (${code})!`);
           this.render();
           return;
         } catch (_e) {
           // Ignore
         }
       }
-      this.statusMsg = `Share link: ${url}`;
+      this._setStatus(`Share link: ${url}`, 6000);
       this.render();
     }
 
@@ -911,8 +930,9 @@
         const clean = await this.Supa.renameOnlineUser(this.userId, newName);
         this.createForm.displayName = clean;
         this.joinForm.displayName = clean;
+        this.editingProfile = false;
         await this._loadMyLeagues();
-        this.statusMsg = `Renamed online user to "${clean}" across all leagues & matches!`;
+        this._setStatus(`Renamed online user to "${clean}" across all leagues & matches!`);
       } catch (err) {
         this.errorMsg = this._friendlyError(err);
       } finally {
@@ -922,25 +942,47 @@
     }
 
     _renderHome() {
+      const isMyDraftPick = (league, member) => {
+        if (league.status !== 'draft') return false;
+        const d = league.league_state && league.league_state.draft;
+        if (!d || d.completed) return false;
+        const slot = d.pickOrder && d.pickOrder[d.currentPickIdx];
+        return Boolean(slot && slot.teamId === member.team_id);
+      };
+
+      const sortedLeagues = this.myLeagues.slice().sort((a, b) => {
+        const rank = (item) => {
+          if (isMyDraftPick(item.league, item.member)) return 0;
+          if (item.league.status === 'regular_season' || item.league.status === 'playoffs') return 1;
+          if (item.league.status === 'draft') return 2;
+          if (item.league.status === 'lobby') return 3;
+          return 4;
+        };
+        return rank(a) - rank(b);
+      });
+
       const leaguesHtml =
-        this.myLeagues.length === 0
+        sortedLeagues.length === 0
           ? `<div class="season-slot-empty">You haven't joined an online league yet. Create a league to get an invite code, or join a friend's league below!</div>`
-          : this.myLeagues
+          : sortedLeagues
               .map(({ league, member }) => {
                 const team = this.League.getTeam(member.team_id);
+                const myPick = isMyDraftPick(league, member);
                 const stage =
                   league.status === 'lobby'
                     ? 'LOBBY (WAITING TO START)'
                     : league.status === 'draft'
-                    ? 'ASYNC SNAKE DRAFT IN PROGRESS'
+                    ? myPick
+                      ? 'YOUR PICK ON THE CLOCK!'
+                      : 'ASYNC SNAKE DRAFT IN PROGRESS'
                     : league.status === 'complete'
                     ? 'SEASON COMPLETE'
                     : `WEEK ${league.current_week} OF 16`;
                 return `
-                  <div class="season-slot-card">
+                  <div class="season-slot-card ${myPick ? 'online-my-turn-card' : ''}">
                     <div class="season-slot-head">
                       <span class="season-slot-num">${escapeHtml(league.name)}</span>
-                      <span class="season-pill gold">CODE: ${escapeHtml(league.code)}</span>
+                      ${myPick ? '<span class="season-pill green">YOUR PICK!</span>' : `<span class="season-pill gold">CODE: ${escapeHtml(league.code)}</span>`}
                     </div>
                     <div class="season-slot-active">
                       <div class="season-slot-logo">${this.League.getTeamLogoSvg(team.id, 44)}</div>
@@ -957,6 +999,18 @@
               })
               .join('');
 
+      const curName = this._loadDisplayName() || 'Set Name';
+      const profileEditorHtml = this.editingProfile
+        ? `
+          <div class="online-profile-bar">
+            <span class="online-profile-label">ONLINE NAME:</span>
+            <input id="ol-profile-name" class="online-input online-profile-input" type="text" maxlength="24" value="${escapeHtml(this._loadDisplayName())}" placeholder="Set your display name" />
+            <button class="season-btn primary" data-ol-action="save-profile-name" ${this.loading ? 'disabled' : ''}>SAVE</button>
+            <button class="season-btn" data-ol-action="toggle-profile-edit">CANCEL</button>
+          </div>
+        `
+        : '';
+
       this.rootEl.innerHTML = `
         <div class="season-topbar">
           <div>
@@ -964,16 +1018,13 @@
             <h2 class="season-heading">ONLINE LEAGUES</h2>
           </div>
           <div class="online-top-actions">
+            <button class="online-profile-pill" data-ol-action="toggle-profile-edit" title="Rename online user">👤 ${escapeHtml(curName)} ✎</button>
             <button class="hud-btn" data-ol-action="refresh-home">REFRESH</button>
             <button class="hud-btn" data-ol-action="back-solo">← SOLO SEASONS</button>
           </div>
         </div>
+        ${profileEditorHtml}
         ${this._bannerHtml()}
-        <div class="online-profile-bar">
-          <span class="online-profile-label">ONLINE NAME:</span>
-          <input id="ol-profile-name" class="online-input online-profile-input" type="text" maxlength="24" value="${escapeHtml(this._loadDisplayName())}" placeholder="Set your display name" />
-          <button class="season-btn" data-ol-action="save-profile-name" ${this.loading ? 'disabled' : ''}>RENAME</button>
-        </div>
         <div class="online-action-bar">
           <button class="season-btn primary" data-ol-action="go-create" ${this.loading ? 'disabled' : ''}>+ CREATE LEAGUE</button>
           <button class="season-btn" data-ol-action="go-join" ${this.loading ? 'disabled' : ''}>JOIN WITH CODE</button>
@@ -989,6 +1040,9 @@
             if (typeof this.onBackToSolo === 'function') this.onBackToSolo();
           } else if (act === 'refresh-home') {
             this.open();
+          } else if (act === 'toggle-profile-edit') {
+            this.editingProfile = !this.editingProfile;
+            this.render();
           } else if (act === 'go-create') {
             this.errorMsg = null;
             this.statusMsg = null;
@@ -1020,10 +1074,11 @@
               <button
                 type="button"
                 class="online-team-btn ${isSel ? 'active' : ''} ${owner ? 'taken' : ''}"
+                style="border-left:3px solid ${t.primary};"
                 data-pick-team="${t.id}"
                 ${owner ? 'disabled' : ''}
               >
-                <span class="online-team-logo">${this.League.getTeamLogoSvg(t.id, 30)}</span>
+                <span class="online-team-logo">${this.League.getTeamLogoSvg(t.id, 26)}</span>
                 <span class="online-team-name">${escapeHtml(t.city)} ${escapeHtml(t.name)}</span>
                 ${owner ? `<span class="online-team-owner">${escapeHtml(owner)}</span>` : ''}
               </button>
@@ -1252,7 +1307,7 @@
           } else if (act === 'copy-code') {
             if (navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard.writeText(lg.code).then(() => {
-                this.statusMsg = `Copied invite code ${lg.code}!`;
+                this._setStatus(`Copied invite code ${lg.code}!`);
                 this.render();
               }).catch(() => {});
             }

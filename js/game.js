@@ -7247,25 +7247,6 @@
       ) {
         return false;
       }
-      // Online Same-Game Multiplayer: respect the defending player's timeout preference / manual call
-      if (this.state.seasonContext && this.state.seasonContext.isOnlineMatch) {
-        const ctx = this.state.seasonContext;
-        if (typeof ctx.consumeManualDefTimeout === 'function' && ctx.consumeManualDefTimeout()) {
-          return true;
-        }
-        if (!ctx.defUseTimeouts) {
-          return false;
-        }
-        // Auto-use defensive timeouts in end-of-game (Q4 trailing/tied) or late Q2
-        const lateQ4 =
-          f.quarter === 4 &&
-          f.cpuScore <= f.playerScore &&
-          f.playerScore - f.cpuScore <= 16 &&
-          f.clockSec <= (isKneel ? 210 : 165);
-        const lateQ2 = f.quarter === 2 && f.clockSec <= 90;
-        return lateQ4 || lateQ2;
-      }
-
       // On defense, CPU only calls timeouts in Q4 when losing to stop the player from bleeding the clock
       return (
         f.quarter === 4 &&

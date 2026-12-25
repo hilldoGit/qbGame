@@ -116,6 +116,9 @@
       this.activeMatch = null;
       this.pollTimer = null;
       this.replayRaf = null;
+      this.statusTimer = null;
+      this.editingProfile = false;
+      this.confirmDeleteMatchId = null;
       this.onReturnCallback = null;
 
       this.createForm = {
@@ -193,7 +196,7 @@
             text: `Join or watch my QB Passing Game match (Code: ${code})`,
             url,
           });
-          this.statusMsg = `Shared invite link for ${code}!`;
+          this._setStatus(`Shared invite link for ${code}!`);
           this.render();
           return;
         } catch (_e) {
@@ -203,14 +206,14 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         try {
           await navigator.clipboard.writeText(url);
-          this.statusMsg = `Copied invite link (${code})! Paste it in your group chat.`;
+          this._setStatus(`Copied invite link (${code})! Paste it in your group chat.`);
           this.render();
           return;
         } catch (_e) {
           // Ignore
         }
       }
-      this.statusMsg = `Share link: ${url}`;
+      this._setStatus(`Share link: ${url}`, 6000);
       this.render();
     }
 
@@ -230,6 +233,23 @@
       return msg;
     }
 
+    _setStatus(msg, autoClearMs = 3200) {
+      if (this.statusTimer) {
+        clearTimeout(this.statusTimer);
+        this.statusTimer = null;
+      }
+      this.statusMsg = msg || null;
+      if (msg && autoClearMs > 0) {
+        this.statusTimer = setTimeout(() => {
+          this.statusTimer = null;
+          if (this.statusMsg === msg) {
+            this.statusMsg = null;
+            this.render();
+          }
+        }, autoClearMs);
+      }
+    }
+
     _stopTimers() {
       if (this.pollTimer) {
         clearInterval(this.pollTimer);
@@ -238,6 +258,10 @@
       if (this.replayRaf) {
         cancelAnimationFrame(this.replayRaf);
         this.replayRaf = null;
+      }
+      if (this.statusTimer) {
+        clearTimeout(this.statusTimer);
+        this.statusTimer = null;
       }
     }
 
@@ -420,7 +444,8 @@
           this._hideMatchLocally(matchId);
         }
         await this._loadMyMatches();
-        this.statusMsg = 'Match removed from your list.';
+        this.confirmDeleteMatchId = null;
+        this._setStatus('Match removed from your list.');
       } catch (err) {
         this.errorMsg = this._friendlyError(err);
       } finally {
@@ -502,116 +527,6 @@
       } catch (err) {
         this.errorMsg = this._friendlyError(err);
         this.statusMsg = null;
-        this.loading = false;
-        this.render();
-      }
-    }
-
-    async _handleToggleDefUseTimeouts() {
-      const m = this.activeMatch;
-      if (!m || m.status !== 'active') return;
-      const role = this._getMyRole(m);
-      if (role === 'watcher') return;
-
-      this.loading = true;
-      this.errorMsg = null;
-      this.render();
-
-      try {
-        const client = this.Supa.getClient();
-        const { data: fresh, error: fetchErr } = await client
-          .from('online_matches')
-          .select('*')
-          .eq('id', m.id)
-          .single();
-        if (fetchErr) throw fetchErr;
-
-        const gs = fresh.game_state || {};
-        const key = role === 'home' ? 'homeUseDefTimeouts' : 'awayUseDefTimeouts';
-        const nextVal = !Boolean(gs[key]);
-        const nextGs = { ...gs, [key]: nextVal };
-
-        const { data, error } = await client
-          .from('online_matches')
-          .update({ game_state: nextGs })
-          .eq('id', m.id)
-          .select()
-          .single();
-        if (error) throw error;
-        this.activeMatch = data;
-        this.statusMsg = nextVal
-          ? 'Auto-Use Defensive Timeouts ON — your timeouts will stop the clock in end-game situations!'
-          : 'Auto-Use Defensive Timeouts OFF — your timeouts will be saved.';
-      } catch (err) {
-        this.errorMsg = this._friendlyError(err);
-      } finally {
-        this.loading = false;
-        this.render();
-      }
-    }
-
-    async _handleCallDefTimeoutNow() {
-      const m = this.activeMatch;
-      if (!m || m.status !== 'active') return;
-      const role = this._getMyRole(m);
-      const gs0 = m.game_state || {};
-      if (role === 'watcher' || role === gs0.possession) return;
-
-      const myToKey = role === 'home' ? 'homeTimeouts' : 'awayTimeouts';
-      if ((gs0[myToKey] ?? 3) <= 0) {
-        this.errorMsg = 'You have no timeouts remaining this half.';
-        this.render();
-        return;
-      }
-
-      this.loading = true;
-      this.errorMsg = null;
-      this.render();
-
-      try {
-        const client = this.Supa.getClient();
-        const { data: fresh, error: fetchErr } = await client
-          .from('online_matches')
-          .select('*')
-          .eq('id', m.id)
-          .single();
-        if (fetchErr) throw fetchErr;
-
-        const gs = fresh.game_state || {};
-        if ((gs[myToKey] ?? 3) <= 0) {
-          throw new Error('No timeouts remaining this half.');
-        }
-
-        const nextGs = {
-          ...gs,
-          defTimeoutRequested: true,
-        };
-        const myName = role === 'home' ? fresh.home_name : fresh.away_name;
-        const driveLog = Array.isArray(fresh.drive_summary) ? fresh.drive_summary.slice(-14) : [];
-        driveLog.push({
-          num: (gs.playNumber || 0) + 1,
-          downDist: 'TIMEOUT',
-          spot: formatSpot(gs.yardLine),
-          label: `${myName} calls DEFENSIVE TIMEOUT (clock stops on next snap)`,
-          yards: 0,
-          clock: `Q${gs.quarter || 1} ${formatClock(gs.clockSec)}`,
-        });
-
-        const { data, error } = await client
-          .from('online_matches')
-          .update({
-            game_state: nextGs,
-            drive_summary: driveLog,
-          })
-          .eq('id', m.id)
-          .select()
-          .single();
-        if (error) throw error;
-        this.activeMatch = data;
-        this.statusMsg = 'Defensive Timeout queued — it will stop the clock on the offense\'s play!';
-      } catch (err) {
-        this.errorMsg = this._friendlyError(err);
-      } finally {
         this.loading = false;
         this.render();
       }
@@ -881,9 +796,6 @@
         : [];
       let playNum = gs.playNumber || 0;
       let latestLastPlay = m.last_play || null;
-      const oppUseDefToKey = isHome ? 'awayUseDefTimeouts' : 'homeUseDefTimeouts';
-      let defUseTimeouts = Boolean(gs[oppUseDefToKey]);
-      let manualDefTimeoutPending = Boolean(gs.defTimeoutRequested);
 
       const snap = {
         difficulty: settings.difficulty || 'easy',
@@ -974,7 +886,6 @@
           yardsToGo: liveSnap.yardsToGo || 10,
           playNumber: playNum,
           midDrive: true,
-          defTimeoutRequested: manualDefTimeoutPending,
         };
 
         const client = this.Supa.getClient();
@@ -986,16 +897,7 @@
             drive_summary: currentDriveLog,
           })
           .eq('id', m.id)
-          .select('game_state')
-          .single()
-          .then(({ data }) => {
-            if (data && data.game_state) {
-              defUseTimeouts = Boolean(data.game_state[oppUseDefToKey]);
-              if (data.game_state.defTimeoutRequested) {
-                manualDefTimeoutPending = true;
-              }
-            }
-          })
+          .then(() => {})
           .catch(() => {});
       };
 
@@ -1080,15 +982,6 @@
       this.overlayEl.classList.add('hidden');
 
       const onlineCtx = {
-        isOnlineMatch: true,
-        get defUseTimeouts() {
-          return defUseTimeouts;
-        },
-        consumeManualDefTimeout: () => {
-          if (!manualDefTimeoutPending) return false;
-          manualDefTimeoutPending = false;
-          return true;
-        },
         quarterDuration: qDur,
         isPlayoff: false,
         isSuperbOwl: false,
@@ -1199,15 +1092,25 @@
           }
         }
 
-        // Yard lines every 5 yds
+        // Yard lines every 5 yds + sideline yard numbers every 10 yds
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
         ctx.lineWidth = 1;
+        ctx.font = '800 9px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
         for (let yd = 0; yd <= maxY; yd += 5) {
           const py = toY(yd);
           ctx.beginPath();
           ctx.moveTo(16, py);
           ctx.lineTo(cssW - 16, py);
           ctx.stroke();
+
+          const absYd = Math.round(startYd + yd);
+          if (absYd > 0 && absYd < 100 && absYd % 10 === 0 && py > 38 && py < cssH - 18) {
+            const labelNum = absYd > 50 ? 100 - absYd : absYd;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+            ctx.fillText(String(labelNum), 20, py - 6);
+          }
         }
 
         // Yellow 1st-down line (when not a kick or goal-to-go)
@@ -1371,13 +1274,30 @@
           }
         }
 
-        // Overlay play result label
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.74)';
+        // Color-coded overlay play result label
+        const isNegativePlay =
+          play.type === 'INTERCEPTION' ||
+          play.type === 'FUMBLE' ||
+          play.type === 'SACK' ||
+          (play.type === 'FG' && !play.good) ||
+          (play.type === 'XP' && !play.good) ||
+          (play.type === 'TWO_PT' && !play.good);
+        const isBigPositive =
+          Boolean(play.isTouchdown) ||
+          (play.type === 'FG' && play.good) ||
+          (play.type === 'XP' && play.good) ||
+          (play.type === 'TWO_PT' && play.good) ||
+          (play.yards >= 15 && (play.type === 'COMPLETE' || play.type === 'RUN'));
+        ctx.fillStyle = isNegativePlay
+          ? 'rgba(127, 29, 29, 0.88)'
+          : isBigPositive
+          ? 'rgba(20, 83, 45, 0.88)'
+          : 'rgba(0, 0, 0, 0.78)';
         ctx.fillRect(16, 12, cssW - 32, 22);
         ctx.font = '800 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = isNegativePlay ? '#fecaca' : isBigPositive ? '#bbf7d0' : '#ffffff';
         ctx.fillText(
           formatPlayDescription(play),
           cssW / 2,
@@ -1423,8 +1343,9 @@
         const clean = await this.Supa.renameOnlineUser(this.userId, newName);
         this.createForm.displayName = clean;
         this.joinForm.displayName = clean;
+        this.editingProfile = false;
         await this._loadMyMatches();
-        this.statusMsg = `Renamed online user to "${clean}" across all matches & leagues!`;
+        this._setStatus(`Renamed online user to "${clean}" across all matches & leagues!`);
       } catch (err) {
         this.errorMsg = this._friendlyError(err);
       } finally {
@@ -1434,26 +1355,46 @@
     }
 
     _renderHome() {
+      // Priority sort: YOUR DRIVE first, then active/waiting, then final
+      const sortedMatches = this.myMatches.slice().sort((a, b) => {
+        const rank = (m) => {
+          const r = this._getMyRole(m);
+          const gs = m.game_state || {};
+          if (m.status === 'active' && gs.possession === r) return 0;
+          if (m.status === 'active') return 1;
+          if (m.status === 'waiting') return 2;
+          return 3;
+        };
+        return rank(a) - rank(b);
+      });
+
       const listHtml =
-        this.myMatches.length === 0
+        sortedMatches.length === 0
           ? `<div class="season-slot-empty">No online 1v1 matches yet. Create a match to get a code, or enter a friend's code to play or watch!</div>`
-          : this.myMatches
+          : sortedMatches
               .map((m) => {
                 const role = this._getMyRole(m);
                 const gs = m.game_state || {};
                 const homeT = this.League.getTeam(m.home_team_id);
                 const awayT = m.away_team_id ? this.League.getTeam(m.away_team_id) : null;
                 const isMyTurn = m.status === 'active' && gs.possession === role;
+                const isConfirming = this.confirmDeleteMatchId === m.id;
                 const badge =
                   m.status === 'waiting'
                     ? '<span class="season-pill">WAITING FOR P2</span>'
                     : m.status === 'final'
                     ? '<span class="season-pill gold">FINAL</span>'
                     : isMyTurn
-                    ? '<span class="season-pill gold">YOUR DRIVE!</span>'
+                    ? '<span class="season-pill green">YOUR DRIVE!</span>'
                     : '<span class="season-pill">OPPONENT TURN</span>';
+                const removeBtn = isConfirming
+                  ? `
+                    <button class="season-btn danger" data-om-action="confirm-remove-match" data-match-id="${m.id}">CONFIRM ${m.home_user_id === this.userId ? 'DELETE' : 'HIDE'}</button>
+                    <button class="season-btn" data-om-action="cancel-remove-match">CANCEL</button>
+                  `
+                  : `<button class="season-btn danger-outline" data-om-action="ask-remove-match" data-match-id="${m.id}">${m.home_user_id === this.userId ? 'DELETE' : 'HIDE'}</button>`;
                 return `
-                  <div class="season-slot-card">
+                  <div class="season-slot-card ${isMyTurn ? 'online-my-turn-card' : ''}">
                     <div class="season-slot-head">
                       <span class="season-slot-num">CODE: ${escapeHtml(m.code)} • Q${gs.quarter || 1} ${formatClock(gs.clockSec)}</span>
                       ${badge}
@@ -1467,31 +1408,40 @@
                     </div>
                     <div class="season-slot-actions">
                       <button class="season-btn primary" data-om-action="open-match" data-match-id="${m.id}">OPEN MATCH ROOM</button>
-                      <button class="season-btn danger-outline" data-om-action="remove-match" data-match-id="${m.id}">${m.home_user_id === this.userId ? 'DELETE' : 'HIDE'}</button>
+                      ${removeBtn}
                     </div>
                   </div>
                 `;
               })
               .join('');
 
+      const curName = this._loadDisplayName() || 'Set Name';
+      const profileEditorHtml = this.editingProfile
+        ? `
+          <div class="online-profile-bar">
+            <span class="online-profile-label">ONLINE NAME:</span>
+            <input id="om-profile-name" class="online-input online-profile-input" type="text" maxlength="24" value="${escapeHtml(this._loadDisplayName())}" placeholder="Set your display name" />
+            <button class="season-btn primary" data-om-action="save-profile-name" ${this.loading ? 'disabled' : ''}>SAVE</button>
+            <button class="season-btn" data-om-action="toggle-profile-edit">CANCEL</button>
+          </div>
+        `
+        : '';
+
       this.rootEl.innerHTML = `
         <div class="season-topbar">
           <div>
-            <div class="season-kicker">ASYNC SAME-GAME MULTIPLAYER • v4.0</div>
+            <div class="season-kicker">ASYNC SAME-GAME MULTIPLAYER</div>
             <h2 class="season-heading">ONLINE 1v1 MATCHES</h2>
           </div>
           <div class="online-top-actions">
+            <button class="online-profile-pill" data-om-action="toggle-profile-edit" title="Rename online user">👤 ${escapeHtml(curName)} ✎</button>
             <button class="hud-btn" data-om-action="refresh-home">REFRESH</button>
             <button class="hud-btn" data-om-action="back-menu">MAIN MENU</button>
           </div>
         </div>
+        ${profileEditorHtml}
         ${this._bannerHtml()}
         <p class="season-intro">Play the same game asynchronously — pause anytime between drives, replay your opponent's last play, or share the code with watchers!</p>
-        <div class="online-profile-bar">
-          <span class="online-profile-label">ONLINE NAME:</span>
-          <input id="om-profile-name" class="online-input online-profile-input" type="text" maxlength="24" value="${escapeHtml(this._loadDisplayName())}" placeholder="Set your display name" />
-          <button class="season-btn" data-om-action="save-profile-name" ${this.loading ? 'disabled' : ''}>RENAME</button>
-        </div>
         <div class="online-action-bar">
           <button class="season-btn primary" data-om-action="go-create" ${this.loading ? 'disabled' : ''}>+ CREATE 1v1 MATCH</button>
           <button class="season-btn" data-om-action="go-join" ${this.loading ? 'disabled' : ''}>JOIN OR WATCH BY CODE</button>
@@ -1504,7 +1454,10 @@
           const act = btn.dataset.omAction;
           if (act === 'back-menu') this.closeToMenu();
           else if (act === 'refresh-home') this.open(this.onReturnCallback);
-          else if (act === 'go-create') {
+          else if (act === 'toggle-profile-edit') {
+            this.editingProfile = !this.editingProfile;
+            this.render();
+          } else if (act === 'go-create') {
             this.errorMsg = null;
             this.statusMsg = null;
             this.view = 'create';
@@ -1520,7 +1473,13 @@
           } else if (act === 'save-profile-name') {
             const inp = this.rootEl.querySelector('#om-profile-name');
             this._handleRenameUser(inp ? inp.value : '');
-          } else if (act === 'remove-match') {
+          } else if (act === 'ask-remove-match') {
+            this.confirmDeleteMatchId = btn.dataset.matchId;
+            this.render();
+          } else if (act === 'cancel-remove-match') {
+            this.confirmDeleteMatchId = null;
+            this.render();
+          } else if (act === 'confirm-remove-match') {
             this._handleDeleteOrHideMatch(btn.dataset.matchId);
           }
         });
@@ -1534,8 +1493,8 @@
             const dis = t.id === disabledId;
             const act = t.id === selectedId && !dis;
             return `
-              <button type="button" class="online-team-btn ${act ? 'active' : ''} ${dis ? 'taken' : ''}" data-om-team="${t.id}" ${dis ? 'disabled' : ''}>
-                <span class="online-team-logo">${this.League.getTeamLogoSvg(t.id, 28)}</span>
+              <button type="button" class="online-team-btn ${act ? 'active' : ''} ${dis ? 'taken' : ''}" style="border-left:3px solid ${t.primary};" data-om-team="${t.id}" ${dis ? 'disabled' : ''}>
+                <span class="online-team-logo">${this.League.getTeamLogoSvg(t.id, 26)}</span>
                 <span class="online-team-name">${escapeHtml(t.city)} ${escapeHtml(t.name)}</span>
               </button>
             `;
@@ -1744,7 +1703,6 @@
       const downOrd = (d) => (d === 1 ? '1ST' : d === 2 ? '2ND' : d === 3 ? '3RD' : '4TH');
 
       let actionHtml = '';
-      let defTimeoutHtml = '';
       if (m.status === 'waiting') {
         actionHtml = `
           <div class="online-code-banner">
@@ -1780,12 +1738,6 @@
           </div>
         `;
       } else {
-        const isDefender = role !== 'watcher';
-        const myToCount = role === 'home' ? (gs.homeTimeouts ?? 3) : (gs.awayTimeouts ?? 3);
-        const myAutoToKey = role === 'home' ? 'homeUseDefTimeouts' : 'awayUseDefTimeouts';
-        const myAutoToOn = Boolean(gs[myAutoToKey]);
-        const toQueued = Boolean(gs.defTimeoutRequested);
-
         actionHtml = `
           <div class="online-clock-banner">
             <div>
@@ -1795,17 +1747,6 @@
             <button class="season-btn" data-om-action="share-link">SHARE LINK (${escapeHtml(m.code)})</button>
           </div>
         `;
-        if (isDefender) {
-          defTimeoutHtml = `
-            <div class="online-commish-bar" style="margin-top:10px;">
-              <span class="online-commish-note">DEFENSIVE TIMEOUTS (${myToCount} LEFT): Stop the clock in end-game situations.</span>
-              <div class="online-top-actions">
-                <button class="season-btn ${myAutoToOn ? 'primary' : ''}" data-om-action="toggle-def-to" ${this.loading ? 'disabled' : ''}>USE TIMEOUTS: ${myAutoToOn ? 'ON' : 'OFF'}</button>
-                <button class="season-btn" data-om-action="call-def-to-now" ${this.loading || myToCount <= 0 || toQueued ? 'disabled' : ''}>${toQueued ? 'TIMEOUT QUEUED' : `CALL TIMEOUT NOW (${myToCount})`}</button>
-              </div>
-            </div>
-          `;
-        }
       }
 
       const lp = m.last_play;
@@ -1851,43 +1792,70 @@
         </div>
       `;
 
+      const renderPips = (n) => {
+        const count = Math.max(0, Math.min(3, n ?? 3));
+        return Array.from({ length: 3 }, (_, i) => `<span class="online-to-pip ${i < count ? 'on' : ''}"></span>`).join('');
+      };
+
+      // 100-yard mini field position strip
+      const ballPct = Math.max(2, Math.min(98, Math.round(gs.yardLine || 25)));
+      const fdPct = Math.min(100, Math.round((gs.yardLine || 25) + (gs.yardsToGo || 10)));
+      const showFd = m.status === 'active' && fdPct < 100;
+      const fieldStripHtml =
+        m.status === 'active'
+          ? `
+            <div class="online-field-strip" title="${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} at ${formatSpot(gs.yardLine)}">
+              <div class="online-fs-ez left">OWN</div>
+              <div class="online-fs-turf">
+                <div class="online-fs-mid">50</div>
+                ${showFd ? `<div class="online-fs-fd" style="left:${fdPct}%;"></div>` : ''}
+                <div class="online-fs-ball" style="left:${ballPct}%;">🏈</div>
+              </div>
+              <div class="online-fs-ez right">TD</div>
+            </div>
+          `
+          : '';
+
       this.rootEl.innerHTML = `
-        <div class="season-topbar">
-          <div>
-            <div class="season-kicker">MATCH ${escapeHtml(m.code)} • ${role === 'watcher' ? '👁 SPECTATOR' : 'ASYNC 1v1'} • Q${gs.quarter || 1} ${formatClock(gs.clockSec)}</div>
-            <h2 class="season-heading">${homeT.abbr} ${gs.homeScore || 0} – ${gs.awayScore || 0} ${awayT ? awayT.abbr : 'TBD'}</h2>
+        <div class="online-scorebug">
+          <div class="online-scorebug-top">
+            <span class="online-scorebug-meta">CODE ${escapeHtml(m.code)} • ${role === 'watcher' ? '👁 WATCHING' : 'ASYNC 1v1'}</span>
+            <div class="online-top-actions">
+              <button class="hud-btn" data-om-action="refresh-room">REFRESH</button>
+              <button class="hud-btn" data-om-action="back-list">← BACK</button>
+            </div>
           </div>
-          <div class="online-top-actions">
-            <button class="hud-btn" data-om-action="refresh-room">REFRESH</button>
-            <button class="hud-btn" data-om-action="back-list">← BACK</button>
+          <div class="online-scorebug-main">
+            <div class="online-sb-side compact ${gs.possession === 'home' ? 'has-ball' : ''}">
+              ${this.League.getTeamLogoSvg(homeT.id, 30)}
+              <div class="online-sb-info">
+                <div class="online-sb-name">${escapeHtml(m.home_name)} (${homeT.abbr}) ${gs.possession === 'home' ? '🏈' : ''}</div>
+                <div class="online-to-pips" title="Timeouts remaining">${renderPips(gs.homeTimeouts)}</div>
+              </div>
+              <div class="online-sb-score">${gs.homeScore || 0}</div>
+            </div>
+            <div class="online-scorebug-clock">
+              <div class="online-sb-qtr">${m.status === 'final' ? 'FINAL' : `Q${gs.quarter || 1} ${formatClock(gs.clockSec)}`}</div>
+              <div class="online-sb-down">${m.status === 'active' ? `${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} • ${formatSpot(gs.yardLine)}` : m.status.toUpperCase()}</div>
+            </div>
+            <div class="online-sb-side compact ${gs.possession === 'away' ? 'has-ball' : ''}">
+              <div class="online-sb-score">${gs.awayScore || 0}</div>
+              <div class="online-sb-info right">
+                <div class="online-sb-name">${gs.possession === 'away' ? '🏈 ' : ''}${awayT ? `${escapeHtml(m.away_name)} (${awayT.abbr})` : 'WAITING...'}</div>
+                <div class="online-to-pips right" title="Timeouts remaining">${renderPips(gs.awayTimeouts)}</div>
+              </div>
+              ${awayT ? this.League.getTeamLogoSvg(awayT.id, 30) : ''}
+            </div>
           </div>
+          ${fieldStripHtml}
         </div>
         ${this._bannerHtml()}
-        <div class="online-scoreboard-strip">
-          <div class="online-sb-side ${gs.possession === 'home' ? 'has-ball' : ''}">
-            ${this.League.getTeamLogoSvg(homeT.id, 34)}
-            <div>
-              <div class="online-sb-name">${escapeHtml(m.home_name)} (${homeT.abbr}) ${gs.possession === 'home' ? '🏈' : ''}</div>
-              <div class="online-sb-sub">TO: ${gs.homeTimeouts ?? 3}</div>
-            </div>
-            <div class="online-sb-score">${gs.homeScore || 0}</div>
-          </div>
-          <div class="online-sb-side ${gs.possession === 'away' ? 'has-ball' : ''}">
-            <div class="online-sb-score">${gs.awayScore || 0}</div>
-            <div style="text-align:right;">
-              <div class="online-sb-name">${gs.possession === 'away' ? '🏈 ' : ''}${awayT ? `${escapeHtml(m.away_name)} (${awayT.abbr})` : 'WAITING...'}</div>
-              <div class="online-sb-sub">TO: ${gs.awayTimeouts ?? 3}</div>
-            </div>
-            ${awayT ? this.League.getTeamLogoSvg(awayT.id, 34) : ''}
-          </div>
-        </div>
         ${actionHtml}
-        <div class="season-tabs" style="margin-top:12px;">
+        <div class="season-tabs" style="margin-top:10px;">
           <button class="season-tab ${this.roomTab === 'replay' ? 'active' : ''}" data-om-tab="replay">LAST PLAY REPLAY</button>
           <button class="season-tab ${this.roomTab === 'drive' ? 'active' : ''}" data-om-tab="drive">DRIVE SUMMARY (${(m.drive_summary || []).length})</button>
         </div>
         ${this.roomTab === 'replay' ? replayPanel : drivePanel}
-        ${defTimeoutHtml}
       `;
 
       // Auto-render the static/animated last play preview when on replay tab
@@ -1919,16 +1887,12 @@
             this._playLastPlayReplay(lp);
           } else if (act === 'rematch') {
             this._handleRematch();
-          } else if (act === 'toggle-def-to') {
-            this._handleToggleDefUseTimeouts();
-          } else if (act === 'call-def-to-now') {
-            this._handleCallDefTimeoutNow();
           } else if (act === 'share-link') {
             this._shareMatchLink(m.code);
           } else if (act === 'copy-code') {
             if (navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard.writeText(m.code).then(() => {
-                this.statusMsg = `Copied match code ${m.code}!`;
+                this._setStatus(`Copied match code ${m.code}!`);
                 this.render();
               }).catch(() => {});
             }
