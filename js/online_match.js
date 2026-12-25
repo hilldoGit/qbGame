@@ -28,9 +28,70 @@
 
   function formatSpot(yd) {
     const y = Math.round(yd || 25);
+    if (y >= 100) return 'END ZONE';
+    if (y <= 0) return 'OWN 1';
     if (y === 50) return '50 YD';
     if (y < 50) return `OWN ${y}`;
     return `OPP ${100 - y}`;
+  }
+
+  function formatPlayDescription(play) {
+    if (!play) return '';
+    const who = play.offenseName || 'Offense';
+    const type = String(play.type || '').toUpperCase();
+    const yds = Number.isFinite(play.yards) ? Math.round(play.yards) : 0;
+    const absYds = Math.abs(yds);
+    const ydWord = absYds === 1 ? 'yd' : 'yds';
+    const startSpot = formatSpot(play.startYardLine);
+    const endSpot = formatSpot(play.endYardLine);
+
+    if (type === 'COMPLETE') {
+      if (play.isTouchdown) return `${who} passes ${absYds} ${ydWord} for a TOUCHDOWN!`;
+      if (yds > 0) return `${who} passes ${yds} ${ydWord} to ${endSpot}`;
+      if (yds === 0) return `${who} passes for no gain at ${endSpot}`;
+      return `${who} pass lost ${absYds} ${ydWord} to ${endSpot}`;
+    }
+    if (type === 'RUN') {
+      if (play.isTouchdown) return `${who} runs ${absYds} ${ydWord} for a TOUCHDOWN!`;
+      if (yds > 0) return `${who} runs ${yds} ${ydWord} to ${endSpot}`;
+      if (yds === 0) return `${who} runs for no gain at ${endSpot}`;
+      return `${who} stuffed for -${absYds} ${ydWord} at ${endSpot}`;
+    }
+    if (type === 'INCOMPLETE') {
+      return `${who} pass incomplete at ${startSpot}`;
+    }
+    if (type === 'INTERCEPTION') {
+      return `${who} pass INTERCEPTED at ${endSpot}!`;
+    }
+    if (type === 'SACK') {
+      return `${who} SACKED for -${absYds || 5} ${ydWord} at ${endSpot}`;
+    }
+    if (type === 'FUMBLE') {
+      return `${who} FUMBLED at ${endSpot}!`;
+    }
+    if (type === 'FG') {
+      const dist = play.kickYards || absYds || 35;
+      return play.good
+        ? `${who} kicks a ${dist}-yd FIELD GOAL — GOOD! (+3)`
+        : `${who} ${dist}-yd FIELD GOAL — NO GOOD!`;
+    }
+    if (type === 'XP') {
+      const dist = play.kickYards || 33;
+      return play.good
+        ? `${who} EXTRA POINT (${dist} yds) — GOOD! (+1)`
+        : `${who} EXTRA POINT (${dist} yds) — NO GOOD!`;
+    }
+    if (type === 'PUNT') {
+      if (play.touchback) return `${who} punts ${absYds} ${ydWord} (Touchback)`;
+      return `${who} punts ${absYds} ${ydWord} to ${endSpot}`;
+    }
+    if (type === 'SPIKE') {
+      return `${who} spikes the ball at ${startSpot}`;
+    }
+    if (type === 'KNEEL') {
+      return `${who} kneels at ${endSpot}`;
+    }
+    return `${who}: ${play.label || play.type || 'Play'}`;
   }
 
   class OnlineMatchController {
@@ -530,6 +591,7 @@
         ? m.drive_summary.slice(-14)
         : [];
       let playNum = gs.playNumber || 0;
+      let latestLastPlay = m.last_play || null;
 
       const snap = {
         difficulty: settings.difficulty || 'easy',
@@ -590,11 +652,12 @@
           offenseName,
           offenseTeamId: myTeamId,
         };
+        latestLastPlay = enrichedLastPlay;
         currentDriveLog.push({
           num: playNum,
           downDist: lastPlay.downDist || '',
           spot: formatSpot(lastPlay.startYardLine),
-          label: lastPlay.label || lastPlay.type,
+          label: formatPlayDescription(enrichedLastPlay),
           yards: lastPlay.yards || 0,
           clock: `Q${lastPlay.quarter || 1} ${formatClock(lastPlay.clockSec)}`,
         });
@@ -674,6 +737,7 @@
             .update({
               status: isFinal ? 'final' : 'active',
               game_state: nextGs,
+              last_play: latestLastPlay,
               drive_summary: currentDriveLog,
             })
             .eq('id', m.id)
@@ -899,7 +963,7 @@
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#ffffff';
         ctx.fillText(
-          `${play.offenseName || 'OFFENSE'}: ${play.label || play.type}`,
+          formatPlayDescription(play),
           cssW / 2,
           23,
           cssW - 44
@@ -1243,7 +1307,7 @@
             <div class="online-replay-head">
               <div>
                 <div class="online-replay-kicker">LAST PLAY • Q${lp.quarter || 1} ${formatClock(lp.clockSec)} • ${escapeHtml(lp.downDist || '')}</div>
-                <div class="online-replay-title">${escapeHtml(lp.offenseName || '')}: ${escapeHtml(lp.label || lp.type)}</div>
+                <div class="online-replay-title">${escapeHtml(formatPlayDescription(lp))}</div>
               </div>
               <button class="season-btn primary" data-om-action="watch-replay">▶ WATCH LAST PLAY</button>
             </div>

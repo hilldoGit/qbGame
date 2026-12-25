@@ -7033,12 +7033,23 @@
           punts: f.stats.playerPunts,
         },
         onComplete: (res) => {
-          if (res && res.good) {
+          const good = Boolean(res && res.good);
+          if (good) {
             f.playerScore += 1;
             f.stats.playerPatMade += 1;
           }
+          this._emitOnlineSpecialPlay({
+            type: 'XP',
+            good,
+            kickYards: FULL_GAME.PAT_DISTANCE_YDS,
+            yards: 0,
+            downDist: 'PAT',
+            startYardLine: 85,
+            endYardLine: 100,
+            label: good ? 'EXTRA POINT GOOD!' : 'EXTRA POINT NO GOOD!',
+          });
           this._updateHUD();
-          this._afterPlayerScoringDrive(6 + (res && res.good ? 1 : 0), true);
+          this._afterPlayerScoringDrive(6 + (good ? 1 : 0), true);
         },
       });
     }
@@ -7073,9 +7084,22 @@
         onComplete: (res) => {
           // Burn ~5s for the FG snap/flight
           f.clockSec = Math.max(0, f.clockSec - 5);
-          if (res && res.good) {
+          const good = Boolean(res && res.good);
+          if (good) {
             f.playerScore += 3;
             f.stats.playerFgMade += 1;
+          }
+          this._emitOnlineSpecialPlay({
+            type: 'FG',
+            good,
+            kickYards: Math.round(fgDist),
+            yards: 0,
+            downDist: `${this.state.down}TH & ${this.state.yardsToGo}`,
+            startYardLine: Math.round(this.state.yardLine || 70),
+            endYardLine: 100,
+            label: good ? `${Math.round(fgDist)}-YD FG GOOD!` : `${Math.round(fgDist)}-YD FG NO GOOD!`,
+          });
+          if (good) {
             this._updateHUD();
             this._afterPlayerScoringDrive(3, false);
           } else {
@@ -7111,16 +7135,58 @@
         onComplete: (res) => {
           f.clockSec = Math.max(0, f.clockSec - 6);
           f.stats.playerPunts += 1;
-          f.stats.playerPuntYards += res ? res.puntYards || 0 : 40;
+          const puntYds = res ? Math.round(res.puntYards || 40) : 40;
+          f.stats.playerPuntYards += puntYds;
+          const oppStart = res && res.cpuStartYard ? res.cpuStartYard : 20;
+          this._emitOnlineSpecialPlay({
+            type: 'PUNT',
+            good: true,
+            touchback: Boolean(res && res.touchback),
+            yards: puntYds,
+            downDist: '4TH DOWN',
+            startYardLine: Math.round(puntFromYard),
+            endYardLine: clamp(100 - oppStart, 1, 100),
+            label: res && res.touchback ? `PUNT ${puntYds} YDS (TOUCHBACK)` : `PUNT ${puntYds} YDS`,
+          });
           this._updateHUD();
           if (f.clockSec <= 0) {
             this._handleFullQuarterExpired();
             return;
           }
           if (yardLineOverride === null && this._checkFullOtAfterPlayerEmpty()) return;
-          this._startCpuDrive(res ? res.cpuStartYard : 20);
+          this._startCpuDrive(oppStart);
         },
       });
+    }
+
+    _emitOnlineSpecialPlay(payload) {
+      if (
+        !this.state.seasonContext ||
+        typeof this.state.seasonContext.onPlayComplete !== 'function'
+      ) {
+        return;
+      }
+      const f = this.state.full;
+      const lastPlay = {
+        ...payload,
+        playName: payload.type,
+        qb: { x: FIELD.WIDTH / 2, y: -5.5 },
+        impactPoint: null,
+        callouts: [],
+        ballPath: [],
+        runPath: [],
+        receivers: [],
+        defenders: [],
+        quarter: f ? f.quarter : 1,
+        clockSec: f ? Math.round(f.clockSec) : 0,
+        playerScore: f ? f.playerScore : 0,
+        cpuScore: f ? f.cpuScore : 0,
+      };
+      try {
+        this.state.seasonContext.onPlayComplete(lastPlay, this._buildFullGameSnapshot());
+      } catch (_e) {
+        // Ignore async sync errors
+      }
     }
 
     _triggerFullSpike() {
