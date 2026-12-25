@@ -84,6 +84,30 @@
 - **Post-v1 Idea:**
   - Mid-season mini-games/drills to upgrade specific position groups throughout the season.
 
+### Shared Online Season (Multiplayer Roadmap)
+- **Architecture:** Keep the static HTML/JS frontend on GitHub Pages and add a free lightweight cloud backend (**Supabase** Postgres + Realtime or **Firebase Firestore**) accessed directly from the browser.
+- **Core Loop (Async Shared Midwest League):**
+  - **Create / Join via League Code:** 6-character code (e.g. `CURDS7`) + display name + claim one of the 16 Midwest League teams (remaining teams are CPU-controlled). Lightweight player token in `localStorage` + optional 4-digit PIN to reclaim a team on another device.
+  - **Shared Snake Draft:** Reuse the existing 8-position Snake Draft (`QB, RB, WR, OL, DL, LB, CB, S`) in live or async turn-by-turn mode (CPU auto-picks non-human teams).
+  - **Weekly Matchups & Commissioner Advance:**
+    - *Human vs. CPU:* Plays like Season Mode today and uploads final score + box score stats.
+    - *Human vs. Human (Async H2H):* Both players play offense against the other player's drafted defense (`DL/LB/CB/S` ratings) under identical weather/field conditions; higher score wins (ties go to a 1-possession OT shootout).
+    - *Advance Week:* Once all human games finish (or commissioner advances), remaining CPU games sim, standings/leaders update, and the next week unlocks.
+  - **Shared League Hub:** Live Standings, Playoff Picture, League Leaders, Weekly Scoreboard, and a League Activity / Trash-Talk Feed.
+- **Phased Implementation Plan:**
+  1. ~~**Phase 1 — Backend Setup:**~~ *(Completed in v3.42)* Created Supabase project (`qbGame`) with `leagues`, `league_members`, and `league_games` tables, RLS policies, and `js/supabase_client.js`.
+  2. ~~**Phase 2 — Online League Hub:**~~ *(Completed in v3.42)* Added **Online Shared Leagues (Beta)** inside Season Mode (`js/online_league.js`) with Create/Join by 6-char code, lobby, 16-week schedule, shared standings, and commissioner week advance.
+  3. ~~**Phase 3a — Async Shared Snake Draft:**~~ *(Completed in v3.42)* 8-round turn-by-turn online snake draft with auto-CPU picks between human turns, turn-validated Supabase RPC (`submit_online_draft_pick`), live pick reveals, and power rankings.
+  4. **Next Up — Same-Game Async Online Multiplayer (Standalone + League H2H):** Replace the separate-score H2H model with true same-game async multiplayer where both players play in the same game (and also available as a standalone 1v1 mode):
+     - **Last-Play Visual Replay (Minimal DB Footprint):** Overwrite a single compact `last_play` JSON payload on each play (play ID, throw/run coordinates, juke/catch outcome, result) so the defending player can **watch what happened on the prior play** while keeping database storage minimal.
+     - **Drive Summary Option:** Players and spectators can skip straight to a clean **drive summary** (field-position / play-by-play recap) at any time.
+     - **Spectators / Watchers by Code:** Anyone with the room code can join as a **watcher** (read-only) to follow the match and watch the latest play or drive summary.
+     - **Pause-Anytime Async Flow:** Players do **not** need to be online or actively ready at the same time — the game pauses cleanly in Supabase between turns/drives until the other player returns.
+  5. **Phase 4 (Future) — Online Playoffs, Stat Leaders & League Chat:** 12-team online playoffs + Superb Owl, league stat leaders, and a league activity/trash-talk feed.
+- **Simpler Stepping Stones (Optional):**
+  - *Zero-Backend Seeded Challenge:* Deterministic daily/weekly seed so friends play the exact same plays, weather, and defenses and share a result card.
+  - *Shared Leaderboard Only:* Single-table room leaderboard for 2-Min Drill / FG streaks before full 16-week season sync.
+
 ### TBD / Backlog
 - **QB Scramble:** Allow the QB to tuck the ball and scramble past the LOS when receivers are covered or the pocket breaks down (distinct from RB RPO run, with slide vs. fight-for-yards fumble tradeoff).
 - **Interactive 3rd-Down Defense & Turnover Moments:** Tactical play-call matchups on key CPU 3rd/4th downs (*Stack Box* / *Blitz* / *Play Deep* against formation hints) plus non-timing-bar turnover mini-moments:

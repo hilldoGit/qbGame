@@ -1,0 +1,1356 @@
+(function (global) {
+  'use strict';
+
+  const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function generateCode(len = 6) {
+    let out = '';
+    for (let i = 0; i < len; i++) {
+      out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    }
+    return out;
+  }
+
+  function formatClock(sec) {
+    const s = Math.max(0, Math.ceil(sec || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${r < 10 ? '0' : ''}${r}`;
+  }
+
+  function formatSpot(yd) {
+    const y = Math.round(yd || 25);
+    if (y === 50) return '50 YD';
+    if (y < 50) return `OWN ${y}`;
+    return `OPP ${100 - y}`;
+  }
+
+  class OnlineMatchController {
+    constructor() {
+      this.overlayEl = document.getElementById('season-overlay');
+      this.rootEl = document.getElementById('season-root');
+      this.userId = null;
+      this.view = 'home'; // home | create | join | room
+      this.roomTab = 'replay'; // replay | drive
+      this.loading = false;
+      this.errorMsg = null;
+      this.statusMsg = null;
+
+      this.myMatches = [];
+      this.activeMatch = null;
+      this.pollTimer = null;
+      this.replayRaf = null;
+      this.onReturnCallback = null;
+
+      this.createForm = {
+        displayName: this._loadDisplayName(),
+        teamId: 'chi',
+        difficulty: 'easy',
+        quarterLengthMin: 5,
+      };
+      this.joinCode = '';
+      this.joinPreview = null;
+      this.joinForm = {
+        displayName: this._loadDisplayName(),
+        teamId: 'mil',
+      };
+    }
+
+    get League() {
+      return global.QBSeasonLeague;
+    }
+
+    get Engine() {
+      return global.QBSeasonEngine;
+    }
+
+    get Supa() {
+      return global.QBSupabase;
+    }
+
+    _loadDisplayName() {
+      try {
+        return global.localStorage.getItem('qbGame.onlineDisplayName') || '';
+      } catch (_e) {
+        return '';
+      }
+    }
+
+    _saveDisplayName(name) {
+      try {
+        if (name) global.localStorage.setItem('qbGame.onlineDisplayName', name);
+      } catch (_e) {
+        // Ignore storage errors
+      }
+    }
+
+    _friendlyError(err) {
+      const msg = (err && (err.message || err.error_description)) || String(err || 'Unknown error');
+      if (/anonymous/i.test(msg) && /disabled/i.test(msg)) {
+        return 'Anonymous sign-ins are disabled in Supabase. Enable "Allow anonymous sign-ins" in Supabase Dashboard → Authentication → Providers.';
+      }
+      return msg;
+    }
+
+    _stopTimers() {
+      if (this.pollTimer) {
+        clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+      if (this.replayRaf) {
+        cancelAnimationFrame(this.replayRaf);
+        this.replayRaf = null;
+      }
+    }
+
+    closeToMenu() {
+      this._stopTimers();
+      if (typeof this.onReturnCallback === 'function') {
+        const cb = this.onReturnCallback;
+        this.onReturnCallback = null;
+        cb();
+        return;
+      }
+      if (this.overlayEl) this.overlayEl.classList.add('hidden');
+      const menuEl = document.getElementById('menu-overlay');
+      if (menuEl) menuEl.classList.remove('hidden');
+    }
+
+    async open(onReturnCallback = null) {
+      this._stopTimers();
+      this.onReturnCallback = onReturnCallback;
+      if (this.overlayEl) this.overlayEl.classList.remove('hidden');
+      const menuEl = document.getElementById('menu-overlay');
+      if (menuEl) menuEl.classList.add('hidden');
+
+      this.view = 'home';
+      this.errorMsg = null;
+      this.statusMsg = null;
+      this.loading = true;
+      this.render();
+
+      try {
+        const session = await this.Supa.ensureSession();
+        this.userId = session && session.user ? session.user.id : null;
+        if (!this.userId) throw new Error('Could not start anonymous session.');
+        await this._loadMyMatches();
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+      } finally {
+        this.loading = false;
+        this.render();
+      }
+    }
+
+    async openForLeagueH2H({ league, game, members, onBack }) {
+      this._stopTimers();
+      this.onReturnCallback = onBack || null;
+      if (this.overlayEl) this.overlayEl.classList.remove('hidden');
+      const menuEl = document.getElementById('menu-overlay');
+      if (menuEl) menuEl.classList.add('hidden');
+
+      this.view = 'room';
+      this.activeMatch = null;
+      this.loading = true;
+      this.errorMsg = null;
+      this.statusMsg = 'Opening head-to-head match room...';
+      this.render();
+
+      try {
+        const session = await this.Supa.ensureSession();
+        this.userId = session && session.user ? session.user.id : null;
+        const client = this.Supa.getClient();
+
+        // Check if an online_match already exists for this league_game_id
+        const { data: existing, error: findErr } = await client
+          .from('online_matches')
+          .select('*')
+          .eq('league_game_id', game.id)
+          .maybeSingle();
+        if (findErr) throw findErr;
+
+        if (existing) {
+          this.activeMatch = existing;
+          this.statusMsg = null;
+          this.loading = false;
+          this.render();
+          this._syncPoll();
+          return;
+        }
+
+        // Create linked same-game match for both human league members
+        const homeMem = members.find((m) => m.team_id === game.home_team_id);
+        const awayMem = members.find((m) => m.team_id === game.away_team_id);
+        if (!homeMem || !awayMem) {
+          throw new Error('Both teams must be human-controlled for a live H2H match.');
+        }
+
+        const qMin = (league.settings && league.settings.quarterLengthMin) || 10;
+        const qDur = qMin * 60;
+        const rosters = (league.league_state && league.league_state.rosters) || {};
+        const initState = {
+          quarter: 1,
+          quarterDuration: qDur,
+          clockSec: qDur,
+          possession: 'home',
+          homeScore: 0,
+          awayScore: 0,
+          homeTimeouts: 3,
+          awayTimeouts: 3,
+          yardLine: 25,
+          down: 1,
+          yardsToGo: 10,
+          playNumber: 0,
+          midDrive: false,
+        };
+
+        let created = null;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const code = generateCode(6);
+          const { data, error } = await client
+            .from('online_matches')
+            .insert({
+              code,
+              league_game_id: game.id,
+              status: 'active',
+              home_user_id: homeMem.user_id,
+              home_name: homeMem.display_name,
+              home_team_id: homeMem.team_id,
+              away_user_id: awayMem.user_id,
+              away_name: awayMem.display_name,
+              away_team_id: awayMem.team_id,
+              settings: {
+                difficulty: (league.settings && league.settings.difficulty) || 'easy',
+                quarterLengthMin: qMin,
+                weather: game.weather || { mode: 'off', mph: 0 },
+                rosters: {
+                  [homeMem.team_id]: rosters[homeMem.team_id] || null,
+                  [awayMem.team_id]: rosters[awayMem.team_id] || null,
+                },
+              },
+              game_state: initState,
+              last_play: null,
+              drive_summary: [],
+            })
+            .select()
+            .single();
+          if (!error && data) {
+            created = data;
+            break;
+          }
+          if (error && error.code !== '23505') throw error;
+        }
+        if (!created) throw new Error('Could not create H2H match room.');
+        this.activeMatch = created;
+        this.statusMsg = null;
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+        this.statusMsg = null;
+      } finally {
+        this.loading = false;
+        this.render();
+        this._syncPoll();
+      }
+    }
+
+    async _loadMyMatches() {
+      const client = this.Supa.getClient();
+      const { data, error } = await client
+        .from('online_matches')
+        .select('*')
+        .or(`home_user_id.eq.${this.userId},away_user_id.eq.${this.userId}`)
+        .order('updated_at', { ascending: false })
+        .limit(20);
+      if (error) throw error;
+      this.myMatches = data || [];
+    }
+
+    async _openMatchById(matchId) {
+      this._stopTimers();
+      this.loading = true;
+      this.errorMsg = null;
+      this.statusMsg = null;
+      this.view = 'room';
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const { data, error } = await client
+          .from('online_matches')
+          .select('*')
+          .eq('id', matchId)
+          .single();
+        if (error) throw error;
+        this.activeMatch = data;
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+      } finally {
+        this.loading = false;
+        this.render();
+        this._syncPoll();
+      }
+    }
+
+    _getMyRole(match) {
+      if (!match || !this.userId) return 'watcher';
+      if (match.home_user_id === this.userId) return 'home';
+      if (match.away_user_id === this.userId) return 'away';
+      return 'watcher';
+    }
+
+    _syncPoll() {
+      if (this.pollTimer) {
+        clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+      if (this.view !== 'room' || !this.activeMatch) return;
+      const m = this.activeMatch;
+      if (m.status === 'final') return;
+      const role = this._getMyRole(m);
+      const gs = m.game_state || {};
+      const isMyTurn = m.status === 'active' && role === gs.possession;
+      // Poll every 5s when waiting for opponent, waiting in lobby, or watching as spectator
+      if (!isMyTurn) {
+        this.pollTimer = setInterval(() => {
+          if (this.view !== 'room' || this.loading || !this.activeMatch) return;
+          this._silentRefreshMatch(this.activeMatch.id);
+        }, 5000);
+      }
+    }
+
+    async _silentRefreshMatch(matchId) {
+      try {
+        const client = this.Supa.getClient();
+        const { data, error } = await client
+          .from('online_matches')
+          .select('*')
+          .eq('id', matchId)
+          .single();
+        if (error || !data) return;
+        if (data.updated_at !== this.activeMatch.updated_at) {
+          this.activeMatch = data;
+          this.render();
+          this._syncPoll();
+        }
+      } catch (_e) {
+        // Ignore transient poll errors
+      }
+    }
+
+    async _handleCreateMatch() {
+      const displayName = (this.createForm.displayName || '').trim();
+      if (!displayName) {
+        this.errorMsg = 'Please enter your display name.';
+        this.render();
+        return;
+      }
+      this._saveDisplayName(displayName);
+      this.loading = true;
+      this.errorMsg = null;
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const qMin = this.createForm.quarterLengthMin || 5;
+        const qDur = qMin * 60;
+        const initState = {
+          quarter: 1,
+          quarterDuration: qDur,
+          clockSec: qDur,
+          possession: 'home',
+          homeScore: 0,
+          awayScore: 0,
+          homeTimeouts: 3,
+          awayTimeouts: 3,
+          yardLine: 25,
+          down: 1,
+          yardsToGo: 10,
+          playNumber: 0,
+          midDrive: false,
+        };
+
+        let created = null;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const code = generateCode(6);
+          const { data, error } = await client
+            .from('online_matches')
+            .insert({
+              code,
+              status: 'waiting',
+              home_user_id: this.userId,
+              home_name: displayName,
+              home_team_id: this.createForm.teamId,
+              settings: {
+                difficulty: this.createForm.difficulty,
+                quarterLengthMin: qMin,
+                weather: { mode: 'off', mph: 0 },
+              },
+              game_state: initState,
+              last_play: null,
+              drive_summary: [],
+            })
+            .select()
+            .single();
+          if (!error && data) {
+            created = data;
+            break;
+          }
+          if (error && error.code !== '23505') throw error;
+        }
+        if (!created) throw new Error('Could not generate a unique match code.');
+        await this._openMatchById(created.id);
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+        this.loading = false;
+        this.render();
+      }
+    }
+
+    async _handleLookupMatchCode() {
+      const code = (this.joinCode || '').trim().toUpperCase();
+      if (code.length < 4) {
+        this.errorMsg = 'Enter a valid 6-character match code.';
+        this.render();
+        return;
+      }
+      this.loading = true;
+      this.errorMsg = null;
+      this.joinPreview = null;
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const { data, error } = await client
+          .from('online_matches')
+          .select('*')
+          .eq('code', code)
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error(`No match found with code "${code}".`);
+
+        // If already a player in this match, open directly
+        if (data.home_user_id === this.userId || data.away_user_id === this.userId) {
+          await this._openMatchById(data.id);
+          return;
+        }
+
+        this.joinPreview = data;
+        if (this.joinForm.teamId === data.home_team_id) {
+          const alt = this.League.TEAMS.find((t) => t.id !== data.home_team_id);
+          if (alt) this.joinForm.teamId = alt.id;
+        }
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+      } finally {
+        this.loading = false;
+        this.render();
+      }
+    }
+
+    async _handleJoinAsOpponent() {
+      const m = this.joinPreview;
+      if (!m || m.status !== 'waiting' || m.away_user_id) return;
+      const displayName = (this.joinForm.displayName || '').trim();
+      if (!displayName) {
+        this.errorMsg = 'Please enter your display name.';
+        this.render();
+        return;
+      }
+      this._saveDisplayName(displayName);
+      this.loading = true;
+      this.errorMsg = null;
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const { data, error } = await client
+          .from('online_matches')
+          .update({
+            away_user_id: this.userId,
+            away_name: displayName,
+            away_team_id: this.joinForm.teamId,
+            status: 'active',
+          })
+          .eq('id', m.id)
+          .eq('status', 'waiting')
+          .select()
+          .single();
+        if (error) throw error;
+        this.joinPreview = null;
+        this.activeMatch = data;
+        this.view = 'room';
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+      } finally {
+        this.loading = false;
+        this.render();
+        this._syncPoll();
+      }
+    }
+
+    _handleJoinAsWatcher() {
+      if (!this.joinPreview) return;
+      const id = this.joinPreview.id;
+      this.joinPreview = null;
+      this._openMatchById(id);
+    }
+
+    _launchMyDrive() {
+      const m = this.activeMatch;
+      if (!m || m.status !== 'active' || !global.qbGame) return;
+      const role = this._getMyRole(m);
+      const gs = m.game_state || {};
+      if (role !== gs.possession) return;
+
+      this._stopTimers();
+
+      const isHome = role === 'home';
+      const myTeamId = isHome ? m.home_team_id : m.away_team_id;
+      const oppTeamId = isHome ? m.away_team_id : m.home_team_id;
+      const homeTeam = this.League.getTeam(m.home_team_id);
+      const settings = m.settings || {};
+      const qDur = gs.quarterDuration || (settings.quarterLengthMin || 5) * 60;
+
+      const rosters = settings.rosters || null;
+      const userOffMod =
+        rosters && rosters[myTeamId] && rosters[oppTeamId]
+          ? this.Engine.computeMatchupModifiers(rosters[myTeamId], rosters[oppTeamId])
+          : null;
+
+      // Start fresh drive summary if beginning a new possession
+      let currentDriveLog = gs.midDrive && Array.isArray(m.drive_summary)
+        ? m.drive_summary.slice(-14)
+        : [];
+      let playNum = gs.playNumber || 0;
+
+      const snap = {
+        difficulty: settings.difficulty || 'easy',
+        weatherMode: (settings.weather && settings.weather.mode) || 'off',
+        routeLinesMode: global.qbGame.selectedRouteLines || 'always',
+        coverageColorsMode: global.qbGame.selectedCoverageColors || 'on',
+        superDefender: global.qbGame.selectedSuperDef || 'off',
+        runMode: 'experimental',
+        wind: settings.weather && settings.weather.mode && settings.weather.mode !== 'off'
+          ? { mode: settings.weather.mode, angle: 0, baseMph: settings.weather.mph || 8, mph: settings.weather.mph || 8, ax: 0, ay: 0 }
+          : { mode: 'off', angle: 0, baseMph: 0, mph: 0, ax: 0, ay: 0 },
+        yardLine: gs.yardLine ?? 25,
+        down: gs.down ?? 1,
+        yardsToGo: gs.yardsToGo ?? 10,
+        qbX: global.QBConfig.DEFAULT_QB.x,
+        turn: 1,
+        audiblesRemaining: 2,
+        turnScores: [],
+        quarter: gs.quarter || 1,
+        quarterDuration: qDur,
+        clockSec: gs.clockSec != null ? gs.clockSec : qDur,
+        clockRunning: false,
+        twoMinWarningDone: Boolean(gs.twoMinWarningDone),
+        playerScore: isHome ? gs.homeScore || 0 : gs.awayScore || 0,
+        cpuScore: isHome ? gs.awayScore || 0 : gs.homeScore || 0,
+        playerTimeouts: isHome ? (gs.homeTimeouts ?? 3) : (gs.awayTimeouts ?? 3),
+        cpuTimeouts: isHome ? (gs.awayTimeouts ?? 3) : (gs.homeTimeouts ?? 3),
+        firstHalfReceiver: 'player',
+        possession: 'player',
+        isTwoPtAttempt: false,
+        awaitingAction: null,
+        cpuStartYard: 25,
+        ot: {
+          active: (gs.quarter || 1) >= 5,
+          playerPossessed: false,
+          cpuPossessed: false,
+          playerFirstScore: 0,
+          cpuFirstScore: 0,
+        },
+        stats: {},
+      };
+
+      const theme = {
+        primary: homeTeam.primary,
+        secondary: homeTeam.secondary,
+        accent: homeTeam.accent,
+        endZoneLabel: homeTeam.name.toUpperCase(),
+        midfieldAbbr: homeTeam.abbr,
+      };
+
+      const syncPlayToSupabase = (lastPlay, liveSnap) => {
+        playNum += 1;
+        const offenseName = isHome ? m.home_name : m.away_name;
+        const enrichedLastPlay = {
+          ...lastPlay,
+          playNumber: playNum,
+          offenseSide: role,
+          offenseName,
+          offenseTeamId: myTeamId,
+        };
+        currentDriveLog.push({
+          num: playNum,
+          downDist: lastPlay.downDist || '',
+          spot: formatSpot(lastPlay.startYardLine),
+          label: lastPlay.label || lastPlay.type,
+          yards: lastPlay.yards || 0,
+          clock: `Q${lastPlay.quarter || 1} ${formatClock(lastPlay.clockSec)}`,
+        });
+        if (currentDriveLog.length > 15) {
+          currentDriveLog = currentDriveLog.slice(-15);
+        }
+
+        const nextGs = {
+          ...gs,
+          quarter: liveSnap.quarter,
+          quarterDuration: qDur,
+          clockSec: Math.max(0, Math.round(liveSnap.clockSec)),
+          twoMinWarningDone: Boolean(liveSnap.twoMinWarningDone),
+          possession: role,
+          homeScore: isHome ? liveSnap.playerScore : liveSnap.cpuScore,
+          awayScore: isHome ? liveSnap.cpuScore : liveSnap.playerScore,
+          homeTimeouts: isHome ? liveSnap.playerTimeouts : liveSnap.cpuTimeouts,
+          awayTimeouts: isHome ? liveSnap.cpuTimeouts : liveSnap.playerTimeouts,
+          yardLine: Math.round(liveSnap.yardLine || 25),
+          down: liveSnap.down || 1,
+          yardsToGo: liveSnap.yardsToGo || 10,
+          playNumber: playNum,
+          midDrive: true,
+        };
+
+        const client = this.Supa.getClient();
+        client
+          .from('online_matches')
+          .update({
+            game_state: nextGs,
+            last_play: enrichedLastPlay,
+            drive_summary: currentDriveLog,
+          })
+          .eq('id', m.id)
+          .then(() => {})
+          .catch(() => {});
+      };
+
+      const finishPossession = async ({ nextStartYard, snapshot, forceFinal = false }) => {
+        if (this.overlayEl) this.overlayEl.classList.remove('hidden');
+        const menuEl = document.getElementById('menu-overlay');
+        if (menuEl) menuEl.classList.add('hidden');
+
+        this.view = 'room';
+        this.loading = true;
+        this.statusMsg = forceFinal ? 'Saving final score...' : 'Handing possession to opponent...';
+        this.render();
+
+        try {
+          const nextPoss = isHome ? 'away' : 'home';
+          const homeScore = isHome ? snapshot.playerScore : snapshot.cpuScore;
+          const awayScore = isHome ? snapshot.cpuScore : snapshot.playerScore;
+          const isFinal =
+            forceFinal || (snapshot.quarter >= 4 && snapshot.clockSec <= 0 && homeScore !== awayScore);
+
+          const nextGs = {
+            ...gs,
+            quarter: snapshot.quarter,
+            quarterDuration: qDur,
+            clockSec: Math.max(0, Math.round(snapshot.clockSec)),
+            twoMinWarningDone: Boolean(snapshot.twoMinWarningDone),
+            possession: nextPoss,
+            homeScore,
+            awayScore,
+            homeTimeouts: isHome ? snapshot.playerTimeouts : snapshot.cpuTimeouts,
+            awayTimeouts: isHome ? snapshot.cpuTimeouts : snapshot.playerTimeouts,
+            yardLine: nextStartYard || 25,
+            down: 1,
+            yardsToGo: 10,
+            playNumber: playNum,
+            midDrive: false,
+          };
+
+          const client = this.Supa.getClient();
+          const { data, error } = await client
+            .from('online_matches')
+            .update({
+              status: isFinal ? 'final' : 'active',
+              game_state: nextGs,
+              drive_summary: currentDriveLog,
+            })
+            .eq('id', m.id)
+            .select()
+            .single();
+          if (error) throw error;
+
+          // If linked to an Online League H2H game and match is now FINAL, sync back to league_games!
+          if (isFinal && m.league_game_id) {
+            await client
+              .from('league_games')
+              .update({
+                home_score: homeScore,
+                away_score: awayScore,
+                status: 'final',
+                home_submitted_by: m.home_user_id,
+                away_submitted_by: m.away_user_id,
+              })
+              .eq('id', m.league_game_id);
+          }
+
+          this.activeMatch = data;
+          this.statusMsg = isFinal
+            ? 'Match complete! Final score saved.'
+            : 'Drive complete! Game paused until your opponent returns.';
+        } catch (err) {
+          this.errorMsg = this._friendlyError(err);
+          this.statusMsg = null;
+        } finally {
+          this.loading = false;
+          this.render();
+          this._syncPoll();
+        }
+      };
+
+      this.overlayEl.classList.add('hidden');
+
+      const onlineCtx = {
+        quarterDuration: qDur,
+        isPlayoff: false,
+        isSuperbOwl: false,
+        difficulty: settings.difficulty || 'easy',
+        weather: settings.weather || { mode: 'off', mph: 0 },
+        userOffMod,
+        theme,
+        onPlayComplete: (lastPlay, liveSnap) => {
+          syncPlayToSupabase(lastPlay, liveSnap);
+        },
+        onPossessionEnd: ({ nextStartYard, snapshot }) => {
+          finishPossession({ nextStartYard, snapshot, forceFinal: false });
+        },
+        onSaveProgress: () => {},
+        onAbort: () => {
+          // Pausing mid-drive returns cleanly to the room; latest play state is already saved in Supabase!
+          if (this.overlayEl) this.overlayEl.classList.remove('hidden');
+          const menuEl = document.getElementById('menu-overlay');
+          if (menuEl) menuEl.classList.add('hidden');
+          this._openMatchById(m.id);
+        },
+        onComplete: (res) => {
+          const fSnap = {
+            quarter: 4,
+            clockSec: 0,
+            playerScore: res.userScore,
+            cpuScore: res.oppScore,
+            playerTimeouts: 0,
+            cpuTimeouts: 0,
+            twoMinWarningDone: true,
+          };
+          finishPossession({ nextStartYard: 25, snapshot: fSnap, forceFinal: true });
+        },
+      };
+
+      global.qbGame.startOnlineDrive(onlineCtx, snap);
+    }
+
+    // =========================================================================
+    // LAST-PLAY ANIMATED MINI-FIELD REPLAY (Canvas)
+    // =========================================================================
+    _playLastPlayReplay(play) {
+      if (!play) return;
+      const canvas = this.rootEl && this.rootEl.querySelector('#online-replay-canvas');
+      if (!canvas) return;
+      if (this.replayRaf) {
+        cancelAnimationFrame(this.replayRaf);
+        this.replayRaf = null;
+      }
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = canvas.clientWidth || 340;
+      const cssH = canvas.clientHeight || 220;
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const fieldW = 53.33;
+      const minY = -8;
+      const maxY = Math.max(28, (play.yards || 0) + 14);
+      const toX = (wx) => 16 + (wx / fieldW) * (cssW - 32);
+      const toY = (wy) => cssH - 16 - ((wy - minY) / (maxY - minY)) * (cssH - 32);
+
+      const isPass = Array.isArray(play.ballPath) && play.ballPath.length > 1;
+      const isRun = !isPass && Array.isArray(play.runPath) && play.runPath.length > 1;
+      const path = isPass ? play.ballPath : isRun ? play.runPath : [];
+      const durationMs = 1900;
+      const startTime = performance.now();
+
+      const drawFrame = (now) => {
+        const t = Math.min(1, (now - startTime) / durationMs);
+
+        // Background turf
+        ctx.fillStyle = '#07110a';
+        ctx.fillRect(0, 0, cssW, cssH);
+
+        // Yard lines every 5 yds
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.lineWidth = 1;
+        for (let yd = 0; yd <= maxY; yd += 5) {
+          const py = toY(yd);
+          ctx.beginPath();
+          ctx.moveTo(16, py);
+          ctx.lineTo(cssW - 16, py);
+          ctx.stroke();
+        }
+
+        // Line of scrimmage (blue)
+        const losY = toY(0);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(16, losY);
+        ctx.lineTo(cssW - 16, losY);
+        ctx.stroke();
+
+        // Sidelines
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(16, 12, cssW - 32, cssH - 24);
+
+        // Defenders (X)
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
+        ctx.lineWidth = 2;
+        for (const d of play.defenders || []) {
+          const dx = toX(d.x);
+          const dy = toY(d.y);
+          ctx.beginPath();
+          ctx.moveTo(dx - 4, dy - 4);
+          ctx.lineTo(dx + 4, dy + 4);
+          ctx.moveTo(dx + 4, dy - 4);
+          ctx.lineTo(dx - 4, dy + 4);
+          ctx.stroke();
+        }
+
+        // Receivers (O)
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.8;
+        for (const w of play.receivers || []) {
+          ctx.beginPath();
+          ctx.arc(toX(w.x), toY(w.y), 4.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // QB
+        if (play.qb) {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(toX(play.qb.x), toY(play.qb.y), 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Animated path (pass arc or run trail)
+        if (path.length > 1) {
+          const maxIdx = Math.max(1, Math.floor(t * (path.length - 1)));
+          ctx.strokeStyle = isPass ? '#fde047' : '#22c55e';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          for (let i = 0; i <= maxIdx; i++) {
+            const px = toX(path[i].x);
+            const py = toY(path[i].y);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+
+          // Moving ball / runner dot
+          const tip = path[maxIdx];
+          const tx = toX(tip.x);
+          const ty = toY(tip.y);
+          const lift = isPass ? (tip.z || 0) * 0.7 : 0;
+          if (isPass) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+            ctx.beginPath();
+            ctx.arc(tx, ty + 2, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = isPass ? '#fde047' : '#4ade80';
+          ctx.beginPath();
+          ctx.arc(tx, ty - lift, isPass ? 4.5 : 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Impact ring & result badge near end of animation
+        if (t >= 0.85 && play.impactPoint) {
+          const ix = toX(play.impactPoint.x);
+          const iy = toY(play.impactPoint.y);
+          const ringR = 6 + ((t - 0.85) / 0.15) * 14;
+          ctx.strokeStyle =
+            play.type === 'INTERCEPTION' || play.type === 'FUMBLE' || play.type === 'SACK'
+              ? '#ef4444'
+              : '#22c55e';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(ix, iy, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Overlay play result label
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.74)';
+        ctx.fillRect(16, 12, cssW - 32, 22);
+        ctx.font = '800 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(
+          `${play.offenseName || 'OFFENSE'}: ${play.label || play.type}`,
+          cssW / 2,
+          23,
+          cssW - 44
+        );
+
+        if (t < 1) {
+          this.replayRaf = requestAnimationFrame(drawFrame);
+        } else {
+          this.replayRaf = null;
+        }
+      };
+
+      this.replayRaf = requestAnimationFrame(drawFrame);
+    }
+
+    // =========================================================================
+    // RENDERING
+    // =========================================================================
+    render() {
+      if (!this.rootEl) return;
+      if (this.view === 'home') this._renderHome();
+      else if (this.view === 'create') this._renderCreate();
+      else if (this.view === 'join') this._renderJoin();
+      else if (this.view === 'room') this._renderRoom();
+    }
+
+    _bannerHtml() {
+      let html = '';
+      if (this.errorMsg) html += `<div class="online-alert error">${escapeHtml(this.errorMsg)}</div>`;
+      if (this.statusMsg) html += `<div class="online-alert info">${escapeHtml(this.statusMsg)}</div>`;
+      if (this.loading) html += `<div class="online-alert loading">Syncing match with Supabase...</div>`;
+      return html;
+    }
+
+    _renderHome() {
+      const listHtml =
+        this.myMatches.length === 0
+          ? `<div class="season-slot-empty">No online 1v1 matches yet. Create a match to get a code, or enter a friend's code to play or watch!</div>`
+          : this.myMatches
+              .map((m) => {
+                const role = this._getMyRole(m);
+                const gs = m.game_state || {};
+                const homeT = this.League.getTeam(m.home_team_id);
+                const awayT = m.away_team_id ? this.League.getTeam(m.away_team_id) : null;
+                const isMyTurn = m.status === 'active' && gs.possession === role;
+                const badge =
+                  m.status === 'waiting'
+                    ? '<span class="season-pill">WAITING FOR P2</span>'
+                    : m.status === 'final'
+                    ? '<span class="season-pill gold">FINAL</span>'
+                    : isMyTurn
+                    ? '<span class="season-pill gold">YOUR DRIVE!</span>'
+                    : '<span class="season-pill">OPPONENT TURN</span>';
+                return `
+                  <div class="season-slot-card">
+                    <div class="season-slot-head">
+                      <span class="season-slot-num">CODE: ${escapeHtml(m.code)} • Q${gs.quarter || 1} ${formatClock(gs.clockSec)}</span>
+                      ${badge}
+                    </div>
+                    <div class="season-slot-active">
+                      <div class="season-slot-logo">${this.League.getTeamLogoSvg(homeT.id, 40)}</div>
+                      <div class="season-slot-meta">
+                        <div class="season-slot-team">${escapeHtml(m.home_name)} (${homeT.abbr}) ${gs.homeScore || 0} – ${gs.awayScore || 0} ${awayT ? `${escapeHtml(m.away_name)} (${awayT.abbr})` : 'OPEN SLOT'}</div>
+                        <div class="season-slot-sub">${m.league_game_id ? 'LEAGUE H2H MATCH • ' : ''}Async 1v1 • Pause anytime</div>
+                      </div>
+                    </div>
+                    <div class="season-slot-actions">
+                      <button class="season-btn primary" data-om-action="open-match" data-match-id="${m.id}">OPEN MATCH ROOM</button>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('');
+
+      this.rootEl.innerHTML = `
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">ASYNC SAME-GAME MULTIPLAYER • v4.0</div>
+            <h2 class="season-heading">ONLINE 1v1 MATCHES</h2>
+          </div>
+          <div class="online-top-actions">
+            <button class="hud-btn" data-om-action="refresh-home">REFRESH</button>
+            <button class="hud-btn" data-om-action="back-menu">MAIN MENU</button>
+          </div>
+        </div>
+        ${this._bannerHtml()}
+        <p class="season-intro">Play the same game asynchronously — pause anytime between drives, replay your opponent's last play, or share the code with watchers!</p>
+        <div class="online-action-bar">
+          <button class="season-btn primary" data-om-action="go-create" ${this.loading ? 'disabled' : ''}>+ CREATE 1v1 MATCH</button>
+          <button class="season-btn" data-om-action="go-join" ${this.loading ? 'disabled' : ''}>JOIN OR WATCH BY CODE</button>
+        </div>
+        <div class="season-slot-list">${listHtml}</div>
+      `;
+
+      this.rootEl.querySelectorAll('[data-om-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.omAction;
+          if (act === 'back-menu') this.closeToMenu();
+          else if (act === 'refresh-home') this.open(this.onReturnCallback);
+          else if (act === 'go-create') {
+            this.errorMsg = null;
+            this.statusMsg = null;
+            this.view = 'create';
+            this.render();
+          } else if (act === 'go-join') {
+            this.errorMsg = null;
+            this.statusMsg = null;
+            this.joinPreview = null;
+            this.view = 'join';
+            this.render();
+          } else if (act === 'open-match') {
+            this._openMatchById(btn.dataset.matchId);
+          }
+        });
+      });
+    }
+
+    _renderTeamGrid(selectedId, disabledId = null) {
+      return `
+        <div class="online-team-grid">
+          ${this.League.TEAMS.map((t) => {
+            const dis = t.id === disabledId;
+            const act = t.id === selectedId && !dis;
+            return `
+              <button type="button" class="online-team-btn ${act ? 'active' : ''} ${dis ? 'taken' : ''}" data-om-team="${t.id}" ${dis ? 'disabled' : ''}>
+                <span class="online-team-logo">${this.League.getTeamLogoSvg(t.id, 28)}</span>
+                <span class="online-team-name">${escapeHtml(t.city)} ${escapeHtml(t.name)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    _renderCreate() {
+      const f = this.createForm;
+      this.rootEl.innerHTML = `
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">ASYNC 1v1 MATCH</div>
+            <h2 class="season-heading">CREATE ONLINE MATCH</h2>
+          </div>
+          <button class="hud-btn" data-om-action="back-home">← BACK</button>
+        </div>
+        ${this._bannerHtml()}
+        <div class="online-form-grid">
+          <label class="online-field">
+            <span>YOUR DISPLAY NAME</span>
+            <input id="om-disp-name" class="online-input" type="text" maxlength="24" value="${escapeHtml(f.displayName)}" placeholder="e.g. Dave" />
+          </label>
+          <label class="online-field">
+            <span>DIFFICULTY</span>
+            <select id="om-diff" class="online-input">
+              <option value="easy" ${f.difficulty === 'easy' ? 'selected' : ''}>EASY</option>
+              <option value="medium" ${f.difficulty === 'medium' ? 'selected' : ''}>MEDIUM</option>
+              <option value="hard" ${f.difficulty === 'hard' ? 'selected' : ''}>HARD</option>
+            </select>
+          </label>
+          <label class="online-field">
+            <span>QUARTER LENGTH</span>
+            <select id="om-qtr" class="online-input">
+              <option value="5" ${f.quarterLengthMin === 5 ? 'selected' : ''}>5 MIN</option>
+              <option value="10" ${f.quarterLengthMin === 10 ? 'selected' : ''}>10 MIN</option>
+              <option value="15" ${f.quarterLengthMin === 15 ? 'selected' : ''}>15 MIN</option>
+            </select>
+          </label>
+        </div>
+        <div class="online-subhead">PICK YOUR TEAM</div>
+        ${this._renderTeamGrid(f.teamId)}
+        <div class="season-slot-actions" style="margin-top:12px;">
+          <button class="season-btn primary" data-om-action="submit-create" ${this.loading ? 'disabled' : ''}>CREATE MATCH &amp; GET CODE</button>
+        </div>
+      `;
+
+      const nameEl = this.rootEl.querySelector('#om-disp-name');
+      const diffEl = this.rootEl.querySelector('#om-diff');
+      const qtrEl = this.rootEl.querySelector('#om-qtr');
+      if (nameEl) nameEl.addEventListener('input', () => { this.createForm.displayName = nameEl.value; });
+      if (diffEl) diffEl.addEventListener('change', () => { this.createForm.difficulty = diffEl.value; });
+      if (qtrEl) qtrEl.addEventListener('change', () => { this.createForm.quarterLengthMin = Number(qtrEl.value) || 5; });
+
+      this.rootEl.querySelectorAll('[data-om-team]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.createForm.teamId = btn.dataset.omTeam;
+          this.render();
+        });
+      });
+      this.rootEl.querySelectorAll('[data-om-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (btn.dataset.omAction === 'back-home') {
+            this.view = 'home';
+            this.render();
+          } else if (btn.dataset.omAction === 'submit-create') {
+            this._handleCreateMatch();
+          }
+        });
+      });
+    }
+
+    _renderJoin() {
+      const p = this.joinPreview;
+      let previewHtml = '';
+      if (p) {
+        const homeT = this.League.getTeam(p.home_team_id);
+        const canJoinPlay = p.status === 'waiting' && !p.away_user_id;
+        previewHtml = `
+          <div class="online-preview-box">
+            <div class="online-preview-title">MATCH ${escapeHtml(p.code)} • HOST: ${escapeHtml(p.home_name)} (${homeT.abbr})</div>
+            <div class="online-preview-sub">Status: ${p.status.toUpperCase()} • ${(p.settings && p.settings.difficulty ? p.settings.difficulty.toUpperCase() : 'EASY')} • ${(p.settings && p.settings.quarterLengthMin) || 5}m QTR</div>
+          </div>
+          ${
+            canJoinPlay
+              ? `
+                <div class="online-form-grid" style="margin-top:10px;">
+                  <label class="online-field">
+                    <span>YOUR DISPLAY NAME</span>
+                    <input id="om-join-name" class="online-input" type="text" maxlength="24" value="${escapeHtml(this.joinForm.displayName)}" placeholder="e.g. Alex" />
+                  </label>
+                </div>
+                <div class="online-subhead">PICK YOUR TEAM TO PLAY AS PLAYER 2</div>
+                ${this._renderTeamGrid(this.joinForm.teamId, p.home_team_id)}
+                <div class="season-slot-actions" style="margin-top:12px;">
+                  <button class="season-btn primary" data-om-action="join-play" ${this.loading ? 'disabled' : ''}>JOIN AS PLAYER 2</button>
+                  <button class="season-btn" data-om-action="join-watch">👁 WATCH AS SPECTATOR</button>
+                </div>
+              `
+              : `
+                <div class="season-slot-actions" style="margin-top:12px;">
+                  <button class="season-btn primary" data-om-action="join-watch">👁 WATCH MATCH (SPECTATOR)</button>
+                </div>
+              `
+          }
+        `;
+      }
+
+      this.rootEl.innerHTML = `
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">ASYNC 1v1 MATCH</div>
+            <h2 class="season-heading">JOIN OR WATCH BY CODE</h2>
+          </div>
+          <button class="hud-btn" data-om-action="back-home">← BACK</button>
+        </div>
+        ${this._bannerHtml()}
+        <div class="online-join-row">
+          <input id="om-join-code" class="online-input online-code-input" type="text" maxlength="12" value="${escapeHtml(this.joinCode)}" placeholder="ENTER 6-CHAR CODE" />
+          <button class="season-btn primary" data-om-action="lookup" ${this.loading ? 'disabled' : ''}>FIND MATCH</button>
+        </div>
+        ${previewHtml}
+      `;
+
+      const codeEl = this.rootEl.querySelector('#om-join-code');
+      if (codeEl) codeEl.addEventListener('input', () => { this.joinCode = codeEl.value.toUpperCase(); });
+      const nameEl = this.rootEl.querySelector('#om-join-name');
+      if (nameEl) nameEl.addEventListener('input', () => { this.joinForm.displayName = nameEl.value; });
+
+      this.rootEl.querySelectorAll('[data-om-team]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.joinForm.teamId = btn.dataset.omTeam;
+          this.render();
+        });
+      });
+      this.rootEl.querySelectorAll('[data-om-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.omAction;
+          if (act === 'back-home') {
+            this.view = 'home';
+            this.render();
+          } else if (act === 'lookup') {
+            this._handleLookupMatchCode();
+          } else if (act === 'join-play') {
+            this._handleJoinAsOpponent();
+          } else if (act === 'join-watch') {
+            this._handleJoinAsWatcher();
+          }
+        });
+      });
+    }
+
+    _renderRoom() {
+      const m = this.activeMatch;
+      if (!m) {
+        this.rootEl.innerHTML = `
+          <div class="season-topbar">
+            <h2 class="season-heading">ONLINE MATCH ROOM</h2>
+            <button class="hud-btn" data-om-action="back-home">← BACK</button>
+          </div>
+          ${this._bannerHtml()}
+        `;
+        const b = this.rootEl.querySelector('[data-om-action="back-home"]');
+        if (b) b.addEventListener('click', () => this.open(this.onReturnCallback));
+        return;
+      }
+
+      const role = this._getMyRole(m);
+      const gs = m.game_state || {};
+      const homeT = this.League.getTeam(m.home_team_id);
+      const awayT = m.away_team_id ? this.League.getTeam(m.away_team_id) : null;
+      const isMyTurn = m.status === 'active' && role === gs.possession;
+      const offenseName = gs.possession === 'home' ? m.home_name : m.away_name || 'Opponent';
+
+      let actionHtml = '';
+      if (m.status === 'waiting') {
+        actionHtml = `
+          <div class="online-code-banner">
+            <div>
+              <div class="online-code-label">SHARE THIS CODE WITH YOUR OPPONENT OR WATCHERS</div>
+              <div class="online-code-big">${escapeHtml(m.code)}</div>
+            </div>
+            <button class="season-btn" data-om-action="copy-code">COPY CODE</button>
+          </div>
+        `;
+      } else if (m.status === 'final') {
+        actionHtml = `<div class="online-final-banner">FINAL SCORE • ${homeT.abbr} ${gs.homeScore || 0} – ${gs.awayScore || 0} ${awayT ? awayT.abbr : 'AWAY'}</div>`;
+      } else if (isMyTurn) {
+        actionHtml = `
+          <div class="online-clock-banner my-turn">
+            <div>
+              <div class="online-clock-kicker">IT'S YOUR POSSESSION! (${formatSpot(gs.yardLine)} • ${gs.down || 1}ST/DOWN &amp; ${gs.yardsToGo || 10})</div>
+              <div class="online-clock-who">${gs.midDrive ? 'Resume your paused drive!' : 'Take the field for your drive!'}</div>
+            </div>
+            <button class="season-btn primary" data-om-action="play-drive">${gs.midDrive ? 'RESUME DRIVE' : 'PLAY YOUR DRIVE'}</button>
+          </div>
+        `;
+      } else {
+        actionHtml = `
+          <div class="online-clock-banner">
+            <div>
+              <div class="online-clock-kicker">${role === 'watcher' ? '👁 WATCHING LIVE / ASYNC' : 'GAME PAUSED — WAITING FOR OPPONENT'}</div>
+              <div class="online-clock-who">${escapeHtml(offenseName)} has the ball at ${formatSpot(gs.yardLine)} (auto-refreshing)</div>
+            </div>
+            <button class="season-btn" data-om-action="copy-code">SHARE CODE: ${escapeHtml(m.code)}</button>
+          </div>
+        `;
+      }
+
+      const lp = m.last_play;
+      const replayPanel = lp
+        ? `
+          <div class="online-replay-card">
+            <div class="online-replay-head">
+              <div>
+                <div class="online-replay-kicker">LAST PLAY • Q${lp.quarter || 1} ${formatClock(lp.clockSec)} • ${escapeHtml(lp.downDist || '')}</div>
+                <div class="online-replay-title">${escapeHtml(lp.offenseName || '')}: ${escapeHtml(lp.label || lp.type)}</div>
+              </div>
+              <button class="season-btn primary" data-om-action="watch-replay">▶ WATCH LAST PLAY</button>
+            </div>
+            <canvas id="online-replay-canvas" class="online-replay-canvas"></canvas>
+          </div>
+        `
+        : `<div class="season-slot-empty">No plays recorded yet — once the first snap is played, you can watch the last play right here!</div>`;
+
+      const driveRows = (Array.isArray(m.drive_summary) ? m.drive_summary : [])
+        .slice()
+        .reverse()
+        .map(
+          (d) => `
+            <div class="online-draft-feed-row">
+              <span class="online-draft-pick-num">${escapeHtml(d.clock || '')}</span>
+              <span class="online-draft-feed-team">${escapeHtml(d.downDist || '')} (${escapeHtml(d.spot || '')}) — ${escapeHtml(d.label || '')}</span>
+              <span class="online-draft-feed-pos">${d.yards > 0 ? `+${d.yards}` : d.yards} YDS</span>
+            </div>
+          `
+        )
+        .join('');
+
+      const drivePanel = `
+        <div class="online-draft-feed" style="max-height:260px;">
+          ${driveRows || '<div class="season-slot-empty">No drive plays yet.</div>'}
+        </div>
+      `;
+
+      this.rootEl.innerHTML = `
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">MATCH ${escapeHtml(m.code)} • ${role === 'watcher' ? '👁 SPECTATOR' : 'ASYNC 1v1'} • Q${gs.quarter || 1} ${formatClock(gs.clockSec)}</div>
+            <h2 class="season-heading">${homeT.abbr} ${gs.homeScore || 0} – ${gs.awayScore || 0} ${awayT ? awayT.abbr : 'TBD'}</h2>
+          </div>
+          <div class="online-top-actions">
+            <button class="hud-btn" data-om-action="refresh-room">REFRESH</button>
+            <button class="hud-btn" data-om-action="back-list">← BACK</button>
+          </div>
+        </div>
+        ${this._bannerHtml()}
+        <div class="online-scoreboard-strip">
+          <div class="online-sb-side ${gs.possession === 'home' ? 'has-ball' : ''}">
+            ${this.League.getTeamLogoSvg(homeT.id, 34)}
+            <div>
+              <div class="online-sb-name">${escapeHtml(m.home_name)} (${homeT.abbr}) ${gs.possession === 'home' ? '🏈' : ''}</div>
+              <div class="online-sb-sub">TO: ${gs.homeTimeouts ?? 3}</div>
+            </div>
+            <div class="online-sb-score">${gs.homeScore || 0}</div>
+          </div>
+          <div class="online-sb-side ${gs.possession === 'away' ? 'has-ball' : ''}">
+            <div class="online-sb-score">${gs.awayScore || 0}</div>
+            <div style="text-align:right;">
+              <div class="online-sb-name">${gs.possession === 'away' ? '🏈 ' : ''}${awayT ? `${escapeHtml(m.away_name)} (${awayT.abbr})` : 'WAITING...'}</div>
+              <div class="online-sb-sub">TO: ${gs.awayTimeouts ?? 3}</div>
+            </div>
+            ${awayT ? this.League.getTeamLogoSvg(awayT.id, 34) : ''}
+          </div>
+        </div>
+        ${actionHtml}
+        <div class="season-tabs" style="margin-top:12px;">
+          <button class="season-tab ${this.roomTab === 'replay' ? 'active' : ''}" data-om-tab="replay">LAST PLAY REPLAY</button>
+          <button class="season-tab ${this.roomTab === 'drive' ? 'active' : ''}" data-om-tab="drive">DRIVE SUMMARY (${(m.drive_summary || []).length})</button>
+        </div>
+        ${this.roomTab === 'replay' ? replayPanel : drivePanel}
+      `;
+
+      // Auto-render the static/animated last play preview when on replay tab
+      if (this.roomTab === 'replay' && lp) {
+        requestAnimationFrame(() => this._playLastPlayReplay(lp));
+      }
+
+      this.rootEl.querySelectorAll('[data-om-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.roomTab = btn.dataset.omTab;
+          this.render();
+        });
+      });
+
+      this.rootEl.querySelectorAll('[data-om-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.omAction;
+          if (act === 'back-list') {
+            if (typeof this.onReturnCallback === 'function') {
+              this.closeToMenu();
+            } else {
+              this.open(null);
+            }
+          } else if (act === 'refresh-room') {
+            this._openMatchById(m.id);
+          } else if (act === 'play-drive') {
+            this._launchMyDrive();
+          } else if (act === 'watch-replay') {
+            this._playLastPlayReplay(lp);
+          } else if (act === 'copy-code') {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(m.code).then(() => {
+                this.statusMsg = `Copied match code ${m.code}!`;
+                this.render();
+              }).catch(() => {});
+            }
+          }
+        });
+      });
+    }
+  }
+
+  global.QBOnlineMatch = {
+    OnlineMatchController,
+  };
+})(window);

@@ -48,6 +48,16 @@
       this.pendingDraftReveal = null;
       this.lastWrapup = null;
       this.confirmDeleteSlot = null;
+      this.onlineController = global.QBOnlineLeague
+        ? new global.QBOnlineLeague.OnlineLeagueController({
+            rootEl: this.rootEl,
+            overlayEl: this.overlayEl,
+            onBackToSolo: () => {
+              this.view = 'slots';
+              this.render();
+            },
+          })
+        : null;
     }
 
     get League() {
@@ -193,6 +203,18 @@
           <button class="hud-btn" data-action="back-main">MAIN MENU</button>
         </div>
         <p class="season-intro">16 original Midwest teams • Optional 8-round snake draft • 16-week schedule • 12-team playoffs &amp; the Superb Owl in Santa Fe.</p>
+        ${
+          this.onlineController
+            ? `
+          <div class="online-entry-card">
+            <div class="online-entry-info">
+              <div class="online-entry-title">🌐 ONLINE SHARED LEAGUES <span class="season-pill gold">BETA</span></div>
+              <div class="online-entry-sub">Play a 16-week Midwest League season with friends via invite code — shared standings, schedule &amp; async H2H!</div>
+            </div>
+            <button class="season-btn primary" data-action="open-online">OPEN ONLINE LEAGUES</button>
+          </div>`
+            : ''
+        }
         <div class="season-slot-list">${cardsHtml}</div>
       `;
 
@@ -202,6 +224,8 @@
           const slotId = btn.dataset.slot;
           if (act === 'back-main') {
             this.closeToMainMenu();
+          } else if (act === 'open-online') {
+            if (this.onlineController) this.onlineController.open();
           } else if (act === 'resume-slot') {
             const all = this.Engine.SeasonStorage.loadAll();
             this.activeSlotId = slotId;

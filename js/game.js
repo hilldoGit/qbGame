@@ -172,8 +172,6 @@
       this.coverageColorsDescEl = document.getElementById('coveragecolors-desc');
       this.superDefButtons = Array.from(document.querySelectorAll('.superdef-btn'));
       this.superDefDescEl = document.getElementById('superdef-desc');
-      this.runModeButtons = Array.from(document.querySelectorAll('.runmode-btn'));
-      this.runModeDescEl = document.getElementById('runmode-desc');
       this.playCallModeButtons = Array.from(document.querySelectorAll('.playcall-mode-btn'));
       this.playCallModeDescEl = document.getElementById('playcall-mode-desc');
       this.practiceSectionEl = document.getElementById('practice-section');
@@ -183,6 +181,7 @@
       this.openCheerBtn = document.getElementById('open-cheer-btn');
       this.openFgBtn = document.getElementById('open-fg-btn');
       this.openPuntBtn = document.getElementById('open-punt-btn');
+      this.openOnlineMatchBtn = document.getElementById('open-online-match-btn');
 
       // Pause screen elements
       this.pauseOverlayEl = document.getElementById('pause-overlay');
@@ -224,7 +223,7 @@
       this.selectedRouteLines = 'always';
       this.selectedCoverageColors = 'on';
       this.selectedSuperDef = 'off';
-      this.selectedRunMode = 'standard';
+      this.selectedRunMode = 'experimental';
       this.selectedTurns = GAME.DEFAULT_TURNS;
       this.selectedPracticePlay = 'random';
       this.selectedPracticeCoverage = 'auto';
@@ -244,7 +243,7 @@
         routeLinesMode: 'always',
         coverageColorsMode: 'on',
         superDefender: 'off',
-        runMode: 'standard',
+        runMode: 'experimental',
         jukeDismissLockoutUntil: 0,
         practicePlay: 'random',
         practiceCoverage: 'auto',
@@ -332,7 +331,6 @@
       this._selectRouteLines('always');
       this._selectCoverageColors('on');
       this._selectSuperDef('off');
-      this._selectRunMode(this._loadRunModePref(), false);
       this._selectPlayCallMode(this.callOwnPlays ? 'manual' : 'auto', false);
       if (this.menuVersionEl && GAME.VERSION) {
         this.menuVersionEl.textContent = `v${GAME.VERSION}`;
@@ -511,12 +509,6 @@
         });
       });
 
-      this.runModeButtons.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this._selectRunMode(btn.dataset.runmode);
-        });
-      });
-
       this.playCallModeButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
           this._selectPlayCallMode(btn.dataset.playcall, true);
@@ -655,6 +647,16 @@
         this._startSession();
       });
 
+      if (this.openOnlineMatchBtn) {
+        this.openOnlineMatchBtn.addEventListener('click', () => {
+          if (global.QBOnlineMatch) {
+            if (!global.qbOnlineMatch) {
+              global.qbOnlineMatch = new global.QBOnlineMatch.OnlineMatchController();
+            }
+            global.qbOnlineMatch.open(null);
+          }
+        });
+      }
       if (this.openCheerBtn && this.cheerMinigame) {
         this.openCheerBtn.addEventListener('click', () => {
           this.menuOverlayEl.classList.add('hidden');
@@ -991,9 +993,6 @@
       }
       if (this.selectedSuperDef !== 'off' && SUPER_DEFENDERS.MODES[this.selectedSuperDef]) {
         active.push(SUPER_DEFENDERS.MODES[this.selectedSuperDef].label);
-      }
-      if (this.selectedRunMode !== 'standard' && RUN_MODES[this.selectedRunMode]) {
-        active.push(`RUN: ${RUN_MODES[this.selectedRunMode].label}`);
       }
       if (active.length === 0) {
         this.playOptionsSummaryEl.classList.add('hidden');
@@ -3696,7 +3695,7 @@
       this.state.run = {
         isScramble,
         isTwoPt,
-        isExperimental: this.state.runMode === 'experimental',
+        isExperimental: true,
         downRunKey,
         stage: 'GAP_SELECT', // 'GAP_SELECT' | 'TIMING' | 'JUKE_TIMING' | 'RUN_OUT'
         rb,
@@ -4938,9 +4937,85 @@
         this.state.runStreak = Math.max(0, this.state.runStreak - 1);
       }
 
+      const prePlayYardLine = Math.round(this.state.yardLine || 25);
+      const prePlayDownDist = this.state.downDistanceText || '';
+
       // Full Game mode: football rules, 20s runoff outside 2:00, hurry-up under 2:00, timeouts, PAT/2-pt, turnovers
       if (this.state.mode === 'full' && this.state.full) {
         this._resolveFullTurn(result);
+      }
+
+      // Notify Online Same-Game Multiplayer after every play (compact last-play replay + drive log)
+      if (
+        this.state.seasonContext &&
+        typeof this.state.seasonContext.onPlayComplete === 'function'
+      ) {
+        const samplePoints = (arr, maxPts = 16) => {
+          if (!Array.isArray(arr) || arr.length === 0) return [];
+          if (arr.length <= maxPts) return arr;
+          const out = [];
+          for (let i = 0; i < maxPts; i++) {
+            const idx = Math.round((i / (maxPts - 1)) * (arr.length - 1));
+            out.push(arr[idx]);
+          }
+          return out;
+        };
+        const ballPath =
+          this.state.ball && Array.isArray(this.state.ball.trail)
+            ? samplePoints(this.state.ball.trail, 16).map((p) => ({
+                x: Math.round(p.x * 10) / 10,
+                y: Math.round(p.y * 10) / 10,
+                z: Math.round((p.z || 0) * 10) / 10,
+              }))
+            : [];
+        const runPath =
+          this.state.run && this.state.run.rb && Array.isArray(this.state.run.rb.trail)
+            ? samplePoints(this.state.run.rb.trail, 16).map((p) => ({
+                x: Math.round(p.x * 10) / 10,
+                y: Math.round(p.y * 10) / 10,
+              }))
+            : [];
+        const f = this.state.full;
+        const rawYds = result.breakdown && Number.isFinite(result.breakdown.yards)
+          ? Math.round(result.breakdown.yards)
+          : 0;
+        const lastPlay = {
+          type: result.type,
+          label: result.label || result.type,
+          yards: rawYds,
+          isTouchdown: Boolean(result.isTouchdown),
+          playName: this.state.playName || '',
+          downDist: prePlayDownDist,
+          startYardLine: prePlayYardLine,
+          endYardLine: clamp(prePlayYardLine + rawYds, 1, 100),
+          qb: { x: Math.round(this.qb.x * 10) / 10, y: Math.round(this.qb.y * 10) / 10 },
+          impactPoint: result.impactPoint
+            ? {
+                x: Math.round(result.impactPoint.x * 10) / 10,
+                y: Math.round(result.impactPoint.y * 10) / 10,
+              }
+            : null,
+          callouts: Array.isArray(result.callouts) ? result.callouts.slice(0, 2) : [],
+          ballPath,
+          runPath,
+          receivers: (this.state.receivers || []).map((w) => ({
+            x: Math.round(w.x * 10) / 10,
+            y: Math.round(w.y * 10) / 10,
+          })),
+          defenders: (this.state.defenders || []).slice(0, 7).map((d) => ({
+            x: Math.round(d.x * 10) / 10,
+            y: Math.round(d.y * 10) / 10,
+          })),
+          quarter: f ? f.quarter : 1,
+          clockSec: f ? Math.round(f.clockSec) : 0,
+          playerScore: f ? f.playerScore : 0,
+          cpuScore: f ? f.cpuScore : 0,
+        };
+        try {
+          this.state.seasonContext.onPlayComplete(lastPlay, this._buildFullGameSnapshot());
+        } catch (_e) {
+          // Never interrupt gameplay for async sync errors
+        }
       }
 
       // 2-Minute Drill clock, 4-down/10-yard & moving-LOS management
@@ -6413,6 +6488,13 @@
     // FULL GAME MODE ENGINE (v2.0)
     // =========================================================================
 
+    startOnlineDrive(onlineCtx, snap) {
+      if (!onlineCtx || !snap) return;
+      this.state.seasonContext = onlineCtx;
+      this.state.seasonTheme = onlineCtx.theme || null;
+      this._restoreFullGameFromSnapshot(snap);
+    }
+
     startSeasonGame(seasonCtx) {
       if (!seasonCtx) return;
       this._startingSeasonGame = true;
@@ -6587,7 +6669,7 @@
       this.state.routeLinesMode = snap.routeLinesMode || 'always';
       this.state.coverageColorsMode = snap.coverageColorsMode || 'on';
       this.state.superDefender = snap.superDefender || 'off';
-      this.state.runMode = snap.runMode || 'standard';
+      this.state.runMode = 'experimental';
       this.state.downRunHistory = snap.downRunHistory
         ? {
             1: Array.isArray(snap.downRunHistory[1]) ? snap.downRunHistory[1].slice(-6) : [],
@@ -7923,6 +8005,30 @@
       f.awaitingAction = 'cpu_drive';
       f.cpuStartYard = clamp(Math.round(startYardLine), 1, 99);
       f.clockRunning = false;
+
+      // Same-Game Async Online Multiplayer: hand possession over to the opponent instead of CPU sim
+      if (
+        this.state.seasonContext &&
+        typeof this.state.seasonContext.onPossessionEnd === 'function'
+      ) {
+        const onlineCtx = this.state.seasonContext;
+        const handoffSnap = this._buildFullGameSnapshot();
+        this.state.seasonContext = null;
+        this.state.seasonTheme = null;
+        this.state.phase = 'MENU';
+        if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+        if (this.decisionOverlayEl) this.decisionOverlayEl.classList.add('hidden');
+        if (this.playCallOverlayEl) this.playCallOverlayEl.classList.add('hidden');
+        if (this.hudMenuBtn) this.hudMenuBtn.classList.add('hidden');
+        if (this.hudAudibleBtn) this.hudAudibleBtn.classList.add('hidden');
+        if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
+        onlineCtx.onPossessionEnd({
+          nextStartYard: f.cpuStartYard,
+          snapshot: handoffSnap,
+        });
+        return;
+      }
+
       this._saveFullGame();
 
       const sim = global.QBFullGame.simulateCpuDrive({

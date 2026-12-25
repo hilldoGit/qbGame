@@ -3982,3 +3982,752 @@ body {
     padding: 13px 11px;
   }
 }
+
+/* =========================================================================
+   Online Shared League Hub (Phase 2)
+   ========================================================================= */
+.online-entry-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.22), rgba(15, 23, 42, 0.6));
+}
+
+.online-entry-title {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #38bdf8;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.online-entry-sub {
+  margin-top: 4px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.78);
+  line-height: 1.4;
+}
+
+.online-top-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.online-action-bar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.online-alert {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.online-alert.error {
+  border-color: rgba(239, 68, 68, 0.75);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fecaca;
+}
+
+.online-alert.info {
+  border-color: rgba(34, 197, 94, 0.7);
+  background: rgba(34, 197, 94, 0.14);
+  color: #bbf7d0;
+}
+
+.online-alert.loading {
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(56, 189, 248, 0.12);
+  color: #bae6fd;
+}
+
+.online-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.online-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.online-input {
+  width: 100%;
+  padding: 9px 10px;
+  background: #0a0a0a;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  font-size: 13px;
+  font-weight: 700;
+  box-sizing: border-box;
+}
+
+.online-input:focus {
+  outline: none;
+  border-color: #38bdf8;
+}
+
+.online-join-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.online-code-input {
+  flex: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 15px;
+}
+
+.online-subhead {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.65);
+  margin: 12px 0 8px;
+}
+
+.online-team-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.online-team-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.online-team-btn.active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.online-team-btn.taken {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.online-team-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.online-team-owner {
+  font-size: 10px;
+  color: #facc15;
+}
+
+.online-preview-box {
+  padding: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.online-preview-title {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.online-preview-sub {
+  margin-top: 4px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.online-code-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.1);
+}
+
+.online-code-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.online-code-big {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  color: #facc15;
+  margin-top: 2px;
+}
+
+.online-member-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.online-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.online-member-row.compact {
+  padding: 7px 10px;
+}
+
+.online-member-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.online-member-name {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.online-member-team {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.online-wait-note {
+  font-size: 12px;
+  color: #bae6fd;
+  padding: 10px 12px;
+  border: 1px dashed rgba(56, 189, 248, 0.45);
+  width: 100%;
+  text-align: center;
+}
+
+.online-matchup-card {
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: center;
+}
+
+.online-matchup-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #38bdf8;
+  margin-bottom: 12px;
+}
+
+.online-matchup-teams {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.online-matchup-side {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.online-matchup-name {
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.online-matchup-meta {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.7);
+  letter-spacing: 0.06em;
+}
+
+.online-matchup-vs {
+  font-size: 16px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.online-matchup-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.online-final-banner {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #facc15;
+  padding: 8px 14px;
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  background: rgba(250, 204, 21, 0.1);
+}
+
+.online-commish-bar {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.4);
+  background: rgba(250, 204, 21, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.online-commish-note {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.online-standings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.online-div-block {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.online-div-title {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #38bdf8;
+  margin-bottom: 6px;
+}
+
+.online-stand-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.online-stand-table th,
+.online-stand-table td {
+  padding: 5px 4px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.online-stand-table th {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.online-human-row {
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.online-stand-team {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.online-owner-tag {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 5px;
+  background: rgba(250, 204, 21, 0.2);
+  color: #facc15;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.online-week-bar {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.online-wk-pill {
+  padding: 5px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+}
+
+.online-wk-pill.active {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+}
+
+.online-sched-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.online-sched-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.online-sched-card.h2h {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.07);
+}
+
+.online-sched-team {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.online-sched-team.right {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.online-sched-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 82px;
+}
+
+.online-sched-score {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.online-h2h-tag {
+  font-size: 9px;
+  font-weight: 900;
+  color: #facc15;
+  letter-spacing: 0.1em;
+}
+
+@media (max-width: 640px) {
+  .online-entry-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .online-form-grid,
+  .online-team-grid,
+  .online-standings-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .online-join-row {
+    flex-direction: column;
+  }
+}
+
+/* =========================================================================
+   Online Async Snake Draft Room (Phase 3a)
+   ========================================================================= */
+.online-clock-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.1);
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.online-clock-banner.my-turn {
+  border-color: rgba(34, 197, 94, 0.85);
+  background: rgba(34, 197, 94, 0.16);
+}
+
+.online-clock-kicker {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #38bdf8;
+}
+
+.online-clock-banner.my-turn .online-clock-kicker {
+  color: #4ade80;
+}
+
+.online-clock-who {
+  font-size: 14px;
+  font-weight: 900;
+  margin-top: 2px;
+}
+
+.online-draft-reveal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.12);
+  font-size: 12px;
+}
+
+.online-draft-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.online-draft-pos {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.04);
+  color: #ffffff;
+}
+
+.online-draft-pos.pickable {
+  cursor: pointer;
+  border-color: rgba(34, 197, 94, 0.65);
+  background: rgba(34, 197, 94, 0.1);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.online-draft-pos.pickable:hover {
+  background: rgba(34, 197, 94, 0.22);
+  transform: translateY(-1px);
+}
+
+.online-draft-pos.locked {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.online-draft-pos.drafted {
+  border-color: rgba(250, 204, 21, 0.45);
+  background: rgba(250, 204, 21, 0.07);
+}
+
+.online-draft-pos-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.online-draft-pos-id {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.online-draft-pos-side {
+  font-size: 9px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 0.1em;
+}
+
+.online-draft-pos-label {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.online-draft-pos-meta {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.online-draft-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.online-draft-feed-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.online-draft-feed-row.human {
+  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.online-draft-pick-num {
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.55);
+  min-width: 28px;
+}
+
+.online-draft-feed-team {
+  font-weight: 800;
+  flex: 1;
+}
+
+.online-draft-feed-pos {
+  font-weight: 800;
+  color: #fde047;
+}
+
+@media (max-width: 640px) {
+  .online-draft-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* =========================================================================
+   Same-Game Async Online Match Room (v4.0)
+   ========================================================================= */
+.online-match-menu-btn {
+  border-color: rgba(56, 189, 248, 0.65) !important;
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.24), rgba(15, 23, 42, 0.65)) !important;
+}
+
+.online-match-menu-btn .season-menu-btn-title {
+  color: #38bdf8;
+}
+
+.online-scoreboard-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.online-sb-side {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.online-sb-side.has-ball {
+  border-color: rgba(34, 197, 94, 0.7);
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.online-sb-name {
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.online-sb-sub {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.online-sb-score {
+  font-size: 24px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.online-replay-card {
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(0, 0, 0, 0.5);
+  padding: 12px;
+}
+
+.online-replay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.online-replay-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #38bdf8;
+}
+
+.online-replay-title {
+  font-size: 13px;
+  font-weight: 900;
+  margin-top: 2px;
+}
+
+.online-replay-canvas {
+  width: 100%;
+  height: 220px;
+  display: block;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: #07110a;
+}
+
+@media (max-width: 640px) {
+  .online-scoreboard-strip {
+    grid-template-columns: 1fr;
+  }
+}
