@@ -1285,11 +1285,11 @@
         ctx.lineWidth = 1.5;
         ctx.strokeRect(barX - cardPadX, cardTop, barW + cardPadX * 2, cardH);
 
-        // Header showing box read (OPEN LANE! / BALANCED BOX / STACKED BOX!)
+        // Header showing box read (OPEN LANE! / BALANCED BOX / STACKED BOX! / RUN KEYED!)
         const boxColor =
           run.boxLabel === 'OPEN LANE!'
             ? '#22c55e'
-            : run.boxLabel === 'STACKED BOX!'
+            : run.boxLabel && (run.boxLabel.includes('STACKED') || run.boxLabel.includes('KEYED'))
             ? '#ef4444'
             : '#eab308';
         ctx.font = `900 ${isCompact ? 12 : 14}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
@@ -1349,24 +1349,33 @@
       }
 
       if (run.stage === 'JUKE_TIMING') {
-        // Experimental Juke Meter (1x back-and-forth, shifting green zone, up to 5 attempts)
-        const barW = Math.min(360, this.cssWidth - 36);
+        // Experimental Juke Meter (1x back-and-forth, shifting green zone, random bar angle & start side)
+        const angle = typeof run.jukeBarAngle === 'number' ? run.jukeBarAngle : 0;
+        const barW = Math.min(280, this.cssWidth - 64, Math.max(150, this.cssHeight * 0.36));
         const barH = isCompact ? 26 : 30;
-        const barX = cx - barW / 2;
-        const barY = this.cssHeight - (isCompact ? 84 : 104);
         const isFinalJuke = run.jukeAttempt >= run.jukeMax;
+        const accentStroke = isFinalJuke ? 'rgba(34, 197, 94, 0.85)' : 'rgba(56, 189, 248, 0.78)';
+
+        // Compute exact vertical half-extent of the rotated bar so it never clips header or bottom
+        const rotHalfH =
+          (Math.abs(Math.sin(angle)) * (barW + 18) + Math.abs(Math.cos(angle)) * (barH + 18)) * 0.5;
+        const bottomPromptY = this.cssHeight - (isCompact ? 26 : 32);
+        const barCenterY = Math.max(
+          92 + rotHalfH,
+          Math.min(bottomPromptY - 26 - rotHalfH, this.cssHeight * 0.62)
+        );
+        const headerCardW = Math.min(340, this.cssWidth - 28);
+        const headerCardH = 48;
+        const headerCardTop = Math.max(12, barCenterY - rotHalfH - headerCardH - 12);
 
         ctx.save();
-        const cardPadX = 16;
-        const cardTop = barY - 56;
-        const cardH = barH + 84;
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
-        ctx.fillRect(barX - cardPadX, cardTop, barW + cardPadX * 2, cardH);
-        ctx.strokeStyle = isFinalJuke ? 'rgba(34, 197, 94, 0.82)' : 'rgba(56, 189, 248, 0.72)';
-        ctx.lineWidth = 1.8;
-        ctx.strokeRect(barX - cardPadX, cardTop, barW + cardPadX * 2, cardH);
+        // Unrotated header card (Title + 5 progress pips)
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.86)';
+        ctx.fillRect(cx - headerCardW / 2, headerCardTop, headerCardW, headerCardH);
+        ctx.strokeStyle = accentStroke;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(cx - headerCardW / 2, headerCardTop, headerCardW, headerCardH);
 
-        // Header
         ctx.font = `900 ${isCompact ? 12 : 14}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -1374,13 +1383,13 @@
         const headerText = isFinalJuke
           ? `JUKE ${run.jukeAttempt} / ${run.jukeMax}  •  BIG RUN CHANCE!`
           : `JUKE ${run.jukeAttempt} / ${run.jukeMax}  •  HIT GREEN TO KEEP GOING`;
-        ctx.fillText(headerText, cx, barY - 38, barW + cardPadX);
+        ctx.fillText(headerText, cx, headerCardTop + 16, headerCardW - 16);
 
         // 5 progress pips
         const totalPips = run.jukeMax || 5;
         const pipGap = 18;
         const pipsStartX = cx - ((totalPips - 1) * pipGap) / 2;
-        const pipY = barY - 17;
+        const pipY = headerCardTop + 36;
         for (let i = 0; i < totalPips; i++) {
           const px = pipsStartX + i * pipGap;
           const completed = i < run.jukeSuccesses;
@@ -1403,43 +1412,70 @@
           }
         }
 
+        // Rotated Juke Bar at (cx, barCenterY)
+        ctx.save();
+        ctx.translate(cx, barCenterY);
+        ctx.rotate(angle);
+
+        const halfW = barW / 2;
+        const halfH = barH / 2;
+
+        // Backing plate behind rotated bar
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.86)';
+        ctx.fillRect(-halfW - 9, -halfH - 9, barW + 18, barH + 18);
+        ctx.strokeStyle = accentStroke;
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(-halfW - 9, -halfH - 9, barW + 18, barH + 18);
+
         // Red base bar
         ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
-        ctx.fillRect(barX, barY, barW, barH);
+        ctx.fillRect(-halfW, -halfH, barW, barH);
 
         // Yellow caution zone
         const yLeft = Math.max(0, run.sweetSpot - run.yellowHalf);
         const yRight = Math.min(1, run.sweetSpot + run.yellowHalf);
         ctx.fillStyle = 'rgba(234, 179, 8, 0.82)';
-        ctx.fillRect(barX + yLeft * barW, barY, (yRight - yLeft) * barW, barH);
+        ctx.fillRect(-halfW + yLeft * barW, -halfH, (yRight - yLeft) * barW, barH);
 
         // Green shifting juke sweet spot
         const gLeft = Math.max(0, run.sweetSpot - run.greenHalf);
         const gRight = Math.min(1, run.sweetSpot + run.greenHalf);
         ctx.fillStyle = '#22c55e';
-        ctx.fillRect(barX + gLeft * barW, barY, (gRight - gLeft) * barW, barH);
+        ctx.fillRect(-halfW + gLeft * barW, -halfH, (gRight - gLeft) * barW, barH);
 
         // Bar border
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
         ctx.lineWidth = 1.6;
-        ctx.strokeRect(barX, barY, barW, barH);
+        ctx.strokeRect(-halfW, -halfH, barW, barH);
 
         // Sweeping cursor needle
-        const needleX = barX + run.meterPos * barW;
+        const needleX = -halfW + run.meterPos * barW;
         ctx.fillStyle = '#ffffff';
         ctx.shadowColor = '#ffffff';
         ctx.shadowBlur = 10;
-        ctx.fillRect(needleX - 3, barY - 5, 6, barH + 10);
+        ctx.fillRect(needleX - 3, -halfH - 5, 6, barH + 10);
         ctx.shadowBlur = 0;
 
-        // Bottom prompt
+        // Small directional triangle showing current sweep direction
+        const dir = run.meterDir >= 0 ? 1 : -1;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(needleX + dir * 10, 0);
+        ctx.lineTo(needleX + dir * 4, -5);
+        ctx.lineTo(needleX + dir * 4, 5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+
+        // Bottom prompt pill
+        const promptText = isCompact ? 'TAP ANYWHERE TO JUKE!' : 'CLICK OR PRESS SPACE TO JUKE!';
         ctx.font = `700 ${isCompact ? 10 : 12}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-        ctx.fillText(
-          isCompact ? 'TAP ANYWHERE TO JUKE!' : 'CLICK OR PRESS SPACE TO JUKE!',
-          cx,
-          barY + barH + 16
-        );
+        const promptW = ctx.measureText(promptText).width + 24;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
+        ctx.fillRect(cx - promptW / 2, bottomPromptY - 12, promptW, 24);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.fillText(promptText, cx, bottomPromptY);
         ctx.restore();
       }
     }

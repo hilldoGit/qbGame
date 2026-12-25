@@ -300,6 +300,7 @@
         run: null,
         shortPassStreak: 0,
         runStreak: 0,
+        downRunHistory: { 1: [], 2: [], 3: [], 4: [] },
         recentPlayTendencies: [],
         currentPlayDepth: 'medium',
         targetPoint: null,
@@ -330,7 +331,7 @@
       this._selectRouteLines('always');
       this._selectCoverageColors('on');
       this._selectSuperDef('off');
-      this._selectRunMode('standard');
+      this._selectRunMode(this._loadRunModePref(), false);
       this._selectPlayCallMode(this.callOwnPlays ? 'manual' : 'auto', false);
       if (this.menuVersionEl && GAME.VERSION) {
         this.menuVersionEl.textContent = `v${GAME.VERSION}`;
@@ -1046,9 +1047,16 @@
       this._updatePlayOptionsSummary();
     }
 
-    _selectRunMode(modeId) {
+    _selectRunMode(modeId, persist = true) {
       if (!RUN_MODES[modeId]) return;
       this.selectedRunMode = modeId;
+      if (persist) {
+        try {
+          global.localStorage.setItem('qbGame.runMode', modeId);
+        } catch (_e) {
+          // Ignore storage errors
+        }
+      }
       this.runModeButtons.forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.runmode === modeId);
       });
@@ -1056,6 +1064,15 @@
         this.runModeDescEl.textContent = RUN_MODES[modeId].description;
       }
       this._updatePlayOptionsSummary();
+    }
+
+    _loadRunModePref() {
+      try {
+        const saved = global.localStorage.getItem('qbGame.runMode');
+        return saved && RUN_MODES[saved] ? saved : 'standard';
+      } catch (_e) {
+        return 'standard';
+      }
     }
 
     _loadCallOwnPlaysPref() {
@@ -1861,6 +1878,7 @@
       this.state.turnScores = [];
       this.state.shortPassStreak = 0;
       this.state.runStreak = 0;
+      this.state.downRunHistory = { 1: [], 2: [], 3: [], 4: [] };
       this.state.recentPlayTendencies = [];
       this.state.rb = null;
       this.state.run = null;
@@ -2571,24 +2589,28 @@
 
           // Adaptive safety mindset:
           // - Default: 'deep' (trail deeper routes to prevent big plays)
-          // - 'run_box': run streak or short yardage brings a safety down into the box
+          // - 'run_box': run streak, down-specific run tendency, or short yardage brings a safety into the box
           // - 'jump_short': consecutive short passes bait a safety to jump underneath
           const isShortYardage =
             (this.state.mode === 'full' || this.state.mode === 'drill') &&
             this.state.yardsToGo <= 3;
+          const downRunKey = this._getDownRunKeyLevel(this.state.down);
           const wantBoxSafety =
             !practiceLock &&
             (this.state.runStreak >= 2 ||
+              downRunKey >= 0.8 ||
+              (downRunKey >= 0.35 && Math.random() < downRunKey) ||
               (isShortYardage && Math.random() < 0.72) ||
               (this.state.runStreak >= 1 && Math.random() < 0.35));
+          const wantTwoBoxSafeties = !practiceLock && downRunKey >= 0.85 && Math.random() < 0.6;
           const wantJumpShort =
             !practiceLock &&
             !wantBoxSafety &&
             this.state.shortPassStreak >= 2 &&
             Math.random() < (this.state.shortPassStreak >= 3 ? 0.72 : 0.50);
           const boxSafetyY = Math.max(
-            5.5,
-            Math.min(DEFENSE.ZONE_SAFETY_BOX_DEPTH_Y, playableTopY - 4.0)
+            5.0,
+            Math.min(DEFENSE.ZONE_SAFETY_BOX_DEPTH_Y - downRunKey * 1.1, playableTopY - 4.0)
           );
 
           if (numSafeties === 1) {
@@ -2622,7 +2644,7 @@
             const jumpIdx = wantJumpShort ? (Math.random() < 0.5 ? 0 : 1) : -1;
             safetyXs.forEach((sx, sIdx) => {
               const safetyMode =
-                sIdx === boxIdx
+                wantTwoBoxSafeties || sIdx === boxIdx
                   ? 'run_box'
                   : sIdx === jumpIdx
                   ? 'jump_short'
@@ -2659,6 +2681,7 @@
                     FIELD.WIDTH / 2 + (Math.random() - 0.5) * 1.6,
                     FIELD.WIDTH - 17.5 + (Math.random() - 0.5) * 1.8,
                   ];
+          const effectiveLbY = Math.max(2.6, lbBaseY - downRunKey * 1.4);
           for (let lIdx = 0; lIdx < numLbs; lIdx++) {
             defenders.push(
               new Defender({
@@ -2667,7 +2690,7 @@
                 role: 'lb',
                 behavior: 'zone',
                 startX: lbXs[lIdx % lbXs.length],
-                startY: lbBaseY + (Math.random() - 0.5) * 1.2,
+                startY: effectiveLbY + (Math.random() - 0.5) * 1.2,
               })
             );
           }
@@ -3456,6 +3479,7 @@
       ];
 
       // Evaluate real defensive box congestion per lane from live defender positions
+      const downRunKey = isScramble ? 0 : this._getDownRunKeyLevel(this.state.down);
       const lanes = laneDefs.map((ld) => {
         let load = 0;
         for (const def of this.state.defenders) {
@@ -3473,6 +3497,9 @@
           load += proxX * proxY * roleWeight;
         }
         if (this.state.isBlitz && ld.id === 'mid') load += 0.45;
+        if (downRunKey > 0 && this.state.difficulty !== 'no_defense') {
+          load += downRunKey * 0.85;
+        }
         load = Math.max(0, load + (Math.random() - 0.5) * 0.25);
         return { ...ld, load };
       });
@@ -3507,6 +3534,7 @@
       this.state.run = {
         isScramble,
         isExperimental: this.state.runMode === 'experimental',
+        downRunKey,
         stage: 'GAP_SELECT', // 'GAP_SELECT' | 'TIMING' | 'JUKE_TIMING' | 'RUN_OUT'
         rb,
         lanes,
@@ -3527,6 +3555,8 @@
         jukeSuccesses: 0,
         jukeHistory: [],
         lastJukeSweetSpot: null,
+        jukeBarAngle: 0,
+        lastJukeBarAngle: null,
         pendingJuke: false,
         jukeDir: Math.random() < 0.5 ? -1 : 1,
         outcome: null,
@@ -3562,7 +3592,16 @@
       const effectiveLoad = (lane.load + (timedOut ? 0.65 : 0)) * (isFourMinRun ? 0.8 : 1.0);
       const isLight = effectiveLoad < 1.05;
       const isStacked = effectiveLoad >= 2.25;
-      run.boxLabel = isLight ? 'OPEN LANE!' : isStacked ? 'STACKED BOX!' : 'BALANCED BOX';
+      run.boxLabel =
+        run.downRunKey >= 0.55 && isStacked
+          ? 'RUN KEYED! STACKED BOX!'
+          : isLight
+          ? 'OPEN LANE!'
+          : isStacked
+          ? 'STACKED BOX!'
+          : run.downRunKey >= 0.55
+          ? 'DEFENSE KEYING RUN!'
+          : 'BALANCED BOX';
 
       const loadWidthMult = (isLight ? 1.04 : isStacked ? 0.52 : 0.84) * (isFourMinRun ? 1.18 : 1.0);
       run.sweetSpot = 0.42 + Math.random() * 0.16;
@@ -3617,31 +3656,87 @@
         : FIELD.PLAYABLE_DEPTH;
 
       // Experimental Running Mode:
-      // Initial basic meter gets carrier past the first 2 yards (on GREEN/YELLOW),
-      // then triggers up to 5 shifting juke meters. RED is stuffed before 2 yards.
+      // Initial basic meter requires GREEN to burst past 2 yards and trigger up to 5 shifting juke meters.
+      // Both YELLOW and RED end the run without entering the juke phase.
       if (run.isExperimental) {
         run.initialTier = tier;
         const minX = FIELD.SIDELINE_INBOUND_PAD;
         const maxX = FIELD.WIDTH - FIELD.SIDELINE_INBOUND_PAD;
         const rb = run.rb;
+        const sRunMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
 
-        if (tier === 'RED') {
-          let rawRedYards;
-          if (diffId === 'no_defense') rawRedYards = randRange(0.5, 1.4);
-          else if (isLight) rawRedYards = randRange(0, 1.4);
-          else if (isStacked || this.state.isBlitz) rawRedYards = randRange(-3.5, 0);
-          else rawRedYards = randRange(-2, 0.5);
-          if (isScramble && diffId !== 'no_defense') rawRedYards -= 0.5;
-          const yardsGained = Math.min(1, Math.round(rawRedYards));
-          const endY = Math.max(-4.0, yardsGained);
-          const endX = clamp((rb.x + lane.x) * 0.5, minX + 1.5, maxX - 1.5);
-          const pts = [{ x: rb.x, y: rb.y }, { x: endX, y: endY }];
-          const totalLen = Math.hypot(endX - rb.x, endY - rb.y);
+        if (tier !== 'GREEN') {
+          let rawYards;
+          if (tier === 'YELLOW') {
+            if (diffId === 'no_defense') rawYards = randRange(3, 6);
+            else if (isLight) {
+              rawYards =
+                diffId === 'easy'
+                  ? randRange(2.5, 4.5)
+                  : diffId === 'medium'
+                  ? randRange(2, 4)
+                  : randRange(1.5, 3.5);
+            } else if (isStacked) {
+              rawYards = randRange(-0.5, 1.8);
+            } else {
+              rawYards =
+                diffId === 'easy'
+                  ? randRange(1.5, 3.5)
+                  : diffId === 'medium'
+                  ? randRange(1, 3)
+                  : randRange(0.5, 2.5);
+            }
+            if (isScramble && diffId !== 'no_defense') {
+              rawYards = rawYards > 0 ? rawYards * 0.86 : rawYards - 0.5;
+            }
+            if (!isScramble && this._isFourMinuteRunMode()) {
+              rawYards += randRange(1.0, 2.0);
+            }
+            if (sRunMod && rawYards > 0) {
+              rawYards *= isScramble ? sRunMod.qbScrambleSpeedMult : sRunMod.rbYardsMult;
+            }
+          } else {
+            if (diffId === 'no_defense') rawYards = randRange(0.5, 1.4);
+            else if (isLight) rawYards = randRange(0, 1.4);
+            else if (isStacked || this.state.isBlitz) rawYards = randRange(-3.5, 0);
+            else rawYards = randRange(-2, 0.5);
+            if (isScramble && diffId !== 'no_defense') rawYards -= 0.5;
+          }
 
-          const sRunMod = this.state.seasonContext ? this.state.seasonContext.userOffMod : null;
+          let yardsGained = tier === 'RED' ? Math.min(1, Math.round(rawYards)) : Math.round(rawYards);
+          let isTouchdown = false;
+          if (yardsGained >= goalLineY) {
+            yardsGained = Math.ceil(goalLineY);
+            isTouchdown = true;
+          }
+          const endY = isTouchdown ? goalLineY + 1.2 : Math.max(-4.0, yardsGained);
+          const endX = clamp(
+            tier === 'YELLOW' ? lane.x + (Math.random() - 0.5) * 2.0 : (rb.x + lane.x) * 0.5,
+            minX + 1.5,
+            maxX - 1.5
+          );
+          const outOfBounds =
+            !isTouchdown &&
+            (endX <= GAME.SIDELINE_CLOCK_STOP_YDS || endX >= FIELD.WIDTH - GAME.SIDELINE_CLOCK_STOP_YDS);
+          const midY = Math.max(rb.y + 1.0, Math.min(1.8, endY));
+          const pts =
+            endY <= 1.0
+              ? [{ x: rb.x, y: rb.y }, { x: endX, y: endY }]
+              : [
+                  { x: rb.x, y: rb.y },
+                  { x: lane.x, y: midY },
+                  { x: endX, y: endY },
+                ];
+          let totalLen = 0;
+          for (let i = 0; i < pts.length - 1; i++) {
+            totalLen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+          }
+
           const canFumble =
+            tier === 'RED' &&
             (isStacked || (isScramble && this.state.isBlitz)) &&
-            (this.state.difficulty === 'medium' || this.state.difficulty === 'hard');
+            (this.state.difficulty === 'medium' || this.state.difficulty === 'hard') &&
+            !isTouchdown;
           const baseFumbleProb = isScramble ? 0.12 : RPO.FUMBLE_RED_CHANCE;
           const fumbleMult = sRunMod
             ? isScramble
@@ -3656,22 +3751,26 @@
           run.pendingJuke = false;
           run.outcome = {
             yardsGained,
-            isTouchdown: false,
+            isTouchdown,
             isHugeBreakaway: false,
-            outOfBounds: false,
+            outOfBounds,
             fumble,
-            tier: 'RED',
+            tier,
             boxLabel: run.boxLabel,
             jukeSuccesses: 0,
             isExperimentalBigRun: false,
           };
           run.stage = 'RUN_OUT';
-          this.audio.playNegative(false);
+          if (tier === 'RED') {
+            this.audio.playNegative(false);
+          } else {
+            this.audio.playTick(false);
+          }
           this._updateHUD();
           return;
         }
 
-        // GREEN or YELLOW on initial meter: burst forward to 2 yards (or TD if goal line <= 2 yds)
+        // GREEN on initial meter: burst forward to 2 yards (or TD if goal line <= 2 yds)
         const triggerY = RPO.JUKE_TRIGGER_YDS;
         if (goalLineY <= triggerY) {
           const endY = goalLineY + 1.2;
@@ -3942,6 +4041,9 @@
       const initBonus = run.jukeAttempt === 1 && run.initialTier === 'GREEN' ? 1.15 : 1.0;
       const isFourMinRun = !run.isScramble && this._isFourMinuteRunMode();
       const fourMinMult = isFourMinRun ? 1.12 : 1.0;
+      const keyLevel = run.downRunKey || 0;
+      const keyWidthMult = 1.0 - keyLevel * 0.14;
+      const keySpeedMult = 1.0 + keyLevel * 0.08;
 
       // Move the green zone to a new spot on the bar every juke attempt
       let nextSpot = 0.16 + Math.random() * 0.68;
@@ -3957,11 +4059,26 @@
       }
       run.sweetSpot = nextSpot;
       run.lastJukeSweetSpot = nextSpot;
-      run.greenHalf = clamp(0.068 * diffWidth * attemptGreenMult * initBonus * fourMinMult, 0.020, 0.11);
-      run.yellowHalf = clamp(0.145 * diffWidth * attemptYellowMult * fourMinMult, 0.060, 0.22);
-      run.meterSpeed = RPO.JUKE_METER_BASE_SPEED * diffSpeed * attemptSpeedMult;
-      run.meterPos = 0.02;
-      run.meterDir = 1;
+      run.greenHalf = clamp(0.068 * diffWidth * attemptGreenMult * initBonus * fourMinMult * keyWidthMult, 0.020, 0.11);
+      run.yellowHalf = clamp(0.145 * diffWidth * attemptYellowMult * fourMinMult * keyWidthMult, 0.060, 0.22);
+      run.meterSpeed = RPO.JUKE_METER_BASE_SPEED * diffSpeed * attemptSpeedMult * keySpeedMult;
+
+      // Pick a fun random bar angle (-90° to +90°), noticeably different from the previous juke
+      let nextAngle = (Math.random() - 0.5) * Math.PI;
+      if (run.lastJukeBarAngle !== null) {
+        let tries = 0;
+        while (Math.abs(nextAngle - run.lastJukeBarAngle) < 0.48 && tries < 14) {
+          nextAngle = (Math.random() - 0.5) * Math.PI;
+          tries += 1;
+        }
+      }
+      run.jukeBarAngle = nextAngle;
+      run.lastJukeBarAngle = nextAngle;
+
+      // Randomly start the cursor from either end of the bar
+      const startFromEnd = Math.random() < 0.5;
+      run.meterPos = startFromEnd ? 0.98 : 0.02;
+      run.meterDir = startFromEnd ? -1 : 1;
       run.meterCycles = 0;
       run.timingReadyAt = performance.now() + 200;
 
@@ -4275,6 +4392,10 @@
           run.meterPos = 1.0;
           run.meterDir = -1;
           run.meterCycles += 1;
+          if (run.meterCycles >= 2) {
+            this._lockJukeTiming(true);
+            return;
+          }
         } else if (run.meterPos <= 0.0) {
           run.meterPos = 0.0;
           run.meterDir = 1;
@@ -4519,11 +4640,45 @@
       this.audio.playThrow(loftAmount);
     }
 
+    _getDownRunKeyLevel(down) {
+      if (this.state.mode !== 'full' && this.state.mode !== 'drill') return 0;
+      if (this.state.difficulty === 'no_defense') return 0;
+      const hist = this.state.downRunHistory && this.state.downRunHistory[down];
+      if (!Array.isArray(hist) || hist.length < 2) return 0;
+      const runs = hist.filter(Boolean).length;
+      const ratio = runs / hist.length;
+      if (runs >= 4 && ratio >= 0.80) return 1.0;
+      if (runs >= 3 && ratio >= 0.75) return 0.85;
+      if (hist.length === 2 && runs === 2) return 0.55;
+      if (runs >= 2 && ratio >= 0.60) return 0.40;
+      return 0;
+    }
+
     _resolveTurn(result) {
       this.state.phase = 'TURN_RESULT';
       this.state.yac = null;
       this.state.throwCharge = null;
       this.state.resultTimestamp = performance.now();
+
+      // Track per-down run tendency before Full Game / Drill advances the down
+      if (
+        (this.state.mode === 'full' || this.state.mode === 'drill') &&
+        result.type !== 'SPIKE' &&
+        result.type !== 'KNEEL'
+      ) {
+        const playDown = this.state.down;
+        if (!this.state.downRunHistory) {
+          this.state.downRunHistory = { 1: [], 2: [], 3: [], 4: [] };
+        }
+        if (Array.isArray(this.state.downRunHistory[playDown])) {
+          const isRbRun =
+            (result.type === 'RUN' || result.type === 'FUMBLE') && !result.isScramble;
+          this.state.downRunHistory[playDown].push(isRbRun);
+          if (this.state.downRunHistory[playDown].length > 6) {
+            this.state.downRunHistory[playDown].shift();
+          }
+        }
+      }
 
       // Track offensive tendencies for adaptive safety AI & front-defender anticipation
       if (!this.state.recentPlayTendencies) this.state.recentPlayTendencies = [];
@@ -6100,6 +6255,14 @@
         coverageColorsMode: this.state.coverageColorsMode,
         superDefender: this.state.superDefender,
         runMode: this.state.runMode,
+        downRunHistory: this.state.downRunHistory
+          ? {
+              1: (this.state.downRunHistory[1] || []).slice(-6),
+              2: (this.state.downRunHistory[2] || []).slice(-6),
+              3: (this.state.downRunHistory[3] || []).slice(-6),
+              4: (this.state.downRunHistory[4] || []).slice(-6),
+            }
+          : { 1: [], 2: [], 3: [], 4: [] },
         wind: { ...this.state.wind },
         yardLine: this.state.yardLine,
         down: this.state.down,
@@ -6178,6 +6341,14 @@
       this.state.coverageColorsMode = snap.coverageColorsMode || 'on';
       this.state.superDefender = snap.superDefender || 'off';
       this.state.runMode = snap.runMode || 'standard';
+      this.state.downRunHistory = snap.downRunHistory
+        ? {
+            1: Array.isArray(snap.downRunHistory[1]) ? snap.downRunHistory[1].slice(-6) : [],
+            2: Array.isArray(snap.downRunHistory[2]) ? snap.downRunHistory[2].slice(-6) : [],
+            3: Array.isArray(snap.downRunHistory[3]) ? snap.downRunHistory[3].slice(-6) : [],
+            4: Array.isArray(snap.downRunHistory[4]) ? snap.downRunHistory[4].slice(-6) : [],
+          }
+        : { 1: [], 2: [], 3: [], 4: [] };
       this.state.wind = snap.wind ? { ...snap.wind } : { mode: 'off', angle: 0, baseMph: 0, mph: 0, ax: 0, ay: 0 };
       this.state.yardLine = snap.yardLine ?? FULL_GAME.KICKOFF_YARD_LINE;
       this.state.down = snap.down ?? 1;
@@ -6383,6 +6554,7 @@
       this.state.audiblesRemaining = FULL_GAME.AUDIBLES_PER_PLAY;
       this.state.shortPassStreak = 0;
       this.state.runStreak = 0;
+      this.state.downRunHistory = { 1: [], 2: [], 3: [], 4: [] };
       this.state.recentPlayTendencies = [];
       this.qb.x = DEFAULT_QB.x;
       this.qb.y = DEFAULT_QB.y;
