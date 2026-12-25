@@ -583,6 +583,11 @@
           .single();
         if (error) throw error;
         this.activeMatch = data;
+        if (data && data.status === 'final') {
+          this.roomTab = 'stats';
+        } else if (this.roomTab === 'stats') {
+          this.roomTab = 'replay';
+        }
       } catch (err) {
         this.errorMsg = this._friendlyError(err);
       } finally {
@@ -830,6 +835,9 @@
         : [];
       let playNum = gs.playNumber || 0;
       let latestLastPlay = m.last_play || null;
+      let latestTurnScores = Array.isArray(gs[myTurnScoresKey]) ? gs[myTurnScoresKey].slice() : [];
+      let latestStats = gs[myStatsKey] ? { ...gs[myStatsKey] } : {};
+      let latestRunHist = gs[myRunHistKey] || { 1: [], 2: [], 3: [], 4: [] };
 
       const compactTurnScores = (arr) =>
         (Array.isArray(arr) ? arr : []).slice(-120).map((t) => ({
@@ -933,6 +941,10 @@
           currentDriveLog = currentDriveLog.slice(-15);
         }
 
+        latestTurnScores = compactTurnScores(liveSnap.turnScores);
+        if (liveSnap.stats) latestStats = { ...liveSnap.stats };
+        if (liveSnap.downRunHistory) latestRunHist = liveSnap.downRunHistory;
+
         const nextGs = {
           ...gs,
           quarter: liveSnap.quarter,
@@ -950,9 +962,9 @@
           yardsToGo: liveSnap.yardsToGo || 10,
           playNumber: playNum,
           midDrive: true,
-          [myTurnScoresKey]: compactTurnScores(liveSnap.turnScores),
-          [myStatsKey]: liveSnap.stats ? { ...liveSnap.stats } : gs[myStatsKey] || {},
-          [myRunHistKey]: liveSnap.downRunHistory || gs[myRunHistKey] || { 1: [], 2: [], 3: [], 4: [] },
+          [myTurnScoresKey]: latestTurnScores,
+          [myStatsKey]: latestStats,
+          [myRunHistKey]: latestRunHist,
         };
 
         const client = this.Supa.getClient();
@@ -1004,9 +1016,9 @@
             midDrive: false,
             [myTurnScoresKey]: snapshot.turnScores
               ? compactTurnScores(snapshot.turnScores)
-              : gs[myTurnScoresKey] || [],
-            [myStatsKey]: snapshot.stats ? { ...snapshot.stats } : gs[myStatsKey] || {},
-            [myRunHistKey]: snapshot.downRunHistory || gs[myRunHistKey] || { 1: [], 2: [], 3: [], 4: [] },
+              : latestTurnScores,
+            [myStatsKey]: snapshot.stats ? { ...snapshot.stats } : latestStats,
+            [myRunHistKey]: snapshot.downRunHistory || latestRunHist,
           };
 
           const client = this.Supa.getClient();
@@ -1038,6 +1050,9 @@
           }
 
           this.activeMatch = data;
+          if (isFinal) {
+            this.roomTab = 'stats';
+          }
           this._setStatus(isFinal ? 'Match complete! Final score saved.' : null);
         } catch (err) {
           this.errorMsg = this._friendlyError(err);
@@ -1908,6 +1923,87 @@
         })
         .join('');
 
+      const computeTeamBox = (turns, st) => {
+        const list = Array.isArray(turns) ? turns : [];
+        const s = st || {};
+        const passAtts = list.filter(
+          (t) => t.type === 'COMPLETE' || t.type === 'INCOMPLETE' || t.type === 'INTERCEPTION'
+        );
+        const comps = passAtts.filter((t) => t.type === 'COMPLETE');
+        const ints = list.filter((t) => t.type === 'INTERCEPTION').length;
+        const sacks = list.filter((t) => t.type === 'SACK').length;
+        const fumbles = list.filter((t) => t.type === 'FUMBLE').length;
+        const runs = list.filter((t) => t.type === 'RUN' || t.type === 'FUMBLE');
+        const passYds = Number.isFinite(s.playerPassYards)
+          ? Math.round(s.playerPassYards)
+          : Math.round(comps.reduce((acc, t) => acc + (t.yards || 0), 0));
+        const rushYds = Number.isFinite(s.playerRushYards)
+          ? Math.round(s.playerRushYards)
+          : Math.round(runs.reduce((acc, t) => acc + (t.yards || 0), 0));
+        const totalYds = passYds + rushYds;
+        const compPct = passAtts.length > 0 ? Math.round((comps.length / passAtts.length) * 100) : 0;
+        const rushAvg = runs.length > 0 ? (rushYds / runs.length).toFixed(1) : '0.0';
+        const passTds = Number.isFinite(s.playerPassTds)
+          ? s.playerPassTds
+          : comps.filter((t) => t.isTouchdown).length;
+        const rushTds = (s.playerRbTds || 0) + (s.playerQbRushTds || 0) || runs.filter((t) => t.isTouchdown).length;
+        return {
+          totalYds,
+          passYds,
+          rushYds,
+          comp: comps.length,
+          att: passAtts.length,
+          compPct,
+          passTds,
+          rushAtt: runs.length,
+          rushAvg,
+          rushTds,
+          turnovers: ints + fumbles,
+          ints,
+          fumbles,
+          sacks,
+          fgMade: s.playerFgMade || 0,
+          fgAtt: s.playerFgAtt || 0,
+          patMade: s.playerPatMade || 0,
+          patAtt: s.playerPatAtt || 0,
+        };
+      };
+
+      const hBox = computeTeamBox(gs.homeTurnScores, gs.homeStats);
+      const aBox = computeTeamBox(gs.awayTurnScores, gs.awayStats);
+
+      const statRow = (label, hText, aText, hNum, aNum, lowerBetter = false) => {
+        const hLead = hNum !== aNum && (lowerBetter ? hNum < aNum : hNum > aNum);
+        const aLead = hNum !== aNum && (lowerBetter ? aNum < hNum : aNum > hNum);
+        return `
+          <div class="online-stat-cmp-row">
+            <span class="online-stat-cmp-val left ${hLead ? 'lead' : ''}">${escapeHtml(hText)}</span>
+            <span class="online-stat-cmp-lbl">${escapeHtml(label)}</span>
+            <span class="online-stat-cmp-val right ${aLead ? 'lead' : ''}">${escapeHtml(aText)}</span>
+          </div>
+        `;
+      };
+
+      const statsPanel = `
+        <div class="online-stats-cmp-card">
+          <div class="online-stats-cmp-head">
+            <span>${escapeHtml(m.home_name)} (${homeT.abbr})</span>
+            <span class="online-stats-cmp-title">${m.status === 'final' ? 'FINAL TEAM STATS' : 'LIVE TEAM STATS'}</span>
+            <span>${awayT ? `${escapeHtml(m.away_name)} (${awayT.abbr})` : 'AWAY'}</span>
+          </div>
+          ${statRow('TOTAL YARDS', `${hBox.totalYds}`, `${aBox.totalYds}`, hBox.totalYds, aBox.totalYds)}
+          ${statRow('PASSING YDS', `${hBox.passYds}`, `${aBox.passYds}`, hBox.passYds, aBox.passYds)}
+          ${statRow('COMP / ATT', `${hBox.comp}/${hBox.att} (${hBox.compPct}%)`, `${aBox.comp}/${aBox.att} (${aBox.compPct}%)`, hBox.compPct, aBox.compPct)}
+          ${statRow('PASS TDs', `${hBox.passTds}`, `${aBox.passTds}`, hBox.passTds, aBox.passTds)}
+          ${statRow('RUSHING', `${hBox.rushAtt} ATT • ${hBox.rushYds} YDS`, `${aBox.rushAtt} ATT • ${aBox.rushYds} YDS`, hBox.rushYds, aBox.rushYds)}
+          ${statRow('RUSH AVG', `${hBox.rushAvg} YPC`, `${aBox.rushAvg} YPC`, Number(hBox.rushAvg), Number(aBox.rushAvg))}
+          ${statRow('RUSH TDs', `${hBox.rushTds}`, `${aBox.rushTds}`, hBox.rushTds, aBox.rushTds)}
+          ${statRow('TURNOVERS', `${hBox.turnovers} (${hBox.ints} INT, ${hBox.fumbles} FUM)`, `${aBox.turnovers} (${aBox.ints} INT, ${aBox.fumbles} FUM)`, hBox.turnovers, aBox.turnovers, true)}
+          ${statRow('SACKS TAKEN', `${hBox.sacks}`, `${aBox.sacks}`, hBox.sacks, aBox.sacks, true)}
+          ${statRow('FG / XP', `${hBox.fgMade}/${hBox.fgAtt} FG • ${hBox.patMade}/${hBox.patAtt} XP`, `${aBox.fgMade}/${aBox.fgAtt} FG • ${aBox.patMade}/${aBox.patAtt} XP`, hBox.fgMade * 3 + hBox.patMade, aBox.fgMade * 3 + aBox.patMade)}
+        </div>
+      `;
+
       const drivePanel = `
         ${driveHeaderHtml}
         <div class="online-draft-feed" style="max-height:260px;">
@@ -1975,10 +2071,11 @@
         ${this._bannerHtml()}
         ${actionHtml}
         <div class="season-tabs" style="margin-top:10px;">
-          <button class="season-tab ${this.roomTab === 'replay' ? 'active' : ''}" data-om-tab="replay">LAST PLAY REPLAY</button>
-          <button class="season-tab ${this.roomTab === 'drive' ? 'active' : ''}" data-om-tab="drive">DRIVE SUMMARY (${(m.drive_summary || []).length})</button>
+          <button class="season-tab ${this.roomTab === 'replay' ? 'active' : ''}" data-om-tab="replay">LAST PLAY</button>
+          <button class="season-tab ${this.roomTab === 'drive' ? 'active' : ''}" data-om-tab="drive">DRIVE (${(m.drive_summary || []).length})</button>
+          <button class="season-tab ${this.roomTab === 'stats' ? 'active' : ''}" data-om-tab="stats">TEAM STATS</button>
         </div>
-        ${this.roomTab === 'replay' ? replayPanel : drivePanel}
+        ${this.roomTab === 'replay' ? replayPanel : this.roomTab === 'drive' ? drivePanel : statsPanel}
       `;
 
       // Auto-render the static/animated last play preview when on replay tab
