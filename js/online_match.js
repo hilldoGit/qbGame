@@ -1675,6 +1675,7 @@
       const offenseName = gs.possession === 'home' ? m.home_name : m.away_name || 'Opponent';
 
       let actionHtml = '';
+      let defTimeoutHtml = '';
       if (m.status === 'waiting') {
         actionHtml = `
           <div class="online-code-banner">
@@ -1724,20 +1725,18 @@
             </div>
             <button class="season-btn" data-om-action="share-link">SHARE LINK (${escapeHtml(m.code)})</button>
           </div>
-          ${
-            isDefender
-              ? `
-                <div class="online-commish-bar" style="margin-top:8px;">
-                  <span class="online-commish-note">DEFENSIVE TIMEOUTS (${myToCount} LEFT): Stop the clock in end-game situations.</span>
-                  <div class="online-top-actions">
-                    <button class="season-btn ${myAutoToOn ? 'primary' : ''}" data-om-action="toggle-def-to" ${this.loading ? 'disabled' : ''}>USE TIMEOUTS: ${myAutoToOn ? 'ON' : 'OFF'}</button>
-                    <button class="season-btn" data-om-action="call-def-to-now" ${this.loading || myToCount <= 0 || toQueued ? 'disabled' : ''}>${toQueued ? 'TIMEOUT QUEUED' : `CALL TIMEOUT NOW (${myToCount})`}</button>
-                  </div>
-                </div>
-              `
-              : ''
-          }
         `;
+        if (isDefender) {
+          defTimeoutHtml = `
+            <div class="online-commish-bar" style="margin-top:10px;">
+              <span class="online-commish-note">DEFENSIVE TIMEOUTS (${myToCount} LEFT): Stop the clock in end-game situations.</span>
+              <div class="online-top-actions">
+                <button class="season-btn ${myAutoToOn ? 'primary' : ''}" data-om-action="toggle-def-to" ${this.loading ? 'disabled' : ''}>USE TIMEOUTS: ${myAutoToOn ? 'ON' : 'OFF'}</button>
+                <button class="season-btn" data-om-action="call-def-to-now" ${this.loading || myToCount <= 0 || toQueued ? 'disabled' : ''}>${toQueued ? 'TIMEOUT QUEUED' : `CALL TIMEOUT NOW (${myToCount})`}</button>
+              </div>
+            </div>
+          `;
+        }
       }
 
       const lp = m.last_play;
@@ -1819,6 +1818,7 @@
           <button class="season-tab ${this.roomTab === 'drive' ? 'active' : ''}" data-om-tab="drive">DRIVE SUMMARY (${(m.drive_summary || []).length})</button>
         </div>
         ${this.roomTab === 'replay' ? replayPanel : drivePanel}
+        ${defTimeoutHtml}
       `;
 
       // Auto-render the static/animated last play preview when on replay tab

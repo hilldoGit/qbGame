@@ -2275,7 +2275,9 @@ body {
   align-items: stretch;
   text-align: left;
   gap: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   padding: 16px 18px;
   position: relative;
 }
