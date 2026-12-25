@@ -14,7 +14,7 @@
   };
 
   const GAME = {
-    VERSION: '3.38',
+    VERSION: '3.39',
     DEFAULT_TURNS: 5,
     MIN_TURNS: 1,
     MAX_TURNS: 99,
@@ -347,6 +347,8 @@
     JUKE_METER_BASE_SPEED: 1.52,   // Experimental mode: base juke needle speed (1x back-and-forth)
     JUKE_BONUS_POINTS: 45,         // Bonus points per successful juke in Drill/Practice
     JUKE_DISMISS_LOCKOUT_MS: 650,  // Wait timer after dismissing a juke to avoid accidental next-window clicks
+    JUKE_FUMBLE_ZONE_WIDTH: 0.15,  // Experimental juke: 15% bar region where defender tries to strip the ball
+    JUKE_FUMBLE_ZONE_CHANCE: 0.10, // 10% chance of forced fumble if cursor stops in the fumble region
   };
 
   const DEFAULT_QB = {

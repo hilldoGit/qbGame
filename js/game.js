@@ -3717,6 +3717,7 @@
         lastJukeSweetSpot: null,
         jukeBarAngle: 0,
         lastJukeBarAngle: null,
+        fumbleZone: null,
         pendingJuke: false,
         jukeDir: Math.random() < 0.5 ? -1 : 1,
         outcome: null,
@@ -4243,6 +4244,21 @@
       run.yellowHalf = clamp(0.145 * diffWidth * attemptYellowMult * fourMinMult * keyWidthMult, 0.060, 0.22);
       run.meterSpeed = RPO.JUKE_METER_BASE_SPEED * diffSpeed * attemptSpeedMult * keySpeedMult;
 
+      // Place a 15% forced-fumble danger zone anywhere on the bar (can split yellow/green,
+      // while always leaving at least a hittable sliver of green uncovered)
+      const fWidth = RPO.JUKE_FUMBLE_ZONE_WIDTH || 0.15;
+      const gLeft = Math.max(0, run.sweetSpot - run.greenHalf);
+      const gRight = Math.min(1, run.sweetSpot + run.greenHalf);
+      const minGreenLeft = Math.min(0.022, (gRight - gLeft) * 0.45);
+      let fStart = Math.random() * (1 - fWidth);
+      for (let tries = 0; tries < 20; tries++) {
+        const fEnd = fStart + fWidth;
+        const overlap = Math.max(0, Math.min(gRight, fEnd) - Math.max(gLeft, fStart));
+        if ((gRight - gLeft) - overlap >= minGreenLeft) break;
+        fStart = Math.random() * (1 - fWidth);
+      }
+      run.fumbleZone = { start: fStart, end: fStart + fWidth };
+
       // Pick a fun random bar angle (-90° to +90°), noticeably different from the previous juke
       let nextAngle = (Math.random() - 0.5) * Math.PI;
       if (run.lastJukeBarAngle !== null) {
@@ -4271,14 +4287,21 @@
       if (!run || run.stage !== 'JUKE_TIMING') return;
 
       const lockoutMs = RPO.JUKE_DISMISS_LOCKOUT_MS || 650;
+      const inFumbleZone = Boolean(
+        !autoMiss &&
+          run.fumbleZone &&
+          run.meterPos >= run.fumbleZone.start &&
+          run.meterPos <= run.fumbleZone.end
+      );
       const dist = Math.abs(run.meterPos - run.sweetSpot);
-      const tier = autoMiss
-        ? 'RED'
-        : dist <= run.greenHalf
-        ? 'GREEN'
-        : dist <= run.yellowHalf
-        ? 'YELLOW'
-        : 'RED';
+      const tier =
+        autoMiss || inFumbleZone
+          ? 'RED'
+          : dist <= run.greenHalf
+          ? 'GREEN'
+          : dist <= run.yellowHalf
+          ? 'YELLOW'
+          : 'RED';
 
       run.timingTier = tier;
       run.jukeHistory.push(tier);
@@ -4480,6 +4503,16 @@
         yardsGained = Math.ceil(goalLineY);
         isTouchdown = true;
       }
+      const fumbleMult = sRunMod
+        ? isScramble
+          ? sRunMod.qbFumbleMult
+          : sRunMod.rbFumbleMult
+        : 1;
+      const fumble =
+        inFumbleZone &&
+        !isTouchdown &&
+        Math.random() < (RPO.JUKE_FUMBLE_ZONE_CHANCE || 0.10) * fumbleMult;
+
       const endX = clamp(rb.x + (Math.random() - 0.5) * 1.4, minX + 1.0, maxX - 1.0);
       const endY = isTouchdown ? goalLineY + 1.2 : Math.max(rb.y + 0.2, yardsGained);
       const outOfBounds =
@@ -4499,7 +4532,8 @@
         isTouchdown,
         isHugeBreakaway: false,
         outOfBounds,
-        fumble: false,
+        fumble,
+        fumbleCause: fumble ? 'FORCED FUMBLE!' : null,
         tier,
         boxLabel: run.boxLabel,
         jukeSuccesses: run.jukeSuccesses,
@@ -4507,7 +4541,15 @@
       };
       run.stage = 'RUN_OUT';
 
-      if (tier === 'RED') {
+      if (fumble) {
+        run.breakFx = { timer: 0.75, duration: 0.75, label: 'STRIPPED! FUMBLE!' };
+        this.audio.playNegative(true);
+        this._triggerFx({ shake: 5, flashColor: 'rgba(239, 68, 68, 0.30)' });
+      } else if (inFumbleZone) {
+        run.breakFx = { timer: 0.55, duration: 0.55, label: 'STRIP ATTEMPT!' };
+        this.audio.playNegative(false);
+        this._triggerFx({ shake: 2.5, flashColor: 'rgba(239, 68, 68, 0.18)' });
+      } else if (tier === 'RED') {
         this.audio.playNegative(false);
       } else {
         this.audio.playTick(false);
@@ -4677,6 +4719,7 @@
         isHugeBreakaway,
         outOfBounds,
         fumble,
+        fumbleCause = null,
         tier,
         boxLabel,
         jukeSuccesses = 0,
@@ -4692,7 +4735,7 @@
           points: SCORING.INTERCEPTION_PENALTY,
           impactPoint,
           breakdown: { yards: yardsGained },
-          callouts: ['STACKED BOX HIT!'],
+          callouts: [fumbleCause || 'STACKED BOX HIT!'],
         });
         return;
       }

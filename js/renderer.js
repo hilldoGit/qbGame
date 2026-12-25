@@ -1443,6 +1443,43 @@
         ctx.fillStyle = '#22c55e';
         ctx.fillRect(-halfW + gLeft * barW, -halfH, (gRight - gLeft) * barW, barH);
 
+        // Forced-fumble danger region (15% of bar, can interrupt yellow/green anywhere)
+        if (run.fumbleZone) {
+          const fX = -halfW + run.fumbleZone.start * barW;
+          const fW = (run.fumbleZone.end - run.fumbleZone.start) * barW;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(fX, -halfH, fW, barH);
+          ctx.clip();
+
+          // Deep crimson base
+          ctx.fillStyle = '#7f1d1d';
+          ctx.fillRect(fX, -halfH, fW, barH);
+
+          // Diagonal hazard stripes
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.78)';
+          ctx.lineWidth = 4;
+          for (let sx = fX - barH; sx < fX + fW + barH; sx += 10) {
+            ctx.beginPath();
+            ctx.moveTo(sx, -halfH);
+            ctx.lineTo(sx + barH, halfH);
+            ctx.stroke();
+          }
+
+          // Compact "FMB" tag centered in the danger zone
+          ctx.font = `900 ${isCompact ? 9 : 10}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#fef2f2';
+          ctx.fillText('FMB', fX + fW / 2, 0);
+          ctx.restore();
+
+          // Crisp danger border around the fumble zone
+          ctx.strokeStyle = '#fca5a5';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(fX, -halfH, fW, barH);
+        }
+
         // Bar border
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
         ctx.lineWidth = 1.6;
