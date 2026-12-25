@@ -26,24 +26,30 @@
     return `${m}:${r < 10 ? '0' : ''}${r}`;
   }
 
-  function formatSpot(yd) {
+  function formatSpot(yd, flipForDefense = false) {
     const y = Math.round(yd || 25);
     if (y >= 100) return 'END ZONE';
-    if (y <= 0) return 'OWN 1';
+    if (y <= 0) return flipForDefense ? 'OPP 1' : 'OWN 1';
     if (y === 50) return '50 YD';
-    if (y < 50) return `OWN ${y}`;
-    return `OPP ${100 - y}`;
+    if (y < 50) return `${flipForDefense ? 'OPP' : 'OWN'} ${y}`;
+    return `${flipForDefense ? 'OWN' : 'OPP'} ${100 - y}`;
   }
 
-  function formatPlayDescription(play) {
+  function formatPlayDescription(play, viewerRole = null) {
     if (!play) return '';
     const who = play.offenseName || 'Offense';
     const type = String(play.type || '').toUpperCase();
     const yds = Number.isFinite(play.yards) ? Math.round(play.yards) : 0;
     const absYds = Math.abs(yds);
     const ydWord = absYds === 1 ? 'yd' : 'yds';
-    const startSpot = formatSpot(play.startYardLine);
-    const endSpot = formatSpot(play.endYardLine);
+    const flip = Boolean(
+      viewerRole &&
+        viewerRole !== 'watcher' &&
+        play.offenseSide &&
+        viewerRole !== play.offenseSide
+    );
+    const startSpot = formatSpot(play.startYardLine, flip);
+    const endSpot = formatSpot(play.endYardLine, flip);
 
     if (type === 'COMPLETE') {
       const yac = Number.isFinite(play.yacYards) ? Math.round(play.yacYards) : 0;
@@ -859,9 +865,26 @@
         latestLastPlay = enrichedLastPlay;
         currentDriveLog.push({
           num: playNum,
+          offenseSide: role,
           downDist: lastPlay.downDist || '',
-          spot: formatSpot(lastPlay.startYardLine),
-          label: formatPlayDescription(enrichedLastPlay),
+          startYardLine: lastPlay.startYardLine,
+          endYardLine: lastPlay.endYardLine,
+          spot: formatSpot(lastPlay.startYardLine, false),
+          label: formatPlayDescription(enrichedLastPlay, null),
+          play: {
+            offenseName,
+            offenseSide: role,
+            type: lastPlay.type,
+            yards: lastPlay.yards || 0,
+            yacYards: lastPlay.yacYards || 0,
+            good: lastPlay.good,
+            kickYards: lastPlay.kickYards,
+            touchback: lastPlay.touchback,
+            isTouchdown: lastPlay.isTouchdown,
+            startYardLine: lastPlay.startYardLine,
+            endYardLine: lastPlay.endYardLine,
+            label: lastPlay.label,
+          },
           yards: lastPlay.yards || 0,
           clock: `Q${lastPlay.quarter || 1} ${formatClock(lastPlay.clockSec)}`,
         });
@@ -966,9 +989,7 @@
           }
 
           this.activeMatch = data;
-          this.statusMsg = isFinal
-            ? 'Match complete! Final score saved.'
-            : 'Drive complete! Game paused until your opponent returns.';
+          this._setStatus(isFinal ? 'Match complete! Final score saved.' : null);
         } catch (err) {
           this.errorMsg = this._friendlyError(err);
           this.statusMsg = null;
@@ -1023,7 +1044,7 @@
     // =========================================================================
     // LAST-PLAY ANIMATED MINI-FIELD REPLAY (Canvas)
     // =========================================================================
-    _playLastPlayReplay(play) {
+    _playLastPlayReplay(play, viewerRole = null) {
       if (!play) return;
       const canvas = this.rootEl && this.rootEl.querySelector('#online-replay-canvas');
       if (!canvas) return;
@@ -1299,7 +1320,7 @@
         ctx.textBaseline = 'middle';
         ctx.fillStyle = isNegativePlay ? '#fecaca' : isBigPositive ? '#bbf7d0' : '#ffffff';
         ctx.fillText(
-          formatPlayDescription(play),
+          formatPlayDescription(play, viewerRole),
           cssW / 2,
           23,
           cssW - 44
@@ -1651,6 +1672,8 @@
     _syncTopHud(m) {
       if (!m) return;
       const gs = m.game_state || {};
+      const role = this._getMyRole(m);
+      const isDefViewer = role !== 'watcher' && role !== gs.possession;
       const homeT = this.League.getTeam(m.home_team_id);
       const awayT = m.away_team_id ? this.League.getTeam(m.away_team_id) : null;
       const turnEl = document.getElementById('hud-turn');
@@ -1664,7 +1687,7 @@
             ? 'FINAL'
             : m.status === 'waiting'
             ? 'WAITING FOR P2'
-            : `${ord(gs.down || 1)} & ${gs.yardsToGo || 10} • ${formatSpot(gs.yardLine)}`;
+            : `${ord(gs.down || 1)} & ${gs.yardsToGo || 10} • ${formatSpot(gs.yardLine, isDefViewer)}`;
       }
       if (clockEl) {
         clockEl.classList.remove('hidden');
@@ -1695,6 +1718,8 @@
 
       const role = this._getMyRole(m);
       const gs = m.game_state || {};
+      const isDefViewer = role !== 'watcher' && role !== gs.possession;
+      const viewerSpot = formatSpot(gs.yardLine, isDefViewer);
       this._syncTopHud(m);
       const homeT = this.League.getTeam(m.home_team_id);
       const awayT = m.away_team_id ? this.League.getTeam(m.away_team_id) : null;
@@ -1728,7 +1753,7 @@
         actionHtml = `
           <div class="online-clock-banner my-turn">
             <div>
-              <div class="online-clock-kicker">IT'S YOUR POSSESSION! (${formatSpot(gs.yardLine)} • ${gs.down || 1}ST/DOWN &amp; ${gs.yardsToGo || 10})</div>
+              <div class="online-clock-kicker">IT'S YOUR POSSESSION! (${viewerSpot} • ${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10})</div>
               <div class="online-clock-who">${gs.midDrive ? 'Resume your paused drive!' : 'Take the field for your drive!'}</div>
             </div>
             <div class="online-top-actions">
@@ -1742,7 +1767,7 @@
           <div class="online-clock-banner">
             <div>
               <div class="online-clock-kicker">${role === 'watcher' ? '👁 WATCHING LIVE / ASYNC' : 'GAME PAUSED — WAITING FOR OPPONENT'}</div>
-              <div class="online-clock-who">${escapeHtml(offenseName)} — ${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} at ${formatSpot(gs.yardLine)}</div>
+              <div class="online-clock-who">${escapeHtml(offenseName)} — ${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} at ${viewerSpot}</div>
             </div>
             <button class="season-btn" data-om-action="share-link">SHARE LINK (${escapeHtml(m.code)})</button>
           </div>
@@ -1756,7 +1781,7 @@
             <div class="online-replay-head">
               <div>
                 <div class="online-replay-kicker">LAST PLAY • Q${lp.quarter || 1} ${formatClock(lp.clockSec)} • ${escapeHtml(lp.downDist || '')}</div>
-                <div class="online-replay-title">${escapeHtml(formatPlayDescription(lp))}</div>
+                <div class="online-replay-title">${escapeHtml(formatPlayDescription(lp, role))}</div>
               </div>
               <button class="season-btn primary" data-om-action="watch-replay">▶ WATCH LAST PLAY</button>
             </div>
@@ -1774,15 +1799,21 @@
       const driveRows = driveList
         .slice()
         .reverse()
-        .map(
-          (d) => `
+        .map((d) => {
+          const flipRow = Boolean(
+            role !== 'watcher' && d.offenseSide && role !== d.offenseSide
+          );
+          const rowSpot =
+            d.startYardLine != null ? formatSpot(d.startYardLine, flipRow) : d.spot || '';
+          const rowLabel = d.play ? formatPlayDescription(d.play, role) : d.label || '';
+          return `
             <div class="online-draft-feed-row">
               <span class="online-draft-pick-num">${escapeHtml(d.clock || '')}</span>
-              <span class="online-draft-feed-team">${escapeHtml(d.downDist || '')} (${escapeHtml(d.spot || '')}) — ${escapeHtml(d.label || '')}</span>
+              <span class="online-draft-feed-team">${escapeHtml(d.downDist || '')} (${escapeHtml(rowSpot)}) — ${escapeHtml(rowLabel)}</span>
               <span class="online-draft-feed-pos">${d.yards > 0 ? `+${d.yards}` : d.yards} YDS</span>
             </div>
-          `
-        )
+          `;
+        })
         .join('');
 
       const drivePanel = `
@@ -1804,14 +1835,14 @@
       const fieldStripHtml =
         m.status === 'active'
           ? `
-            <div class="online-field-strip" title="${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} at ${formatSpot(gs.yardLine)}">
-              <div class="online-fs-ez left">OWN</div>
+            <div class="online-field-strip" title="${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} at ${viewerSpot}">
+              <div class="online-fs-ez left">${isDefViewer ? 'OPP' : 'OWN'}</div>
               <div class="online-fs-turf">
                 <div class="online-fs-mid">50</div>
                 ${showFd ? `<div class="online-fs-fd" style="left:${fdPct}%;"></div>` : ''}
                 <div class="online-fs-ball" style="left:${ballPct}%;">🏈</div>
               </div>
-              <div class="online-fs-ez right">TD</div>
+              <div class="online-fs-ez right">${isDefViewer ? 'OWN' : 'TD'}</div>
             </div>
           `
           : '';
@@ -1836,7 +1867,7 @@
             </div>
             <div class="online-scorebug-clock">
               <div class="online-sb-qtr">${m.status === 'final' ? 'FINAL' : `Q${gs.quarter || 1} ${formatClock(gs.clockSec)}`}</div>
-              <div class="online-sb-down">${m.status === 'active' ? `${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} • ${formatSpot(gs.yardLine)}` : m.status.toUpperCase()}</div>
+              <div class="online-sb-down">${m.status === 'active' ? `${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} • ${viewerSpot}` : m.status.toUpperCase()}</div>
             </div>
             <div class="online-sb-side compact ${gs.possession === 'away' ? 'has-ball' : ''}">
               <div class="online-sb-score">${gs.awayScore || 0}</div>
@@ -1860,7 +1891,7 @@
 
       // Auto-render the static/animated last play preview when on replay tab
       if (this.roomTab === 'replay' && lp) {
-        requestAnimationFrame(() => this._playLastPlayReplay(lp));
+        requestAnimationFrame(() => this._playLastPlayReplay(lp, role));
       }
 
       this.rootEl.querySelectorAll('[data-om-tab]').forEach((btn) => {
@@ -1884,7 +1915,7 @@
           } else if (act === 'play-drive') {
             this._launchMyDrive();
           } else if (act === 'watch-replay') {
-            this._playLastPlayReplay(lp);
+            this._playLastPlayReplay(lp, role);
           } else if (act === 'rematch') {
             this._handleRematch();
           } else if (act === 'share-link') {
