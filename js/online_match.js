@@ -829,6 +829,10 @@
           ? 'player'
           : 'cpu';
 
+      const myTurnScoresKey = isHome ? 'homeTurnScores' : 'awayTurnScores';
+      const myStatsKey = isHome ? 'homeStats' : 'awayStats';
+      const myRunHistKey = isHome ? 'homeDownRunHistory' : 'awayDownRunHistory';
+
       // Start fresh drive summary if beginning a new possession
       let currentDriveLog = gs.midDrive && Array.isArray(m.drive_summary)
         ? m.drive_summary.slice(-14)
@@ -846,10 +850,6 @@
           isTouchdown: Boolean(t.isTouchdown),
           isScramble: Boolean(t.isScramble),
         }));
-
-      const myTurnScoresKey = isHome ? 'homeTurnScores' : 'awayTurnScores';
-      const myStatsKey = isHome ? 'homeStats' : 'awayStats';
-      const myRunHistKey = isHome ? 'homeDownRunHistory' : 'awayDownRunHistory';
 
       const snap = {
         difficulty: settings.difficulty || 'easy',
