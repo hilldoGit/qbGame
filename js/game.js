@@ -2373,9 +2373,12 @@
             }
           }
         } else {
-          // Roll coverage per receiver capped by both difficulty and remaining 11-man budget
+          // Roll coverage per receiver capped by both difficulty and remaining 11-man budget.
+          // On 2-point conversions, play single coverage on receivers so extra defenders stack the line.
           let redCount = 0;
-          const effectiveMaxRed = Math.min(diffConfig.maxRedPerPlay, maxDoublesByBudget);
+          const effectiveMaxRed = isTwoPt
+            ? 0
+            : Math.min(diffConfig.maxRedPerPlay, maxDoublesByBudget);
           const nonRedTotal =
             diffConfig.coverageProbs.yellow + diffConfig.coverageProbs.green;
           const fallbackYellowProb =
@@ -2555,7 +2558,11 @@
         if (leftoverSlots > 0) {
           let numSafeties = 0;
           let numLbs = 0;
-          if (leftoverSlots === 1) {
+          if (isTwoPt) {
+            // Goal-line 2-pt front: pack every leftover defender into the box at the line
+            numSafeties = 0;
+            numLbs = leftoverSlots;
+          } else if (leftoverSlots === 1) {
             // Single leftover player lines up as a middle-of-the-field safety
             numSafeties = 1;
           } else if (leftoverSlots === 2) {
@@ -2668,8 +2675,17 @@
             });
           }
 
-          const lbXs =
-            numLbs === 1
+          const lbXs = isTwoPt
+            ? Array.from({ length: numLbs }, (_, i) => {
+                const span = Math.min(20, Math.max(8, numLbs * 5.2));
+                const frac = numLbs === 1 ? 0.5 : i / (numLbs - 1);
+                return clamp(
+                  targetQbX - span / 2 + frac * span + (Math.random() - 0.5) * 0.9,
+                  8.0,
+                  FIELD.WIDTH - 8.0
+                );
+              })
+            : numLbs === 1
               ? [FIELD.WIDTH / 2 + (Math.random() - 0.5) * 4.0]
               : numLbs === 2
                 ? [
@@ -2681,7 +2697,9 @@
                     FIELD.WIDTH / 2 + (Math.random() - 0.5) * 1.6,
                     FIELD.WIDTH - 17.5 + (Math.random() - 0.5) * 1.8,
                   ];
-          const effectiveLbY = Math.max(2.6, lbBaseY - downRunKey * 1.4);
+          const effectiveLbY = isTwoPt
+            ? 2.1
+            : Math.max(2.6, lbBaseY - downRunKey * 1.4);
           for (let lIdx = 0; lIdx < numLbs; lIdx++) {
             defenders.push(
               new Defender({
@@ -2690,7 +2708,7 @@
                 role: 'lb',
                 behavior: 'zone',
                 startX: lbXs[lIdx % lbXs.length],
-                startY: effectiveLbY + (Math.random() - 0.5) * 1.2,
+                startY: effectiveLbY + (Math.random() - 0.5) * (isTwoPt ? 0.6 : 1.2),
               })
             );
           }
@@ -3479,6 +3497,9 @@
       ];
 
       // Evaluate real defensive box congestion per lane from live defender positions
+      const isTwoPt = Boolean(
+        this.state.mode === 'full' && this.state.full && this.state.full.isTwoPtAttempt
+      );
       const downRunKey = isScramble ? 0 : this._getDownRunKeyLevel(this.state.down);
       const lanes = laneDefs.map((ld) => {
         let load = 0;
@@ -3500,6 +3521,9 @@
         if (downRunKey > 0 && this.state.difficulty !== 'no_defense') {
           load += downRunKey * 0.85;
         }
+        if (isTwoPt && this.state.difficulty !== 'no_defense') {
+          load = Math.max(load + 1.65, 2.65);
+        }
         load = Math.max(0, load + (Math.random() - 0.5) * 0.25);
         return { ...ld, load };
       });
@@ -3510,7 +3534,7 @@
         y: -0.65,
         radius: 0.82,
       }));
-      const dOffsets = [-3.6, -1.2, 1.2, 3.6];
+      const dOffsets = isTwoPt ? [-5.2, -3.1, -1.0, 1.0, 3.1, 5.2] : [-3.6, -1.2, 1.2, 3.6];
       const dLine =
         this.state.difficulty === 'no_defense'
           ? []
@@ -3533,6 +3557,7 @@
 
       this.state.run = {
         isScramble,
+        isTwoPt,
         isExperimental: this.state.runMode === 'experimental',
         downRunKey,
         stage: 'GAP_SELECT', // 'GAP_SELECT' | 'TIMING' | 'JUKE_TIMING' | 'RUN_OUT'
@@ -3588,20 +3613,24 @@
         diffId === 'no_defense' ? 0.75 : diffId === 'easy' ? 0.90 : diffId === 'hard' ? 1.24 : 1.06;
 
       // Box density controls how forgiving the break-tackle timing window is
-      const isFourMinRun = !run.isScramble && this._isFourMinuteRunMode();
-      const effectiveLoad = (lane.load + (timedOut ? 0.65 : 0)) * (isFourMinRun ? 0.8 : 1.0);
+      const isFourMinRun = !run.isScramble && !run.isTwoPt && this._isFourMinuteRunMode();
+      const effectiveLoad = Math.max(
+        run.isTwoPt && diffId !== 'no_defense' ? 2.6 : 0,
+        (lane.load + (timedOut ? 0.65 : 0)) * (isFourMinRun ? 0.8 : 1.0)
+      );
       const isLight = effectiveLoad < 1.05;
       const isStacked = effectiveLoad >= 2.25;
-      run.boxLabel =
-        run.downRunKey >= 0.55 && isStacked
-          ? 'RUN KEYED! STACKED BOX!'
-          : isLight
-          ? 'OPEN LANE!'
-          : isStacked
-          ? 'STACKED BOX!'
-          : run.downRunKey >= 0.55
-          ? 'DEFENSE KEYING RUN!'
-          : 'BALANCED BOX';
+      run.boxLabel = run.isTwoPt
+        ? 'GOAL LINE STACKED!'
+        : run.downRunKey >= 0.55 && isStacked
+        ? 'RUN KEYED! STACKED BOX!'
+        : isLight
+        ? 'OPEN LANE!'
+        : isStacked
+        ? 'STACKED BOX!'
+        : run.downRunKey >= 0.55
+        ? 'DEFENSE KEYING RUN!'
+        : 'BALANCED BOX';
 
       const loadWidthMult = (isLight ? 1.04 : isStacked ? 0.52 : 0.84) * (isFourMinRun ? 1.18 : 1.0);
       run.sweetSpot = 0.42 + Math.random() * 0.16;
@@ -3704,6 +3733,9 @@
           }
 
           let yardsGained = tier === 'RED' ? Math.min(1, Math.round(rawYards)) : Math.round(rawYards);
+          if (run.isTwoPt && diffId !== 'no_defense') {
+            yardsGained = Math.min(1, yardsGained);
+          }
           let isTouchdown = false;
           if (yardsGained >= goalLineY) {
             yardsGained = Math.ceil(goalLineY);
@@ -3770,9 +3802,9 @@
           return;
         }
 
-        // GREEN on initial meter: burst forward to 2 yards (or TD if goal line <= 2 yds)
-        const triggerY = RPO.JUKE_TRIGGER_YDS;
-        if (goalLineY <= triggerY) {
+        // GREEN on initial meter: burst forward to 2 yards (or to the 1-yd line on a 2-pt conversion for a goal-line juke)
+        const triggerY = run.isTwoPt ? Math.min(1.0, goalLineY * 0.5) : RPO.JUKE_TRIGGER_YDS;
+        if (!run.isTwoPt && goalLineY <= triggerY) {
           const endY = goalLineY + 1.2;
           const endX = clamp(lane.x, minX + 1.5, maxX - 1.5);
           const midY = Math.max(rb.y + 1.0, Math.min(1.0, endY));
@@ -3936,6 +3968,19 @@
       }
 
       let yardsGained = Math.round(rawYards);
+      if (run.isTwoPt && diffId !== 'no_defense') {
+        if (tier === 'GREEN') {
+          const twoPtRoll =
+            diffId === 'easy'
+              ? randRange(1.2, 2.35)
+              : diffId === 'medium'
+              ? randRange(1.0, 2.15)
+              : randRange(0.85, 2.05);
+          yardsGained = Math.round(twoPtRoll);
+        } else {
+          yardsGained = Math.min(1, yardsGained);
+        }
+      }
       let isTouchdown = false;
       if (yardsGained >= goalLineY) {
         yardsGained = Math.ceil(goalLineY);
@@ -4041,7 +4086,7 @@
       const initBonus = run.jukeAttempt === 1 && run.initialTier === 'GREEN' ? 1.15 : 1.0;
       const isFourMinRun = !run.isScramble && this._isFourMinuteRunMode();
       const fourMinMult = isFourMinRun ? 1.12 : 1.0;
-      const keyLevel = run.downRunKey || 0;
+      const keyLevel = Math.max(run.downRunKey || 0, run.isTwoPt ? 0.75 : 0);
       const keyWidthMult = 1.0 - keyLevel * 0.14;
       const keySpeedMult = 1.0 + keyLevel * 0.08;
 
@@ -4292,6 +4337,9 @@
       // YELLOW or RED on juke meter: chain ends and carrier is tackled
       const extraYards = tier === 'YELLOW' ? randRange(0.7, 1.6) : randRange(0.0, 0.35);
       let yardsGained = Math.max(Math.round(currentY), Math.round(currentY + extraYards));
+      if (run.isTwoPt && diffId !== 'no_defense') {
+        yardsGained = Math.min(1, yardsGained);
+      }
       let isTouchdown = false;
       if (yardsGained >= goalLineY) {
         yardsGained = Math.ceil(goalLineY);
