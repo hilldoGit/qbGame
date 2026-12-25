@@ -1404,6 +1404,25 @@
       return html;
     }
 
+    async _handleRenameUser(newName) {
+      this.loading = true;
+      this.errorMsg = null;
+      this.statusMsg = null;
+      this.render();
+      try {
+        const clean = await this.Supa.renameOnlineUser(this.userId, newName);
+        this.createForm.displayName = clean;
+        this.joinForm.displayName = clean;
+        await this._loadMyMatches();
+        this.statusMsg = `Renamed online user to "${clean}" across all matches & leagues!`;
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+      } finally {
+        this.loading = false;
+        this.render();
+      }
+    }
+
     _renderHome() {
       const listHtml =
         this.myMatches.length === 0
@@ -1458,6 +1477,11 @@
         </div>
         ${this._bannerHtml()}
         <p class="season-intro">Play the same game asynchronously — pause anytime between drives, replay your opponent's last play, or share the code with watchers!</p>
+        <div class="online-profile-bar">
+          <span class="online-profile-label">ONLINE NAME:</span>
+          <input id="om-profile-name" class="online-input online-profile-input" type="text" maxlength="24" value="${escapeHtml(this._loadDisplayName())}" placeholder="Set your display name" />
+          <button class="season-btn" data-om-action="save-profile-name" ${this.loading ? 'disabled' : ''}>RENAME</button>
+        </div>
         <div class="online-action-bar">
           <button class="season-btn primary" data-om-action="go-create" ${this.loading ? 'disabled' : ''}>+ CREATE 1v1 MATCH</button>
           <button class="season-btn" data-om-action="go-join" ${this.loading ? 'disabled' : ''}>JOIN OR WATCH BY CODE</button>
@@ -1483,6 +1507,9 @@
             this.render();
           } else if (act === 'open-match') {
             this._openMatchById(btn.dataset.matchId);
+          } else if (act === 'save-profile-name') {
+            const inp = this.rootEl.querySelector('#om-profile-name');
+            this._handleRenameUser(inp ? inp.value : '');
           } else if (act === 'remove-match') {
             this._handleDeleteOrHideMatch(btn.dataset.matchId);
           }

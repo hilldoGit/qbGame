@@ -902,6 +902,25 @@
       return html;
     }
 
+    async _handleRenameUser(newName) {
+      this.loading = true;
+      this.errorMsg = null;
+      this.statusMsg = null;
+      this.render();
+      try {
+        const clean = await this.Supa.renameOnlineUser(this.userId, newName);
+        this.createForm.displayName = clean;
+        this.joinForm.displayName = clean;
+        await this._loadMyLeagues();
+        this.statusMsg = `Renamed online user to "${clean}" across all leagues & matches!`;
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+      } finally {
+        this.loading = false;
+        this.render();
+      }
+    }
+
     _renderHome() {
       const leaguesHtml =
         this.myLeagues.length === 0
@@ -950,6 +969,11 @@
           </div>
         </div>
         ${this._bannerHtml()}
+        <div class="online-profile-bar">
+          <span class="online-profile-label">ONLINE NAME:</span>
+          <input id="ol-profile-name" class="online-input online-profile-input" type="text" maxlength="24" value="${escapeHtml(this._loadDisplayName())}" placeholder="Set your display name" />
+          <button class="season-btn" data-ol-action="save-profile-name" ${this.loading ? 'disabled' : ''}>RENAME</button>
+        </div>
         <div class="online-action-bar">
           <button class="season-btn primary" data-ol-action="go-create" ${this.loading ? 'disabled' : ''}>+ CREATE LEAGUE</button>
           <button class="season-btn" data-ol-action="go-join" ${this.loading ? 'disabled' : ''}>JOIN WITH CODE</button>
@@ -978,6 +1002,9 @@
             this.render();
           } else if (act === 'open-league') {
             this._openLeague(btn.dataset.leagueId);
+          } else if (act === 'save-profile-name') {
+            const inp = this.rootEl.querySelector('#ol-profile-name');
+            this._handleRenameUser(inp ? inp.value : '');
           }
         });
       });
