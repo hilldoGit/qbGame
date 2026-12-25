@@ -113,12 +113,14 @@
       this.rootEl = document.getElementById('season-root');
       this.userId = null;
       this.view = 'home'; // home | create | join | room
+      this.homeTab = 'active'; // active | archived
       this.roomTab = 'replay'; // replay | drive
       this.loading = false;
       this.errorMsg = null;
       this.statusMsg = null;
 
       this.myMatches = [];
+      this.allLoadedMatches = [];
       this.activeMatch = null;
       this.pollTimer = null;
       this.replayRaf = null;
@@ -183,6 +185,16 @@
       try {
         const set = this._loadHiddenMatches();
         set.add(matchId);
+        global.localStorage.setItem('qbGame.hiddenMatches', JSON.stringify(Array.from(set).slice(-50)));
+      } catch (_e) {
+        // Ignore storage errors
+      }
+    }
+
+    _unhideMatchLocally(matchId) {
+      try {
+        const set = this._loadHiddenMatches();
+        set.delete(matchId);
         global.localStorage.setItem('qbGame.hiddenMatches', JSON.stringify(Array.from(set).slice(-50)));
       } catch (_e) {
         // Ignore storage errors
@@ -429,29 +441,45 @@
         .select('*')
         .or(`home_user_id.eq.${this.userId},away_user_id.eq.${this.userId}`)
         .order('updated_at', { ascending: false })
-        .limit(20);
+        .limit(30);
       if (error) throw error;
+      this.allLoadedMatches = data || [];
       const hidden = this._loadHiddenMatches();
-      this.myMatches = (data || []).filter((m) => !hidden.has(m.id));
+      this.myMatches = this.allLoadedMatches.filter((m) => !hidden.has(m.id));
     }
 
-    async _handleDeleteOrHideMatch(matchId) {
-      const match = this.myMatches.find((m) => m.id === matchId);
-      if (!match) return;
+    _handleArchiveMatch(matchId) {
+      this._hideMatchLocally(matchId);
+      const hidden = this._loadHiddenMatches();
+      this.myMatches = this.allLoadedMatches.filter((m) => !hidden.has(m.id));
+      this.confirmDeleteMatchId = null;
+      this._setStatus('Match archived (viewable in Archived tab for 24h).');
+      this.render();
+    }
+
+    _handleRestoreMatch(matchId) {
+      this._unhideMatchLocally(matchId);
+      const hidden = this._loadHiddenMatches();
+      this.myMatches = this.allLoadedMatches.filter((m) => !hidden.has(m.id));
+      this.confirmDeleteMatchId = null;
+      this._setStatus('Match restored to Active list!');
+      this.render();
+    }
+
+    async _handleDeleteMatchPermanently(matchId) {
+      const match = this.allLoadedMatches.find((m) => m.id === matchId);
+      if (!match || match.home_user_id !== this.userId) return;
       this.loading = true;
       this.errorMsg = null;
       this.render();
       try {
-        if (match.home_user_id === this.userId) {
-          const client = this.Supa.getClient();
-          const { error } = await client.from('online_matches').delete().eq('id', matchId);
-          if (error) throw error;
-        } else {
-          this._hideMatchLocally(matchId);
-        }
+        const client = this.Supa.getClient();
+        const { error } = await client.from('online_matches').delete().eq('id', matchId);
+        if (error) throw error;
+        this._unhideMatchLocally(matchId);
         await this._loadMyMatches();
         this.confirmDeleteMatchId = null;
-        this._setStatus('Match removed from your list.');
+        this._setStatus('Match permanently deleted.');
       } catch (err) {
         this.errorMsg = this._friendlyError(err);
       } finally {
@@ -803,6 +831,18 @@
       let playNum = gs.playNumber || 0;
       let latestLastPlay = m.last_play || null;
 
+      const compactTurnScores = (arr) =>
+        (Array.isArray(arr) ? arr : []).slice(-120).map((t) => ({
+          type: t.type,
+          yards: Math.round(t.yards || 0),
+          isTouchdown: Boolean(t.isTouchdown),
+          isScramble: Boolean(t.isScramble),
+        }));
+
+      const myTurnScoresKey = isHome ? 'homeTurnScores' : 'awayTurnScores';
+      const myStatsKey = isHome ? 'homeStats' : 'awayStats';
+      const myRunHistKey = isHome ? 'homeDownRunHistory' : 'awayDownRunHistory';
+
       const snap = {
         difficulty: settings.difficulty || 'easy',
         weatherMode: (settings.weather && settings.weather.mode) || 'off',
@@ -810,6 +850,7 @@
         coverageColorsMode: global.qbGame.selectedCoverageColors || 'on',
         superDefender: global.qbGame.selectedSuperDef || 'off',
         runMode: 'experimental',
+        downRunHistory: gs[myRunHistKey] || { 1: [], 2: [], 3: [], 4: [] },
         wind: settings.weather && settings.weather.mode && settings.weather.mode !== 'off'
           ? { mode: settings.weather.mode, angle: 0, baseMph: settings.weather.mph || 8, mph: settings.weather.mph || 8, ax: 0, ay: 0 }
           : { mode: 'off', angle: 0, baseMph: 0, mph: 0, ax: 0, ay: 0 },
@@ -819,7 +860,7 @@
         qbX: global.QBConfig.DEFAULT_QB.x,
         turn: 1,
         audiblesRemaining: 2,
-        turnScores: [],
+        turnScores: Array.isArray(gs[myTurnScoresKey]) ? gs[myTurnScoresKey].slice() : [],
         quarter: gs.quarter || 1,
         quarterDuration: qDur,
         clockSec: gs.clockSec != null ? gs.clockSec : qDur,
@@ -841,7 +882,7 @@
           playerFirstScore: 0,
           cpuFirstScore: 0,
         },
-        stats: {},
+        stats: gs[myStatsKey] ? { ...gs[myStatsKey] } : {},
       };
 
       const theme = {
@@ -909,6 +950,9 @@
           yardsToGo: liveSnap.yardsToGo || 10,
           playNumber: playNum,
           midDrive: true,
+          [myTurnScoresKey]: compactTurnScores(liveSnap.turnScores),
+          [myStatsKey]: liveSnap.stats ? { ...liveSnap.stats } : gs[myStatsKey] || {},
+          [myRunHistKey]: liveSnap.downRunHistory || gs[myRunHistKey] || { 1: [], 2: [], 3: [], 4: [] },
         };
 
         const client = this.Supa.getClient();
@@ -958,6 +1002,11 @@
             yardsToGo: 10,
             playNumber: playNum,
             midDrive: false,
+            [myTurnScoresKey]: snapshot.turnScores
+              ? compactTurnScores(snapshot.turnScores)
+              : gs[myTurnScoresKey] || [],
+            [myStatsKey]: snapshot.stats ? { ...snapshot.stats } : gs[myStatsKey] || {},
+            [myRunHistKey]: snapshot.downRunHistory || gs[myRunHistKey] || { 1: [], 2: [], 3: [], 4: [] },
           };
 
           const client = this.Supa.getClient();
@@ -1376,8 +1425,19 @@
     }
 
     _renderHome() {
+      const hidden = this._loadHiddenMatches();
+      const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+      const archivedMatches = this.allLoadedMatches.filter((m) => {
+        if (!hidden.has(m.id)) return false;
+        const ts = Date.parse(m.updated_at || m.created_at || '');
+        return Number.isFinite(ts) && ts >= cutoffMs;
+      });
+
+      const isArchivedTab = this.homeTab === 'archived';
+      const sourceList = isArchivedTab ? archivedMatches : this.myMatches;
+
       // Priority sort: YOUR DRIVE first, then active/waiting, then final
-      const sortedMatches = this.myMatches.slice().sort((a, b) => {
+      const sortedMatches = sourceList.slice().sort((a, b) => {
         const rank = (m) => {
           const r = this._getMyRole(m);
           const gs = m.game_state || {};
@@ -1391,7 +1451,11 @@
 
       const listHtml =
         sortedMatches.length === 0
-          ? `<div class="season-slot-empty">No online 1v1 matches yet. Create a match to get a code, or enter a friend's code to play or watch!</div>`
+          ? `<div class="season-slot-empty">${
+              isArchivedTab
+                ? 'No archived games active within the last 24 hours.'
+                : 'No online 1v1 matches yet. Create a match to get a code, or enter a friend\'s code to play or watch!'
+            }</div>`
           : sortedMatches
               .map((m) => {
                 const role = this._getMyRole(m);
@@ -1408,14 +1472,26 @@
                     : isMyTurn
                     ? '<span class="season-pill green">YOUR DRIVE!</span>'
                     : '<span class="season-pill">OPPONENT TURN</span>';
-                const removeBtn = isConfirming
-                  ? `
-                    <button class="season-btn danger" data-om-action="confirm-remove-match" data-match-id="${m.id}">CONFIRM ${m.home_user_id === this.userId ? 'DELETE' : 'HIDE'}</button>
-                    <button class="season-btn" data-om-action="cancel-remove-match">CANCEL</button>
-                  `
-                  : `<button class="season-btn danger-outline" data-om-action="ask-remove-match" data-match-id="${m.id}">${m.home_user_id === this.userId ? 'DELETE' : 'HIDE'}</button>`;
+
+                let secondaryBtns = '';
+                if (!isArchivedTab) {
+                  secondaryBtns = `<button class="season-btn" data-om-action="archive-match" data-match-id="${m.id}">ARCHIVE</button>`;
+                } else {
+                  const isHost = m.home_user_id === this.userId;
+                  const delBtn = isHost
+                    ? isConfirming
+                      ? `<button class="season-btn danger" data-om-action="confirm-delete-match" data-match-id="${m.id}">CONFIRM DELETE</button>
+                         <button class="season-btn" data-om-action="cancel-delete-match">CANCEL</button>`
+                      : `<button class="season-btn danger-outline" data-om-action="ask-delete-match" data-match-id="${m.id}">DELETE</button>`
+                    : '';
+                  secondaryBtns = `
+                    <button class="season-btn" data-om-action="restore-match" data-match-id="${m.id}">RESTORE</button>
+                    ${delBtn}
+                  `;
+                }
+
                 return `
-                  <div class="season-slot-card ${isMyTurn ? 'online-my-turn-card' : ''}">
+                  <div class="season-slot-card ${isMyTurn && !isArchivedTab ? 'online-my-turn-card' : ''}">
                     <div class="season-slot-head">
                       <span class="season-slot-num">CODE: ${escapeHtml(m.code)} • Q${gs.quarter || 1} ${formatClock(gs.clockSec)}</span>
                       ${badge}
@@ -1429,7 +1505,7 @@
                     </div>
                     <div class="season-slot-actions">
                       <button class="season-btn primary" data-om-action="open-match" data-match-id="${m.id}">OPEN MATCH ROOM</button>
-                      ${removeBtn}
+                      ${secondaryBtns}
                     </div>
                   </div>
                 `;
@@ -1467,8 +1543,20 @@
           <button class="season-btn primary" data-om-action="go-create" ${this.loading ? 'disabled' : ''}>+ CREATE 1v1 MATCH</button>
           <button class="season-btn" data-om-action="go-join" ${this.loading ? 'disabled' : ''}>JOIN OR WATCH BY CODE</button>
         </div>
+        <div class="season-tabs" style="margin-bottom:10px;">
+          <button class="season-tab ${!isArchivedTab ? 'active' : ''}" data-om-hometab="active">ACTIVE (${this.myMatches.length})</button>
+          <button class="season-tab ${isArchivedTab ? 'active' : ''}" data-om-hometab="archived">ARCHIVED 24H (${archivedMatches.length})</button>
+        </div>
         <div class="season-slot-list">${listHtml}</div>
       `;
+
+      this.rootEl.querySelectorAll('[data-om-hometab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.homeTab = btn.dataset.omHometab;
+          this.confirmDeleteMatchId = null;
+          this.render();
+        });
+      });
 
       this.rootEl.querySelectorAll('[data-om-action]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1494,14 +1582,18 @@
           } else if (act === 'save-profile-name') {
             const inp = this.rootEl.querySelector('#om-profile-name');
             this._handleRenameUser(inp ? inp.value : '');
-          } else if (act === 'ask-remove-match') {
+          } else if (act === 'archive-match') {
+            this._handleArchiveMatch(btn.dataset.matchId);
+          } else if (act === 'restore-match') {
+            this._handleRestoreMatch(btn.dataset.matchId);
+          } else if (act === 'ask-delete-match') {
             this.confirmDeleteMatchId = btn.dataset.matchId;
             this.render();
-          } else if (act === 'cancel-remove-match') {
+          } else if (act === 'cancel-delete-match') {
             this.confirmDeleteMatchId = null;
             this.render();
-          } else if (act === 'confirm-remove-match') {
-            this._handleDeleteOrHideMatch(btn.dataset.matchId);
+          } else if (act === 'confirm-delete-match') {
+            this._handleDeleteMatchPermanently(btn.dataset.matchId);
           }
         });
       });
