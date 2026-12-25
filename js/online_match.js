@@ -1797,8 +1797,15 @@
             : `${ord(gs.down || 1)} & ${gs.yardsToGo || 10} • ${formatSpot(gs.yardLine, isDefViewer)}`;
       }
       if (clockEl) {
-        clockEl.classList.remove('hidden');
-        clockEl.textContent = `Q${gs.quarter || 1} ${formatClock(gs.clockSec)}`;
+        const q = gs.quarter || 1;
+        const isUnderTwoMin =
+          m.status === 'active' && (q === 2 || q >= 4) && (gs.clockSec ?? 999) <= 120;
+        const qLbl = q <= 4 ? `Q${q}` : 'OT';
+        clockEl.classList.remove('hidden', 'stopped', 'running-pulse', 'urgent');
+        clockEl.classList.toggle('two-min', isUnderTwoMin);
+        clockEl.textContent = isUnderTwoMin
+          ? `${qLbl} ${formatClock(gs.clockSec)} • 2M`
+          : `${qLbl} ${formatClock(gs.clockSec)}`;
       }
       if (scoreEl) {
         scoreEl.textContent = `${homeT.abbr} ${gs.homeScore || 0} – ${gs.awayScore || 0} ${awayT ? awayT.abbr : 'TBD'}`;
@@ -2054,8 +2061,20 @@
               <div class="online-sb-score">${gs.homeScore || 0}</div>
             </div>
             <div class="online-scorebug-clock">
-              <div class="online-sb-qtr">${m.status === 'final' ? 'FINAL' : `Q${gs.quarter || 1} ${formatClock(gs.clockSec)}`}</div>
-              <div class="online-sb-down">${m.status === 'active' ? `${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} • ${viewerSpot}` : m.status.toUpperCase()}</div>
+              ${(() => {
+                const q = gs.quarter || 1;
+                const isUnder2 =
+                  m.status === 'active' && (q === 2 || q >= 4) && (gs.clockSec ?? 999) <= 120;
+                const qLbl = q <= 4 ? `Q${q}` : 'OT';
+                const badge = isUnder2
+                  ? `<div class="online-twomin-badge">UNDER 2:00 • ${q === 2 ? 'HALF' : 'GAME'}</div>`
+                  : '';
+                return `
+                  <div class="online-sb-qtr ${isUnder2 ? 'two-min' : ''}">${m.status === 'final' ? 'FINAL' : `${qLbl} ${formatClock(gs.clockSec)}`}</div>
+                  ${badge}
+                  <div class="online-sb-down">${m.status === 'active' ? `${downOrd(gs.down || 1)} &amp; ${gs.yardsToGo || 10} • ${viewerSpot}` : m.status.toUpperCase()}</div>
+                `;
+              })()}
             </div>
             <div class="online-sb-side compact ${gs.possession === 'away' ? 'has-ball' : ''}">
               <div class="online-sb-score">${gs.awayScore || 0}</div>

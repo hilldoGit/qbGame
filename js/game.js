@@ -3326,8 +3326,14 @@
           this.state.phase !== 'TURN_RESULT' &&
           this.state.phase !== 'MENU' &&
           this.state.phase !== 'GAME_OVER';
-        this.hudClockEl.textContent = `${f.quarter <= 4 ? `Q${f.quarter}` : 'OT'} ${formatClock(f.clockSec)}`;
-        this.hudClockEl.classList.toggle('stopped', !clockActive);
+        const isUnderTwoMin =
+          (f.quarter === 2 || f.quarter >= 4) && f.clockSec <= FULL_GAME.TWO_MIN_WARNING;
+        const qLabel = f.quarter <= 4 ? `Q${f.quarter}` : 'OT';
+        this.hudClockEl.textContent = isUnderTwoMin
+          ? `${qLabel} ${formatClock(f.clockSec)} • 2M`
+          : `${qLabel} ${formatClock(f.clockSec)}`;
+        this.hudClockEl.classList.toggle('stopped', !clockActive && !isUnderTwoMin);
+        this.hudClockEl.classList.toggle('two-min', isUnderTwoMin);
         const isUrgent = clockActive && f.clockSec <= 15;
         this.hudClockEl.classList.toggle('urgent', isUrgent);
         const shouldPulse =
@@ -3344,6 +3350,7 @@
       const clockActive =
         this.state.drillClockRunning && this.state.phase !== 'TURN_RESULT';
       this.hudClockEl.textContent = formatClock(this.state.drillClock);
+      this.hudClockEl.classList.remove('two-min');
       this.hudClockEl.classList.toggle('stopped', !clockActive);
       const isUrgent = clockActive && this.state.drillClock <= 15;
       this.hudClockEl.classList.toggle('urgent', isUrgent);
