@@ -4731,3 +4731,14 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+.online-drive-header {
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.1);
+}

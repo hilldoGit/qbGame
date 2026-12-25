@@ -181,6 +181,44 @@
       }));
     }
 
+    async openWithCode(code) {
+      await this.open();
+      if (!this.userId) return;
+      this.joinCode = String(code || '').trim().toUpperCase();
+      this.view = 'join';
+      await this._handleLookupJoinCode();
+    }
+
+    async _shareLeagueLink(code, name) {
+      const url = `${global.location.origin}${global.location.pathname}?league=${encodeURIComponent(code)}`;
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: `${name || 'QB Passing Game'} — Online League`,
+            text: `Join my QB Passing Game Online League (Code: ${code})`,
+            url,
+          });
+          this.statusMsg = `Shared invite link for ${code}!`;
+          this.render();
+          return;
+        } catch (_e) {
+          // Fall back to clipboard copy
+        }
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(url);
+          this.statusMsg = `Copied league invite link (${code})!`;
+          this.render();
+          return;
+        } catch (_e) {
+          // Ignore
+        }
+      }
+      this.statusMsg = `Share link: ${url}`;
+      this.render();
+    }
+
     _stopDraftPoll() {
       if (this.draftPollTimer) {
         clearInterval(this.draftPollTimer);
@@ -195,10 +233,10 @@
       if (!draft || draft.completed) return;
       const slot = draft.pickOrder && draft.pickOrder[draft.currentPickIdx];
       const myMem = this._getMyMember();
-      // Auto-poll every 6s only while waiting on a friend to pick
+      // Auto-poll every 6s only while tab is visible and waiting on a friend to pick
       if (slot && myMem && slot.teamId !== myMem.team_id) {
         this.draftPollTimer = setInterval(() => {
-          if (this.view !== 'draft' || this.loading || !this.activeLeague) return;
+          if (document.hidden || this.view !== 'draft' || this.loading || !this.activeLeague) return;
           this._silentRefreshLeague(this.activeLeague.id);
         }, 6000);
       }
@@ -1153,10 +1191,13 @@
         ${this._bannerHtml()}
         <div class="online-code-banner">
           <div>
-            <div class="online-code-label">SHARE THIS INVITE CODE WITH FRIENDS</div>
+            <div class="online-code-label">SHARE THIS INVITE CODE OR LINK WITH FRIENDS</div>
             <div class="online-code-big">${escapeHtml(lg.code)}</div>
           </div>
-          <button class="season-btn" data-ol-action="copy-code">COPY CODE</button>
+          <div class="online-top-actions">
+            <button class="season-btn primary" data-ol-action="share-link">SHARE LINK</button>
+            <button class="season-btn" data-ol-action="copy-code">COPY CODE</button>
+          </div>
         </div>
         <div class="online-subhead">JOINED PLAYERS (${this.members.length} / 16) — REMAINING TEAMS ARE CPU</div>
         <div class="online-member-list">${memberRows}</div>
@@ -1179,6 +1220,8 @@
             this.open();
           } else if (act === 'refresh-lobby') {
             this._openLeague(lg.id);
+          } else if (act === 'share-link') {
+            this._shareLeagueLink(lg.code, lg.name);
           } else if (act === 'copy-code') {
             if (navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard.writeText(lg.code).then(() => {

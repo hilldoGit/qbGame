@@ -78,6 +78,14 @@
       this.render();
     }
 
+    openOnlineWithCode(code) {
+      if (!this.overlayEl || !this.rootEl || !this.onlineController) return;
+      const menuEl = document.getElementById('menu-overlay');
+      if (menuEl) menuEl.classList.add('hidden');
+      this.overlayEl.classList.remove('hidden');
+      this.onlineController.openWithCode(code);
+    }
+
     closeToMainMenu() {
       this._stopDraftTimer();
       if (this.overlayEl) this.overlayEl.classList.add('hidden');

@@ -337,7 +337,32 @@
       }
 
       this._showMenu();
+      this._handleDeepLink();
       requestAnimationFrame((ts) => this._loop(ts));
+    }
+
+    _handleDeepLink() {
+      try {
+        const params = new URLSearchParams(global.location.search || '');
+        const matchCode = (params.get('match') || '').trim().toUpperCase();
+        const leagueCode = (params.get('league') || '').trim().toUpperCase();
+        if (!matchCode && !leagueCode) return;
+        // Strip query params so reload doesn't re-open the invite screen
+        if (global.history && typeof global.history.replaceState === 'function') {
+          const cleanUrl = `${global.location.origin}${global.location.pathname}${global.location.hash || ''}`;
+          global.history.replaceState(null, '', cleanUrl);
+        }
+        if (matchCode && global.QBOnlineMatch) {
+          if (!global.qbOnlineMatch) {
+            global.qbOnlineMatch = new global.QBOnlineMatch.OnlineMatchController();
+          }
+          global.qbOnlineMatch.openWithCode(matchCode);
+        } else if (leagueCode && global.qbSeasonUI) {
+          global.qbSeasonUI.openOnlineWithCode(leagueCode);
+        }
+      } catch (_e) {
+        // Ignore URL parsing errors
+      }
     }
 
     _populatePracticePlays() {
@@ -4939,6 +4964,8 @@
 
       const prePlayYardLine = Math.round(this.state.yardLine || 25);
       const prePlayDownDist = this.state.downDistanceText || '';
+      const prePlayYardsToGo = Math.round(this.state.yardsToGo || 10);
+      const prePlayIsTwoPt = Boolean(this.state.full && this.state.full.isTwoPtAttempt);
 
       // Full Game mode: football rules, 20s runoff outside 2:00, hurry-up under 2:00, timeouts, PAT/2-pt, turnovers
       if (this.state.mode === 'full' && this.state.full) {
@@ -4979,13 +5006,20 @@
         const rawYds = result.breakdown && Number.isFinite(result.breakdown.yards)
           ? Math.round(result.breakdown.yards)
           : 0;
+        const yacYds = result.breakdown && Number.isFinite(result.breakdown.yacYards)
+          ? Math.max(0, Math.round(result.breakdown.yacYards))
+          : 0;
         const lastPlay = {
-          type: result.type,
+          type: prePlayIsTwoPt ? 'TWO_PT' : result.type,
           label: result.label || result.type,
           yards: rawYds,
+          yacYards: yacYds,
+          yardsToGo: prePlayYardsToGo,
+          isTwoPt: prePlayIsTwoPt,
+          good: prePlayIsTwoPt ? Boolean(result.isTwoPtGood) : undefined,
           isTouchdown: Boolean(result.isTouchdown),
           playName: this.state.playName || '',
-          downDist: prePlayDownDist,
+          downDist: prePlayIsTwoPt ? '2-PT TRY' : prePlayDownDist,
           startYardLine: prePlayYardLine,
           endYardLine: clamp(prePlayYardLine + rawYds, 1, 100),
           qb: { x: Math.round(this.qb.x * 10) / 10, y: Math.round(this.qb.y * 10) / 10 },
@@ -7216,6 +7250,25 @@
       ) {
         return false;
       }
+      // Online Same-Game Multiplayer: respect the defending player's timeout preference / manual call
+      if (this.state.seasonContext && this.state.seasonContext.isOnlineMatch) {
+        const ctx = this.state.seasonContext;
+        if (typeof ctx.consumeManualDefTimeout === 'function' && ctx.consumeManualDefTimeout()) {
+          return true;
+        }
+        if (!ctx.defUseTimeouts) {
+          return false;
+        }
+        // Auto-use defensive timeouts in end-of-game (Q4 trailing/tied) or late Q2
+        const lateQ4 =
+          f.quarter === 4 &&
+          f.cpuScore <= f.playerScore &&
+          f.playerScore - f.cpuScore <= 16 &&
+          f.clockSec <= (isKneel ? 210 : 165);
+        const lateQ2 = f.quarter === 2 && f.clockSec <= 90;
+        return lateQ4 || lateQ2;
+      }
+
       // On defense, CPU only calls timeouts in Q4 when losing to stop the player from bleeding the clock
       return (
         f.quarter === 4 &&

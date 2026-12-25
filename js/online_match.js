@@ -46,8 +46,10 @@
     const endSpot = formatSpot(play.endYardLine);
 
     if (type === 'COMPLETE') {
-      if (play.isTouchdown) return `${who} passes ${absYds} ${ydWord} for a TOUCHDOWN!`;
-      if (yds > 0) return `${who} passes ${yds} ${ydWord} to ${endSpot}`;
+      const yac = Number.isFinite(play.yacYards) ? Math.round(play.yacYards) : 0;
+      const yacTag = yac > 0 ? ` (${yac} YAC)` : '';
+      if (play.isTouchdown) return `${who} passes ${absYds} ${ydWord}${yacTag} for a TOUCHDOWN!`;
+      if (yds > 0) return `${who} passes ${yds} ${ydWord}${yacTag} to ${endSpot}`;
       if (yds === 0) return `${who} passes for no gain at ${endSpot}`;
       return `${who} pass lost ${absYds} ${ydWord} to ${endSpot}`;
     }
@@ -68,6 +70,11 @@
     }
     if (type === 'FUMBLE') {
       return `${who} FUMBLED at ${endSpot}!`;
+    }
+    if (type === 'TWO_PT') {
+      return play.good
+        ? `${who} 2-PT CONVERSION — GOOD! (+2)`
+        : `${who} 2-PT CONVERSION — NO GOOD!`;
     }
     if (type === 'FG') {
       const dist = play.kickYards || absYds || 35;
@@ -151,6 +158,68 @@
       } catch (_e) {
         // Ignore storage errors
       }
+    }
+
+    _loadHiddenMatches() {
+      try {
+        const raw = global.localStorage.getItem('qbGame.hiddenMatches');
+        const arr = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(arr) ? arr : []);
+      } catch (_e) {
+        return new Set();
+      }
+    }
+
+    _hideMatchLocally(matchId) {
+      try {
+        const set = this._loadHiddenMatches();
+        set.add(matchId);
+        global.localStorage.setItem('qbGame.hiddenMatches', JSON.stringify(Array.from(set).slice(-50)));
+      } catch (_e) {
+        // Ignore storage errors
+      }
+    }
+
+    _buildInviteUrl(code) {
+      return `${global.location.origin}${global.location.pathname}?match=${encodeURIComponent(code)}`;
+    }
+
+    async _shareMatchLink(code) {
+      const url = this._buildInviteUrl(code);
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: 'QB Passing Game — Online 1v1 Match',
+            text: `Join or watch my QB Passing Game match (Code: ${code})`,
+            url,
+          });
+          this.statusMsg = `Shared invite link for ${code}!`;
+          this.render();
+          return;
+        } catch (_e) {
+          // User canceled share or unsupported -> fall back to copy
+        }
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(url);
+          this.statusMsg = `Copied invite link (${code})! Paste it in your group chat.`;
+          this.render();
+          return;
+        } catch (_e) {
+          // Ignore
+        }
+      }
+      this.statusMsg = `Share link: ${url}`;
+      this.render();
+    }
+
+    async openWithCode(code) {
+      await this.open(null);
+      if (!this.userId) return;
+      this.joinCode = String(code || '').trim().toUpperCase();
+      this.view = 'join';
+      await this._handleLookupMatchCode();
     }
 
     _friendlyError(err) {
@@ -331,7 +400,219 @@
         .order('updated_at', { ascending: false })
         .limit(20);
       if (error) throw error;
-      this.myMatches = data || [];
+      const hidden = this._loadHiddenMatches();
+      this.myMatches = (data || []).filter((m) => !hidden.has(m.id));
+    }
+
+    async _handleDeleteOrHideMatch(matchId) {
+      const match = this.myMatches.find((m) => m.id === matchId);
+      if (!match) return;
+      this.loading = true;
+      this.errorMsg = null;
+      this.render();
+      try {
+        if (match.home_user_id === this.userId) {
+          const client = this.Supa.getClient();
+          const { error } = await client.from('online_matches').delete().eq('id', matchId);
+          if (error) throw error;
+        } else {
+          this._hideMatchLocally(matchId);
+        }
+        await this._loadMyMatches();
+        this.statusMsg = 'Match removed from your list.';
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+      } finally {
+        this.loading = false;
+        this.render();
+      }
+    }
+
+    async _handleRematch() {
+      const m = this.activeMatch;
+      if (!m || m.status !== 'final' || m.league_game_id || !m.away_user_id) return;
+      const role = this._getMyRole(m);
+      if (role === 'watcher') return;
+
+      this.loading = true;
+      this.errorMsg = null;
+      this.statusMsg = 'Creating instant rematch...';
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const settings = m.settings || {};
+        const qMin = settings.quarterLengthMin || 5;
+        const qDur = qMin * 60;
+        const isCurrentHome = role === 'home';
+        const myName = isCurrentHome ? m.home_name : m.away_name;
+        const myTeam = isCurrentHome ? m.home_team_id : m.away_team_id;
+        const oppId = isCurrentHome ? m.away_user_id : m.home_user_id;
+        const oppName = isCurrentHome ? m.away_name : m.home_name;
+        const oppTeam = isCurrentHome ? m.away_team_id : m.home_team_id;
+
+        const initState = {
+          quarter: 1,
+          quarterDuration: qDur,
+          clockSec: qDur,
+          possession: 'home',
+          homeScore: 0,
+          awayScore: 0,
+          homeTimeouts: 3,
+          awayTimeouts: 3,
+          yardLine: 25,
+          down: 1,
+          yardsToGo: 10,
+          playNumber: 0,
+          midDrive: false,
+        };
+
+        let created = null;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const code = generateCode(6);
+          const { data, error } = await client
+            .from('online_matches')
+            .insert({
+              code,
+              status: 'active',
+              home_user_id: this.userId,
+              home_name: myName,
+              home_team_id: myTeam,
+              away_user_id: oppId,
+              away_name: oppName,
+              away_team_id: oppTeam,
+              settings,
+              game_state: initState,
+              last_play: null,
+              drive_summary: [],
+            })
+            .select()
+            .single();
+          if (!error && data) {
+            created = data;
+            break;
+          }
+          if (error && error.code !== '23505') throw error;
+        }
+        if (!created) throw new Error('Could not create rematch.');
+        this.statusMsg = `Rematch created (Code: ${created.code})! Share the link or start your opening drive.`;
+        await this._openMatchById(created.id);
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+        this.statusMsg = null;
+        this.loading = false;
+        this.render();
+      }
+    }
+
+    async _handleToggleDefUseTimeouts() {
+      const m = this.activeMatch;
+      if (!m || m.status !== 'active') return;
+      const role = this._getMyRole(m);
+      if (role === 'watcher') return;
+
+      this.loading = true;
+      this.errorMsg = null;
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const { data: fresh, error: fetchErr } = await client
+          .from('online_matches')
+          .select('*')
+          .eq('id', m.id)
+          .single();
+        if (fetchErr) throw fetchErr;
+
+        const gs = fresh.game_state || {};
+        const key = role === 'home' ? 'homeUseDefTimeouts' : 'awayUseDefTimeouts';
+        const nextVal = !Boolean(gs[key]);
+        const nextGs = { ...gs, [key]: nextVal };
+
+        const { data, error } = await client
+          .from('online_matches')
+          .update({ game_state: nextGs })
+          .eq('id', m.id)
+          .select()
+          .single();
+        if (error) throw error;
+        this.activeMatch = data;
+        this.statusMsg = nextVal
+          ? 'Auto-Use Defensive Timeouts ON — your timeouts will stop the clock in end-game situations!'
+          : 'Auto-Use Defensive Timeouts OFF — your timeouts will be saved.';
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+      } finally {
+        this.loading = false;
+        this.render();
+      }
+    }
+
+    async _handleCallDefTimeoutNow() {
+      const m = this.activeMatch;
+      if (!m || m.status !== 'active') return;
+      const role = this._getMyRole(m);
+      const gs0 = m.game_state || {};
+      if (role === 'watcher' || role === gs0.possession) return;
+
+      const myToKey = role === 'home' ? 'homeTimeouts' : 'awayTimeouts';
+      if ((gs0[myToKey] ?? 3) <= 0) {
+        this.errorMsg = 'You have no timeouts remaining this half.';
+        this.render();
+        return;
+      }
+
+      this.loading = true;
+      this.errorMsg = null;
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const { data: fresh, error: fetchErr } = await client
+          .from('online_matches')
+          .select('*')
+          .eq('id', m.id)
+          .single();
+        if (fetchErr) throw fetchErr;
+
+        const gs = fresh.game_state || {};
+        if ((gs[myToKey] ?? 3) <= 0) {
+          throw new Error('No timeouts remaining this half.');
+        }
+
+        const nextGs = {
+          ...gs,
+          defTimeoutRequested: true,
+        };
+        const myName = role === 'home' ? fresh.home_name : fresh.away_name;
+        const driveLog = Array.isArray(fresh.drive_summary) ? fresh.drive_summary.slice(-14) : [];
+        driveLog.push({
+          num: (gs.playNumber || 0) + 1,
+          downDist: 'TIMEOUT',
+          spot: formatSpot(gs.yardLine),
+          label: `${myName} calls DEFENSIVE TIMEOUT (clock stops on next snap)`,
+          yards: 0,
+          clock: `Q${gs.quarter || 1} ${formatClock(gs.clockSec)}`,
+        });
+
+        const { data, error } = await client
+          .from('online_matches')
+          .update({
+            game_state: nextGs,
+            drive_summary: driveLog,
+          })
+          .eq('id', m.id)
+          .select()
+          .single();
+        if (error) throw error;
+        this.activeMatch = data;
+        this.statusMsg = 'Defensive Timeout queued — it will stop the clock on the offense\'s play!';
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+      } finally {
+        this.loading = false;
+        this.render();
+      }
     }
 
     async _openMatchById(matchId) {
@@ -378,10 +659,10 @@
       const role = this._getMyRole(m);
       const gs = m.game_state || {};
       const isMyTurn = m.status === 'active' && role === gs.possession;
-      // Poll every 5s when waiting for opponent, waiting in lobby, or watching as spectator
+      // Poll every 5s only while tab is visible and waiting on opponent/watching
       if (!isMyTurn) {
         this.pollTimer = setInterval(() => {
-          if (this.view !== 'room' || this.loading || !this.activeMatch) return;
+          if (document.hidden || this.view !== 'room' || this.loading || !this.activeMatch) return;
           this._silentRefreshMatch(this.activeMatch.id);
         }, 5000);
       }
@@ -592,6 +873,9 @@
         : [];
       let playNum = gs.playNumber || 0;
       let latestLastPlay = m.last_play || null;
+      const oppUseDefToKey = isHome ? 'awayUseDefTimeouts' : 'homeUseDefTimeouts';
+      let defUseTimeouts = Boolean(gs[oppUseDefToKey]);
+      let manualDefTimeoutPending = Boolean(gs.defTimeoutRequested);
 
       const snap = {
         difficulty: settings.difficulty || 'easy',
@@ -681,6 +965,7 @@
           yardsToGo: liveSnap.yardsToGo || 10,
           playNumber: playNum,
           midDrive: true,
+          defTimeoutRequested: manualDefTimeoutPending,
         };
 
         const client = this.Supa.getClient();
@@ -692,7 +977,16 @@
             drive_summary: currentDriveLog,
           })
           .eq('id', m.id)
-          .then(() => {})
+          .select('game_state')
+          .single()
+          .then(({ data }) => {
+            if (data && data.game_state) {
+              defUseTimeouts = Boolean(data.game_state[oppUseDefToKey]);
+              if (data.game_state.defTimeoutRequested) {
+                manualDefTimeoutPending = true;
+              }
+            }
+          })
           .catch(() => {});
       };
 
@@ -776,6 +1070,15 @@
       this.overlayEl.classList.add('hidden');
 
       const onlineCtx = {
+        isOnlineMatch: true,
+        get defUseTimeouts() {
+          return defUseTimeouts;
+        },
+        consumeManualDefTimeout: () => {
+          if (!manualDefTimeoutPending) return false;
+          manualDefTimeoutPending = false;
+          return true;
+        },
         quarterDuration: qDur,
         isPlayoff: false,
         isSuperbOwl: false,
@@ -835,15 +1138,25 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       const fieldW = 53.33;
+      const startYd = play.startYardLine || 25;
+      const goalY = 100 - startYd;
+      const isKick = play.type === 'FG' || play.type === 'XP';
       const minY = -8;
-      const maxY = Math.max(28, (play.yards || 0) + 14);
+      const maxY = isKick ? 32 : Math.max(28, (play.yards || 0) + 14, (play.yardsToGo || 0) + 6);
       const toX = (wx) => 16 + (wx / fieldW) * (cssW - 32);
       const toY = (wy) => cssH - 16 - ((wy - minY) / (maxY - minY)) * (cssH - 32);
 
       const isPass = Array.isArray(play.ballPath) && play.ballPath.length > 1;
       const isRun = !isPass && Array.isArray(play.runPath) && play.runPath.length > 1;
       const path = isPass ? play.ballPath : isRun ? play.runPath : [];
-      const durationMs = 1900;
+      const hasYac = Boolean(
+        isPass &&
+          play.type === 'COMPLETE' &&
+          play.yacYards > 0 &&
+          play.impactPoint &&
+          path.length > 1
+      );
+      const durationMs = 2000;
       const startTime = performance.now();
 
       const drawFrame = (now) => {
@@ -853,6 +1166,29 @@
         ctx.fillStyle = '#07110a';
         ctx.fillRect(0, 0, cssW, cssH);
 
+        // End Zone shading when in red zone or on FG/XP
+        const ezStartY = isKick ? 18 : goalY;
+        if (ezStartY <= maxY) {
+          const ezTop = 12;
+          const ezBot = Math.max(ezTop, toY(ezStartY));
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.14)';
+          ctx.fillRect(16, ezTop, cssW - 32, ezBot - ezTop);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(16, ezBot);
+          ctx.lineTo(cssW - 16, ezBot);
+          ctx.stroke();
+
+          if (ezBot - ezTop > 22) {
+            ctx.font = '900 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+            ctx.fillText('END ZONE', cssW / 2, (ezTop + ezBot) / 2);
+          }
+        }
+
         // Yard lines every 5 yds
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
         ctx.lineWidth = 1;
@@ -861,6 +1197,17 @@
           ctx.beginPath();
           ctx.moveTo(16, py);
           ctx.lineTo(cssW - 16, py);
+          ctx.stroke();
+        }
+
+        // Yellow 1st-down line (when not a kick or goal-to-go)
+        if (!isKick && play.yardsToGo > 0 && startYd + play.yardsToGo < 100 && play.yardsToGo <= maxY) {
+          const fdY = toY(play.yardsToGo);
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(16, fdY);
+          ctx.lineTo(cssW - 16, fdY);
           ctx.stroke();
         }
 
@@ -878,81 +1225,140 @@
         ctx.lineWidth = 1.5;
         ctx.strokeRect(16, 12, cssW - 32, cssH - 24);
 
-        // Defenders (X)
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
-        ctx.lineWidth = 2;
-        for (const d of play.defenders || []) {
-          const dx = toX(d.x);
-          const dy = toY(d.y);
+        // FG / XP Upright Kick Animation
+        if (isKick) {
+          const postY = toY(27);
+          const postL = toX(fieldW / 2 - 4.2);
+          const postR = toX(fieldW / 2 + 4.2);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(dx - 4, dy - 4);
-          ctx.lineTo(dx + 4, dy + 4);
-          ctx.moveTo(dx + 4, dy - 4);
-          ctx.lineTo(dx - 4, dy + 4);
+          ctx.moveTo(postL, postY - 12);
+          ctx.lineTo(postL, postY);
+          ctx.lineTo(postR, postY);
+          ctx.lineTo(postR, postY - 12);
           ctx.stroke();
-        }
 
-        // Receivers (O)
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-        ctx.lineWidth = 1.8;
-        for (const w of play.receivers || []) {
-          ctx.beginPath();
-          ctx.arc(toX(w.x), toY(w.y), 4.5, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+          const startX = toX(fieldW / 2);
+          const startY = toY(-5);
+          const endX = play.good ? toX(fieldW / 2) : toX(fieldW / 2 + 9.5);
+          const endY = toY(29);
+          const curX = startX + (endX - startX) * t;
+          const curY = startY + (endY - startY) * t;
+          const arcLift = Math.sin(t * Math.PI) * 26;
 
-        // QB
-        if (play.qb) {
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(toX(play.qb.x), toY(play.qb.y), 5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Animated path (pass arc or run trail)
-        if (path.length > 1) {
-          const maxIdx = Math.max(1, Math.floor(t * (path.length - 1)));
-          ctx.strokeStyle = isPass ? '#fde047' : '#22c55e';
+          ctx.strokeStyle = play.good ? '#22c55e' : '#ef4444';
           ctx.lineWidth = 2.6;
           ctx.beginPath();
-          for (let i = 0; i <= maxIdx; i++) {
-            const px = toX(path[i].x);
-            const py = toY(path[i].y);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
+          ctx.moveTo(startX, startY);
+          ctx.lineTo(curX, curY);
           ctx.stroke();
 
-          // Moving ball / runner dot
-          const tip = path[maxIdx];
-          const tx = toX(tip.x);
-          const ty = toY(tip.y);
-          const lift = isPass ? (tip.z || 0) * 0.7 : 0;
-          if (isPass) {
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(curX, curY - arcLift, 5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Defenders (X)
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
+          ctx.lineWidth = 2;
+          for (const d of play.defenders || []) {
+            const dx = toX(d.x);
+            const dy = toY(d.y);
             ctx.beginPath();
-            ctx.arc(tx, ty + 2, 4, 0, Math.PI * 2);
+            ctx.moveTo(dx - 4, dy - 4);
+            ctx.lineTo(dx + 4, dy + 4);
+            ctx.moveTo(dx + 4, dy - 4);
+            ctx.lineTo(dx - 4, dy + 4);
+            ctx.stroke();
+          }
+
+          // Receivers (O)
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = 1.8;
+          for (const w of play.receivers || []) {
+            ctx.beginPath();
+            ctx.arc(toX(w.x), toY(w.y), 4.5, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // QB
+          if (play.qb) {
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(toX(play.qb.x), toY(play.qb.y), 5, 0, Math.PI * 2);
             ctx.fill();
           }
-          ctx.fillStyle = isPass ? '#fde047' : '#4ade80';
-          ctx.beginPath();
-          ctx.arc(tx, ty - lift, isPass ? 4.5 : 5.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
 
-        // Impact ring & result badge near end of animation
-        if (t >= 0.85 && play.impactPoint) {
-          const ix = toX(play.impactPoint.x);
-          const iy = toY(play.impactPoint.y);
-          const ringR = 6 + ((t - 0.85) / 0.15) * 14;
-          ctx.strokeStyle =
-            play.type === 'INTERCEPTION' || play.type === 'FUMBLE' || play.type === 'SACK'
-              ? '#ef4444'
-              : '#22c55e';
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.arc(ix, iy, ringR, 0, Math.PI * 2);
-          ctx.stroke();
+          // Animated path (pass arc + optional YAC extension, or run trail)
+          if (path.length > 1) {
+            const passEndT = hasYac ? 0.68 : 1.0;
+            const passFrac = Math.min(1, t / passEndT);
+            const maxIdx = Math.max(1, Math.floor(passFrac * (path.length - 1)));
+            ctx.strokeStyle = isPass ? '#fde047' : '#22c55e';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            for (let i = 0; i <= maxIdx; i++) {
+              const px = toX(path[i].x);
+              const py = toY(path[i].y);
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+
+            if (hasYac && t > passEndT) {
+              const yacFrac = Math.min(1, (t - passEndT) / (1 - passEndT));
+              const catchPt = path[path.length - 1];
+              const cx0 = toX(catchPt.x);
+              const cy0 = toY(catchPt.y);
+              const ix = toX(play.impactPoint.x);
+              const iy = toY(play.impactPoint.y);
+              const curX = cx0 + (ix - cx0) * yacFrac;
+              const curY = cy0 + (iy - cy0) * yacFrac;
+
+              ctx.strokeStyle = '#22c55e';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.moveTo(cx0, cy0);
+              ctx.lineTo(curX, curY);
+              ctx.stroke();
+
+              ctx.fillStyle = '#4ade80';
+              ctx.beginPath();
+              ctx.arc(curX, curY, 5.5, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              const tip = path[maxIdx];
+              const tx = toX(tip.x);
+              const ty = toY(tip.y);
+              const lift = isPass ? (tip.z || 0) * 0.7 : 0;
+              if (isPass) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+                ctx.beginPath();
+                ctx.arc(tx, ty + 2, 4, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              ctx.fillStyle = isPass ? '#fde047' : '#4ade80';
+              ctx.beginPath();
+              ctx.arc(tx, ty - lift, isPass ? 4.5 : 5.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+
+          // Impact ring near end of animation
+          if (t >= 0.85 && play.impactPoint) {
+            const ix = toX(play.impactPoint.x);
+            const iy = toY(play.impactPoint.y);
+            const ringR = 6 + ((t - 0.85) / 0.15) * 14;
+            ctx.strokeStyle =
+              play.type === 'INTERCEPTION' || play.type === 'FUMBLE' || play.type === 'SACK'
+                ? '#ef4444'
+                : '#22c55e';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(ix, iy, ringR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
         }
 
         // Overlay play result label
@@ -1032,6 +1438,7 @@
                     </div>
                     <div class="season-slot-actions">
                       <button class="season-btn primary" data-om-action="open-match" data-match-id="${m.id}">OPEN MATCH ROOM</button>
+                      <button class="season-btn danger-outline" data-om-action="remove-match" data-match-id="${m.id}">${m.home_user_id === this.userId ? 'DELETE' : 'HIDE'}</button>
                     </div>
                   </div>
                 `;
@@ -1076,6 +1483,8 @@
             this.render();
           } else if (act === 'open-match') {
             this._openMatchById(btn.dataset.matchId);
+          } else if (act === 'remove-match') {
+            this._handleDeleteOrHideMatch(btn.dataset.matchId);
           }
         });
       });
@@ -1270,14 +1679,23 @@
         actionHtml = `
           <div class="online-code-banner">
             <div>
-              <div class="online-code-label">SHARE THIS CODE WITH YOUR OPPONENT OR WATCHERS</div>
+              <div class="online-code-label">SHARE THIS CODE OR LINK WITH YOUR OPPONENT / WATCHERS</div>
               <div class="online-code-big">${escapeHtml(m.code)}</div>
             </div>
-            <button class="season-btn" data-om-action="copy-code">COPY CODE</button>
+            <div class="online-top-actions">
+              <button class="season-btn primary" data-om-action="share-link">SHARE LINK</button>
+              <button class="season-btn" data-om-action="copy-code">COPY CODE</button>
+            </div>
           </div>
         `;
       } else if (m.status === 'final') {
-        actionHtml = `<div class="online-final-banner">FINAL SCORE • ${homeT.abbr} ${gs.homeScore || 0} – ${gs.awayScore || 0} ${awayT ? awayT.abbr : 'AWAY'}</div>`;
+        const canRematch = !m.league_game_id && role !== 'watcher' && Boolean(m.away_user_id);
+        actionHtml = `
+          <div class="online-commish-bar" style="margin-top:0;">
+            <span class="online-final-banner">FINAL • ${homeT.abbr} ${gs.homeScore || 0} – ${gs.awayScore || 0} ${awayT ? awayT.abbr : 'AWAY'}</span>
+            ${canRematch ? `<button class="season-btn primary" data-om-action="rematch" ${this.loading ? 'disabled' : ''}>⚡ REMATCH</button>` : ''}
+          </div>
+        `;
       } else if (isMyTurn) {
         actionHtml = `
           <div class="online-clock-banner my-turn">
@@ -1285,18 +1703,40 @@
               <div class="online-clock-kicker">IT'S YOUR POSSESSION! (${formatSpot(gs.yardLine)} • ${gs.down || 1}ST/DOWN &amp; ${gs.yardsToGo || 10})</div>
               <div class="online-clock-who">${gs.midDrive ? 'Resume your paused drive!' : 'Take the field for your drive!'}</div>
             </div>
-            <button class="season-btn primary" data-om-action="play-drive">${gs.midDrive ? 'RESUME DRIVE' : 'PLAY YOUR DRIVE'}</button>
+            <div class="online-top-actions">
+              <button class="season-btn primary" data-om-action="play-drive">${gs.midDrive ? 'RESUME DRIVE' : 'PLAY YOUR DRIVE'}</button>
+              <button class="season-btn" data-om-action="share-link">SHARE LINK</button>
+            </div>
           </div>
         `;
       } else {
+        const isDefender = role !== 'watcher';
+        const myToCount = role === 'home' ? (gs.homeTimeouts ?? 3) : (gs.awayTimeouts ?? 3);
+        const myAutoToKey = role === 'home' ? 'homeUseDefTimeouts' : 'awayUseDefTimeouts';
+        const myAutoToOn = Boolean(gs[myAutoToKey]);
+        const toQueued = Boolean(gs.defTimeoutRequested);
+
         actionHtml = `
           <div class="online-clock-banner">
             <div>
               <div class="online-clock-kicker">${role === 'watcher' ? '👁 WATCHING LIVE / ASYNC' : 'GAME PAUSED — WAITING FOR OPPONENT'}</div>
-              <div class="online-clock-who">${escapeHtml(offenseName)} has the ball at ${formatSpot(gs.yardLine)} (auto-refreshing)</div>
+              <div class="online-clock-who">${escapeHtml(offenseName)} has the ball at ${formatSpot(gs.yardLine)}</div>
             </div>
-            <button class="season-btn" data-om-action="copy-code">SHARE CODE: ${escapeHtml(m.code)}</button>
+            <button class="season-btn" data-om-action="share-link">SHARE LINK (${escapeHtml(m.code)})</button>
           </div>
+          ${
+            isDefender
+              ? `
+                <div class="online-commish-bar" style="margin-top:8px;">
+                  <span class="online-commish-note">DEFENSIVE TIMEOUTS (${myToCount} LEFT): Stop the clock in end-game situations.</span>
+                  <div class="online-top-actions">
+                    <button class="season-btn ${myAutoToOn ? 'primary' : ''}" data-om-action="toggle-def-to" ${this.loading ? 'disabled' : ''}>USE TIMEOUTS: ${myAutoToOn ? 'ON' : 'OFF'}</button>
+                    <button class="season-btn" data-om-action="call-def-to-now" ${this.loading || myToCount <= 0 || toQueued ? 'disabled' : ''}>${toQueued ? 'TIMEOUT QUEUED' : `CALL TIMEOUT NOW (${myToCount})`}</button>
+                  </div>
+                </div>
+              `
+              : ''
+          }
         `;
       }
 
@@ -1316,7 +1756,13 @@
         `
         : `<div class="season-slot-empty">No plays recorded yet — once the first snap is played, you can watch the last play right here!</div>`;
 
-      const driveRows = (Array.isArray(m.drive_summary) ? m.drive_summary : [])
+      const driveList = Array.isArray(m.drive_summary) ? m.drive_summary : [];
+      const driveTotalYds = driveList.reduce((acc, d) => acc + (Number(d.yards) || 0), 0);
+      const driveHeaderHtml =
+        driveList.length > 0
+          ? `<div class="online-drive-header">${gs.midDrive ? 'CURRENT DRIVE' : 'LAST DRIVE'} • ${driveList.length} PLAY${driveList.length === 1 ? '' : 'S'} • ${driveTotalYds >= 0 ? `+${driveTotalYds}` : driveTotalYds} YDS</div>`
+          : '';
+      const driveRows = driveList
         .slice()
         .reverse()
         .map(
@@ -1331,6 +1777,7 @@
         .join('');
 
       const drivePanel = `
+        ${driveHeaderHtml}
         <div class="online-draft-feed" style="max-height:260px;">
           ${driveRows || '<div class="season-slot-empty">No drive plays yet.</div>'}
         </div>
@@ -1401,6 +1848,14 @@
             this._launchMyDrive();
           } else if (act === 'watch-replay') {
             this._playLastPlayReplay(lp);
+          } else if (act === 'rematch') {
+            this._handleRematch();
+          } else if (act === 'toggle-def-to') {
+            this._handleToggleDefUseTimeouts();
+          } else if (act === 'call-def-to-now') {
+            this._handleCallDefTimeoutNow();
+          } else if (act === 'share-link') {
+            this._shareMatchLink(m.code);
           } else if (act === 'copy-code') {
             if (navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard.writeText(m.code).then(() => {
