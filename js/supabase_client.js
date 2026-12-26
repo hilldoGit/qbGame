@@ -66,11 +66,66 @@
     return clean;
   }
 
+  /**
+   * Checks if the current browser already has an active Supabase session and belongs
+   * to at least one online league (without creating a new anonymous session).
+   */
+  async function getActiveOnlineLeagueSummary() {
+    const client = getClient();
+    if (!client) return null;
+    const { data: sessionData } = await client.auth.getSession();
+    const userId = sessionData && sessionData.session && sessionData.session.user
+      ? sessionData.session.user.id
+      : null;
+    if (!userId) return null;
+
+    const { data: mems, error: memErr } = await client
+      .from('league_members')
+      .select('league_id, team_id, display_name, is_commissioner')
+      .eq('user_id', userId);
+    if (memErr || !mems || mems.length === 0) return null;
+
+    const ids = mems.map((m) => m.league_id);
+    const { data: leagues, error: lgErr } = await client
+      .from('leagues')
+      .select('id, code, name, status, current_week, league_state, updated_at')
+      .in('id', ids)
+      .order('updated_at', { ascending: false });
+    if (lgErr || !leagues || leagues.length === 0) return null;
+
+    const memByLeague = {};
+    for (const m of mems) memByLeague[m.league_id] = m;
+
+    // Prioritize active leagues (draft / regular_season / playoffs / lobby) over completed ones
+    const active =
+      leagues.find((l) => l.status !== 'complete') || leagues[0];
+    const mem = memByLeague[active.id];
+    let isMyDraftPick = false;
+    if (active.status === 'draft' && active.league_state && active.league_state.draft) {
+      const d = active.league_state.draft;
+      const slot = !d.completed && d.pickOrder ? d.pickOrder[d.currentPickIdx] : null;
+      isMyDraftPick = Boolean(slot && mem && slot.teamId === mem.team_id);
+    }
+
+    return {
+      leagueId: active.id,
+      code: active.code,
+      name: active.name,
+      status: active.status,
+      currentWeek: active.current_week || 1,
+      teamId: mem ? mem.team_id : 'chi',
+      displayName: mem ? mem.display_name : '',
+      isMyDraftPick,
+      totalLeagues: leagues.length,
+    };
+  }
+
   global.QBSupabase = {
     URL: SUPABASE_URL,
     PUBLISHABLE_KEY: SUPABASE_PUBLISHABLE_KEY,
     getClient,
     ensureSession,
     renameOnlineUser,
+    getActiveOnlineLeagueSummary,
   };
 })(window);

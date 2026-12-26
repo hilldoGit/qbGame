@@ -86,6 +86,14 @@
       this.onlineController.openWithCode(code);
     }
 
+    openOnlineLeagueById(leagueId) {
+      if (!this.overlayEl || !this.rootEl || !this.onlineController) return;
+      const menuEl = document.getElementById('menu-overlay');
+      if (menuEl) menuEl.classList.add('hidden');
+      this.overlayEl.classList.remove('hidden');
+      this.onlineController.openLeagueDirect(leagueId);
+    }
+
     closeToMainMenu() {
       this._stopDraftTimer();
       if (this.overlayEl) this.overlayEl.classList.add('hidden');

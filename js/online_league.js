@@ -24,6 +24,15 @@
     return r.t > 0 ? `${r.w}-${r.l}-${r.t}` : `${r.w}-${r.l}`;
   }
 
+  function gradeClass(grade) {
+    if (!grade) return '';
+    if (grade.startsWith('S')) return 's-grade-s';
+    if (grade.startsWith('A')) return 's-grade-a';
+    if (grade.startsWith('B')) return 's-grade-b';
+    if (grade.startsWith('C')) return 's-grade-c';
+    return 's-grade-d';
+  }
+
   function buildScheduleFromGames(games) {
     const byWeek = {};
     for (const g of games || []) {
@@ -58,7 +67,9 @@
 
       this.userId = null;
       this.view = 'home'; // home | create | join | lobby | hub
-      this.hubTab = 'matchup'; // matchup | standings | schedule
+      this.hubTab = 'matchup'; // matchup | schedule | standings | stats
+      this.statsSubTab = 'team'; // team | league
+      this.leagueStatCat = 'passing'; // passing | rushing | receiving | defense | kicking
       this.scheduleWeek = 1;
 
       this.loading = false;
@@ -189,6 +200,27 @@
       this.joinCode = String(code || '').trim().toUpperCase();
       this.view = 'join';
       await this._handleLookupJoinCode();
+    }
+
+    async openLeagueDirect(leagueId) {
+      this._stopDraftPoll();
+      this.errorMsg = null;
+      this.statusMsg = null;
+      this.loading = true;
+      this.view = 'hub';
+      this.render();
+      try {
+        if (!this.Supa) throw new Error('Supabase client script is not loaded.');
+        const session = await this.Supa.ensureSession();
+        this.userId = session && session.user ? session.user.id : null;
+        if (!this.userId) throw new Error('Could not establish an anonymous session.');
+        await this._openLeague(leagueId);
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+        this.loading = false;
+        this.view = 'home';
+        this.render();
+      }
     }
 
     _setStatus(msg, autoClearMs = 3200) {
@@ -1548,26 +1580,69 @@
       });
     }
 
+    _computeSeasonStatsFromGames() {
+      const stats = {};
+      for (const t of this.League.TEAMS) {
+        stats[t.id] = this.Engine.createEmptyTeamStats();
+      }
+      for (const g of this.games || []) {
+        if (g.status !== 'final' || !g.box_score) continue;
+        if (g.box_score.home && Object.keys(g.box_score.home).length > 0) {
+          this.Engine.mergeBoxScoreIntoSeasonStats(stats, g.home_team_id, g.box_score.home);
+        }
+        if (g.box_score.away && Object.keys(g.box_score.away).length > 0) {
+          this.Engine.mergeBoxScoreIntoSeasonStats(stats, g.away_team_id, g.box_score.away);
+        }
+      }
+      return stats;
+    }
+
     _renderHub() {
       const lg = this.activeLeague;
       const myMem = this._getMyMember();
       if (!lg || !myMem) return;
       const isCommish = lg.commissioner_id === this.userId;
+      const myTeam = this.League.getTeam(myMem.team_id);
+      const schedule = buildScheduleFromGames(this.games);
+      const standings = this.Engine.computeStandings(schedule);
+      const myRec = formatRecord(standings[myTeam.id]);
+      const settings = lg.settings || {};
+      const stageBadge =
+        lg.status === 'complete'
+          ? `SEASON ${lg.season_number || 1} COMPLETE`
+          : `SEASON ${lg.season_number || 1} • WEEK ${lg.current_week} OF 16`;
+
+      const tabsHtml = [
+        { id: 'matchup', label: 'NEXT GAME' },
+        { id: 'schedule', label: 'SCHEDULE' },
+        { id: 'standings', label: 'STANDINGS' },
+        { id: 'stats', label: 'STATS' },
+      ]
+        .map(
+          (t) =>
+            `<button type="button" class="season-hub-tab ${this.hubTab === t.id ? 'active' : ''}" data-ol-tab="${t.id}">${t.label}</button>`
+        )
+        .join('');
 
       let tabBody = '';
       if (this.hubTab === 'matchup') {
-        tabBody = this._renderHubMatchup(lg, myMem, isCommish);
+        tabBody = this._renderHubMatchup(lg, myMem, isCommish, standings);
       } else if (this.hubTab === 'standings') {
-        tabBody = this._renderHubStandings(lg);
+        tabBody = this._renderHubStandings(lg, standings);
+      } else if (this.hubTab === 'stats') {
+        tabBody = this._renderHubStats(lg, myMem);
       } else {
         tabBody = this._renderHubSchedule(lg);
       }
 
       this.rootEl.innerHTML = `
-        <div class="season-topbar">
-          <div>
-            <div class="season-kicker">${escapeHtml(lg.name)} • CODE ${escapeHtml(lg.code)} • ${lg.status === 'complete' ? 'SEASON COMPLETE' : `WEEK ${lg.current_week} OF 16`}</div>
-            <h2 class="season-heading">${escapeHtml(this.League.getTeam(myMem.team_id).fullName)}</h2>
+        <div class="season-hub-header" style="--team-primary:${myTeam.primary}">
+          <div class="season-hub-id">
+            ${this.League.getTeamLogoSvg(myTeam.id, 46)}
+            <div>
+              <div class="season-kicker">${escapeHtml(lg.name)} • ${stageBadge} • ${settings.quarterLengthMin || 10}M QTR • ${(settings.difficulty || 'easy').toUpperCase()}</div>
+              <h2 class="season-heading">${escapeHtml(myTeam.fullName)} <span class="season-rec-pill">${myRec}</span></h2>
+            </div>
           </div>
           <div class="online-top-actions">
             <button class="hud-btn" data-ol-action="refresh-hub">REFRESH</button>
@@ -1575,12 +1650,8 @@
           </div>
         </div>
         ${this._bannerHtml()}
-        <div class="season-tabs">
-          <button class="season-tab ${this.hubTab === 'matchup' ? 'active' : ''}" data-ol-tab="matchup">MATCHUP</button>
-          <button class="season-tab ${this.hubTab === 'standings' ? 'active' : ''}" data-ol-tab="standings">STANDINGS</button>
-          <button class="season-tab ${this.hubTab === 'schedule' ? 'active' : ''}" data-ol-tab="schedule">SCHEDULE</button>
-        </div>
-        ${tabBody}
+        <div class="season-hub-tabs">${tabsHtml}</div>
+        <div class="season-hub-body">${tabBody}</div>
       `;
 
       this.rootEl.querySelectorAll('[data-ol-tab]').forEach((btn) => {
@@ -1593,6 +1664,20 @@
       this.rootEl.querySelectorAll('[data-ol-week]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.scheduleWeek = Number(btn.dataset.olWeek) || 1;
+          this.render();
+        });
+      });
+
+      this.rootEl.querySelectorAll('[data-ol-stats-sub]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.statsSubTab = btn.dataset.olStatsSub;
+          this.render();
+        });
+      });
+
+      this.rootEl.querySelectorAll('[data-ol-stat-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.leagueStatCat = btn.dataset.olStatCat;
           this.render();
         });
       });
@@ -1613,13 +1698,13 @@
       });
     }
 
-    _renderHubMatchup(lg, myMem, isCommish) {
+    _renderHubMatchup(lg, myMem, isCommish, standings) {
       const wkGames = this.games.filter((g) => g.week === lg.current_week);
       const myGame = wkGames.find(
         (g) => g.home_team_id === myMem.team_id || g.away_team_id === myMem.team_id
       );
 
-      let matchupCard = `<div class="season-slot-empty">Season complete! Check final Standings and Schedule.</div>`;
+      let matchupCard = `<div class="season-slot-empty">Season complete! Check final Standings, Schedule, and Stats.</div>`;
       if (myGame && lg.status !== 'complete') {
         const homeTeam = this.League.getTeam(myGame.home_team_id);
         const awayTeam = this.League.getTeam(myGame.away_team_id);
@@ -1630,13 +1715,24 @@
           ? Boolean(myGame.home_submitted_by)
           : Boolean(myGame.away_submitted_by);
         const rosters = (lg.league_state && lg.league_state.rosters) || {};
-        const homeOvr = rosters[homeTeam.id] ? this.Engine.computeTeamOverall(rosters[homeTeam.id]) : 75;
-        const awayOvr = rosters[awayTeam.id] ? this.Engine.computeTeamOverall(rosters[awayTeam.id]) : 75;
+        const awayRoster = rosters[awayTeam.id] || null;
+        const homeRoster = rosters[homeTeam.id] || null;
+        const homeOvr = homeRoster ? this.Engine.computeTeamOverall(homeRoster) : 75;
+        const awayOvr = awayRoster ? this.Engine.computeTeamOverall(awayRoster) : 75;
         const weather = myGame.weather || { mode: 'off', mph: 0 };
         const weatherLabel =
-          weather.mode === 'off'
+          weather.label ||
+          (weather.mode === 'off'
             ? 'CALM / DOME'
-            : `${weather.mode.toUpperCase()} (${weather.mph || 0} MPH)`;
+            : `${weather.mode.toUpperCase()} (${weather.mph || 0} MPH)`);
+        const siteLabel = `${homeTeam.stadium}${homeTeam.dome ? ' (DOME)' : ''}`;
+        const typeTag = myGame.is_h2h
+          ? 'HEAD-TO-HEAD VS FRIEND'
+          : homeTeam.division === awayTeam.division
+          ? 'DIVISION RIVALRY'
+          : homeTeam.conference === awayTeam.conference
+          ? 'CONFERENCE GAME'
+          : 'INTERCONFERENCE';
 
         let actionBlock = '';
         if (myGame.status === 'final') {
@@ -1645,28 +1741,63 @@
           const oppName = isUserHome
             ? (awayOwner ? awayOwner.display_name : 'Opponent')
             : (homeOwner ? homeOwner.display_name : 'Opponent');
-          actionBlock = `<div class="online-wait-note">Your score is locked in! Waiting for ${escapeHtml(oppName)} to play their half...</div>`;
+          actionBlock = `<div class="online-wait-note">Your score is locked in! Waiting for ${escapeHtml(oppName)} to play...</div>`;
         } else {
-          actionBlock = `<button class="season-btn primary" data-ol-action="play-week-game" ${this.loading ? 'disabled' : ''}>PLAY WEEK ${lg.current_week} GAME</button>`;
+          actionBlock = `<button class="season-btn primary big" data-ol-action="play-week-game" ${this.loading ? 'disabled' : ''}>${myGame.is_h2h ? 'OPEN H2H MATCH ROOM' : `PLAY WEEK ${lg.current_week} GAME`}</button>`;
+        }
+
+        // Position-by-position comparison bars (matching offline Season Mode!)
+        let compHtml = '';
+        if (awayRoster && homeRoster) {
+          const leftFillCls = isUserHome ? 'opp' : 'my';
+          const rightFillCls = isUserHome ? 'my' : 'opp';
+          const compRows = this.Engine.POSITIONS.map((p) => {
+            const leftR = awayRoster[p.id];
+            const rightR = homeRoster[p.id];
+            if (!leftR || !rightR) return '';
+            const leftPct = Math.round(((17 - leftR.rank) / 16) * 100);
+            const rightPct = Math.round(((17 - rightR.rank) / 16) * 100);
+            return `
+              <div class="h2h-bar-row">
+                <span class="h2h-val left"><span class="draft-grade-mini ${gradeClass(leftR.grade)}">${leftR.grade}</span> #${leftR.rank}</span>
+                <div class="h2h-track left"><div class="h2h-fill ${leftFillCls}" style="width:${leftPct}%"></div></div>
+                <span class="h2h-pos">${p.short}</span>
+                <div class="h2h-track right"><div class="h2h-fill ${rightFillCls}" style="width:${rightPct}%"></div></div>
+                <span class="h2h-val right">#${rightR.rank} <span class="draft-grade-mini ${gradeClass(rightR.grade)}">${rightR.grade}</span></span>
+              </div>`;
+          }).join('');
+          compHtml = `
+            <div class="h2h-comp-section">
+              <div class="menu-label">MATCHUP BREAKDOWN (${escapeHtml(awayTeam.abbr)}${!isUserHome ? ' • YOU' : ''} vs ${escapeHtml(homeTeam.abbr)}${isUserHome ? ' • YOU' : ''})</div>
+              <div class="h2h-bars">${compRows}</div>
+            </div>
+          `;
         }
 
         matchupCard = `
-          <div class="online-matchup-card">
-            <div class="online-matchup-kicker">WEEK ${lg.current_week} ${myGame.is_h2h ? '• HEAD-TO-HEAD VS FRIEND!' : '• VS CPU'} • ${weatherLabel}</div>
-            <div class="online-matchup-teams">
-              <div class="online-matchup-side">
-                ${this.League.getTeamLogoSvg(awayTeam.id, 52)}
-                <div class="online-matchup-name">${escapeHtml(awayTeam.fullName)}</div>
-                <div class="online-matchup-meta">AWAY • OVR ${awayOvr} • ${awayOwner ? escapeHtml(awayOwner.display_name) : 'CPU'}</div>
+          <div class="h2h-card">
+            <div class="h2h-meta-bar">
+              <span class="season-pill gold">${typeTag}</span>
+              <span class="season-pill">${escapeHtml(siteLabel)}</span>
+              <span class="season-pill">${escapeHtml(weatherLabel)}</span>
+            </div>
+
+            <div class="h2h-banner">
+              <div class="h2h-side ${awayTeam.id === myMem.team_id ? 'is-user' : ''}">
+                ${this.League.getTeamLogoSvg(awayTeam.id, 62)}
+                <div class="h2h-team-name">${escapeHtml(awayTeam.fullName)}</div>
+                <div class="h2h-team-sub">AWAY • ${formatRecord(standings[awayTeam.id])} • OVR ${awayOvr} • ${awayOwner ? escapeHtml(awayOwner.display_name) : 'CPU'}</div>
               </div>
-              <div class="online-matchup-vs">@</div>
-              <div class="online-matchup-side">
-                ${this.League.getTeamLogoSvg(homeTeam.id, 52)}
-                <div class="online-matchup-name">${escapeHtml(homeTeam.fullName)}</div>
-                <div class="online-matchup-meta">HOME • OVR ${homeOvr} • ${homeOwner ? escapeHtml(homeOwner.display_name) : 'CPU'}</div>
+              <div class="h2h-vs">AT</div>
+              <div class="h2h-side ${homeTeam.id === myMem.team_id ? 'is-user' : ''}">
+                ${this.League.getTeamLogoSvg(homeTeam.id, 62)}
+                <div class="h2h-team-name">${escapeHtml(homeTeam.fullName)}</div>
+                <div class="h2h-team-sub">HOME • ${formatRecord(standings[homeTeam.id])} • OVR ${homeOvr} • ${homeOwner ? escapeHtml(homeOwner.display_name) : 'CPU'}</div>
               </div>
             </div>
-            <div class="online-matchup-actions">${actionBlock}</div>
+
+            <div class="h2h-actions">${actionBlock}</div>
+            ${compHtml}
           </div>
         `;
       }
@@ -1716,9 +1847,132 @@
       `;
     }
 
-    _renderHubStandings() {
-      const schedule = buildScheduleFromGames(this.games);
-      const rows = this.Engine.computeStandings(schedule);
+    _renderHubStats(lg, myMem) {
+      const seasonStats = this._computeSeasonStatsFromGames();
+      const isTeam = this.statsSubTab === 'team';
+      let content = '';
+
+      if (isTeam) {
+        const s = seasonStats[myMem.team_id] || this.Engine.createEmptyTeamStats();
+        const cmpPct = s.qbAtt > 0 ? Math.round((s.qbComp / s.qbAtt) * 100) : 0;
+        const rbAvg = s.rbAtt > 0 ? (s.rbYards / s.rbAtt).toFixed(1) : '0.0';
+        const puntAvg = s.punts > 0 ? (s.puntYards / s.punts).toFixed(1) : '--';
+        content = `
+          <div class="my-stats-grid">
+            <div class="stat-panel">
+              <div class="menu-label">QUARTERBACK</div>
+              <div class="stat-line"><span>COMP / ATT</span><strong>${s.qbComp} / ${s.qbAtt} (${cmpPct}%)</strong></div>
+              <div class="stat-line"><span>PASS YARDS</span><strong>${s.qbPassYards}</strong></div>
+              <div class="stat-line"><span>PASS TDs / INTs</span><strong>${s.qbPassTds} / ${s.qbInts}</strong></div>
+              <div class="stat-line"><span>QB RUSH</span><strong>${s.qbRushAtt} ATT • ${s.qbRushYards} YDS • ${s.qbRushTds} TD</strong></div>
+            </div>
+            <div class="stat-panel">
+              <div class="menu-label">RUNNING BACK</div>
+              <div class="stat-line"><span>CARRIES / YDS</span><strong>${s.rbAtt} ATT • ${s.rbYards} YDS</strong></div>
+              <div class="stat-line"><span>YARDS / CARRY</span><strong>${rbAvg}</strong></div>
+              <div class="stat-line"><span>RUSH TDs</span><strong>${s.rbTds}</strong></div>
+              <div class="stat-line"><span>FUMBLES</span><strong>${s.rbFumbles}</strong></div>
+            </div>
+            <div class="stat-panel">
+              <div class="menu-label">RECEIVING</div>
+              <div class="stat-line"><span>CATCHES / YDS</span><strong>${s.recCatches} REC • ${s.recYards} YDS</strong></div>
+              <div class="stat-line"><span>YAC YARDS</span><strong>${s.recYac}</strong></div>
+              <div class="stat-line"><span>REC TDs</span><strong>${s.recTds}</strong></div>
+            </div>
+            <div class="stat-panel">
+              <div class="menu-label">DEFENSE &amp; KICKING</div>
+              <div class="stat-line"><span>PTS / YDS ALLOWED</span><strong>${s.defPointsAllowed} PTS • ${s.defYardsAllowed} YDS</strong></div>
+              <div class="stat-line"><span>TAKEAWAYS / SACKS</span><strong>${s.defTurnovers} TO • ${s.defSacks} SCK</strong></div>
+              <div class="stat-line"><span>FG / PAT</span><strong>${s.fgMade}/${s.fgAtt} FG • ${s.patMade}/${s.patAtt} PAT</strong></div>
+              <div class="stat-line"><span>PUNTS</span><strong>${s.punts} (${puntAvg} AVG)</strong></div>
+            </div>
+          </div>
+        `;
+      } else {
+        const cats = [
+          { id: 'passing', label: 'PASSING' },
+          { id: 'rushing', label: 'RUSHING' },
+          { id: 'receiving', label: 'RECEIVING' },
+          { id: 'defense', label: 'DEFENSE' },
+          { id: 'kicking', label: 'KICKING' },
+        ];
+        const catBtns = cats
+          .map(
+            (c) =>
+              `<button type="button" class="wk-pill ${this.leagueStatCat === c.id ? 'active' : ''}" data-ol-stat-cat="${c.id}">${c.label}</button>`
+          )
+          .join('');
+
+        const rows = this.League.TEAMS.map((t) => ({
+          team: t,
+          owner: this._memberByTeam(t.id),
+          s: seasonStats[t.id] || this.Engine.createEmptyTeamStats(),
+        }));
+
+        let headHtml = '';
+        let sortFn = null;
+        let rowFn = null;
+        if (this.leagueStatCat === 'passing') {
+          headHtml = '<tr><th>RK</th><th>TEAM</th><th>CMP/ATT</th><th>YDS</th><th>TD</th><th>INT</th><th>QB RUSH</th></tr>';
+          sortFn = (a, b) => b.s.qbPassYards - a.s.qbPassYards;
+          rowFn = (r) =>
+            `<td>${r.s.qbComp}/${r.s.qbAtt}</td><td><strong>${r.s.qbPassYards}</strong></td><td>${r.s.qbPassTds}</td><td>${r.s.qbInts}</td><td>${r.s.qbRushYards}</td>`;
+        } else if (this.leagueStatCat === 'rushing') {
+          headHtml = '<tr><th>RK</th><th>TEAM</th><th>RB ATT</th><th>RB YDS</th><th>TD</th><th>FUM</th><th>QB RUSH</th></tr>';
+          sortFn = (a, b) => b.s.rbYards - a.s.rbYards;
+          rowFn = (r) =>
+            `<td>${r.s.rbAtt}</td><td><strong>${r.s.rbYards}</strong></td><td>${r.s.rbTds}</td><td>${r.s.rbFumbles}</td><td>${r.s.qbRushYards}</td>`;
+        } else if (this.leagueStatCat === 'receiving') {
+          headHtml = '<tr><th>RK</th><th>TEAM</th><th>REC</th><th>YDS</th><th>YAC</th><th>TD</th><th>FUM</th></tr>';
+          sortFn = (a, b) => b.s.recYards - a.s.recYards;
+          rowFn = (r) =>
+            `<td>${r.s.recCatches}</td><td><strong>${r.s.recYards}</strong></td><td>${r.s.recYac}</td><td>${r.s.recTds}</td><td>${r.s.recFumbles}</td>`;
+        } else if (this.leagueStatCat === 'defense') {
+          headHtml = '<tr><th>RK</th><th>TEAM</th><th>PTS ALW</th><th>YDS ALW</th><th>TO</th><th>SACKS</th></tr>';
+          sortFn = (a, b) => a.s.defPointsAllowed - b.s.defPointsAllowed || a.s.defYardsAllowed - b.s.defYardsAllowed;
+          rowFn = (r) =>
+            `<td><strong>${r.s.defPointsAllowed}</strong></td><td>${r.s.defYardsAllowed}</td><td>${r.s.defTurnovers}</td><td>${r.s.defSacks}</td>`;
+        } else {
+          headHtml = '<tr><th>RK</th><th>TEAM</th><th>FG</th><th>PAT</th><th>PUNTS</th><th>PUNT AVG</th></tr>';
+          sortFn = (a, b) => b.s.fgMade - a.s.fgMade;
+          rowFn = (r) =>
+            `<td><strong>${r.s.fgMade}/${r.s.fgAtt}</strong></td><td>${r.s.patMade}/${r.s.patAtt}</td><td>${r.s.punts}</td><td>${r.s.punts > 0 ? (r.s.puntYards / r.s.punts).toFixed(1) : '--'}</td>`;
+        }
+
+        rows.sort(sortFn);
+        const bodyRows = rows
+          .map(
+            (r, idx) => `
+            <tr class="${r.team.id === myMem.team_id ? 'highlight-me' : r.owner ? 'online-human-row' : ''}">
+              <td>${idx + 1}</td>
+              <td class="team-cell">${this.League.getTeamLogoSvg(r.team.id, 20)} ${r.team.abbr}${r.owner ? ` <span class="online-owner-tag">${escapeHtml(r.owner.display_name)}</span>` : ''}</td>
+              ${rowFn(r)}
+            </tr>`
+          )
+          .join('');
+
+        content = `
+          <div class="wk-picker">${catBtns}</div>
+          <div class="season-table-wrap">
+            <table class="season-table">
+              <thead>${headHtml}</thead>
+              <tbody>${bodyRows}</tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="season-subtabs">
+          <button type="button" class="season-seg-btn ${isTeam ? 'active' : ''}" data-ol-stats-sub="team">MY TEAM STATS</button>
+          <button type="button" class="season-seg-btn ${!isTeam ? 'active' : ''}" data-ol-stats-sub="league">LEAGUE RANKINGS</button>
+        </div>
+        ${content}
+      `;
+    }
+
+    _renderHubStandings(_lg, precomputedRows = null) {
+      const rows = precomputedRows || this.Engine.computeStandings(buildScheduleFromGames(this.games));
 
       const confHtml = this.League.CONFERENCES.map((conf) => {
         const divHtml = conf.divisions

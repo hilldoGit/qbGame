@@ -182,6 +182,13 @@
       this.openFgBtn = document.getElementById('open-fg-btn');
       this.openPuntBtn = document.getElementById('open-punt-btn');
       this.openOnlineMatchBtn = document.getElementById('open-online-match-btn');
+      this.activeOnlineLeagueBoxEl = document.getElementById('active-online-league-box');
+      this.activeOnlineLeagueLogoEl = document.getElementById('active-online-league-logo');
+      this.activeOnlineLeagueKickerEl = document.getElementById('active-online-league-kicker');
+      this.activeOnlineLeagueTitleEl = document.getElementById('active-online-league-title');
+      this.activeOnlineLeagueSubEl = document.getElementById('active-online-league-sub');
+      this.openActiveLeagueBtn = document.getElementById('open-active-league-btn');
+      this._activeOnlineLeagueId = null;
 
       // Pause screen elements
       this.pauseOverlayEl = document.getElementById('pause-overlay');
@@ -682,6 +689,16 @@
         this._startSession();
       });
 
+      if (this.openActiveLeagueBtn) {
+        this.openActiveLeagueBtn.addEventListener('click', () => {
+          const seasonUi = global.QBSeasonUI || global.qbSeasonUI;
+          if (seasonUi && this._activeOnlineLeagueId && typeof seasonUi.openOnlineLeagueById === 'function') {
+            seasonUi.openOnlineLeagueById(this._activeOnlineLeagueId);
+          } else if (seasonUi) {
+            seasonUi.open();
+          }
+        });
+      }
       if (this.openOnlineMatchBtn) {
         this.openOnlineMatchBtn.addEventListener('click', () => {
           if (global.QBOnlineMatch) {
@@ -1735,9 +1752,54 @@
       this.hudTurnEl.textContent = '1ST & 10';
       this.hudScoreEl.textContent = 'SCORE: 0';
       this._syncResumeBox();
+      this._refreshActiveOnlineLeagueCard();
       this.renderer.resize();
       if (abortedSeason && typeof abortedSeason.onAbort === 'function') {
         abortedSeason.onAbort();
+      }
+    }
+
+    async _refreshActiveOnlineLeagueCard() {
+      if (!this.activeOnlineLeagueBoxEl || !global.QBSupabase || typeof global.QBSupabase.getActiveOnlineLeagueSummary !== 'function') {
+        return;
+      }
+      try {
+        const info = await global.QBSupabase.getActiveOnlineLeagueSummary();
+        if (!info) {
+          this._activeOnlineLeagueId = null;
+          this.activeOnlineLeagueBoxEl.classList.add('hidden');
+          return;
+        }
+        this._activeOnlineLeagueId = info.leagueId;
+        const leagueLib = global.QBSeasonLeague;
+        const team = leagueLib ? leagueLib.getTeam(info.teamId) : null;
+        if (this.activeOnlineLeagueLogoEl && leagueLib && team) {
+          this.activeOnlineLeagueLogoEl.innerHTML = leagueLib.getTeamLogoSvg(team.id, 42);
+        }
+        if (this.activeOnlineLeagueKickerEl) {
+          this.activeOnlineLeagueKickerEl.textContent = info.isMyDraftPick
+            ? '🟢 YOUR DRAFT PICK IS ON THE CLOCK!'
+            : `ACTIVE ONLINE LEAGUE • CODE ${info.code}`;
+        }
+        if (this.activeOnlineLeagueTitleEl) {
+          this.activeOnlineLeagueTitleEl.textContent = info.name;
+        }
+        if (this.activeOnlineLeagueSubEl) {
+          const stage =
+            info.status === 'lobby'
+              ? 'LOBBY (WAITING TO START)'
+              : info.status === 'draft'
+              ? 'ASYNC SNAKE DRAFT'
+              : info.status === 'complete'
+              ? 'SEASON COMPLETE'
+              : `WEEK ${info.currentWeek} OF 16`;
+          const teamLabel = team ? team.fullName : info.teamId.toUpperCase();
+          this.activeOnlineLeagueSubEl.textContent = `${teamLabel} • ${stage}`;
+        }
+        this.activeOnlineLeagueBoxEl.classList.toggle('is-urgent', Boolean(info.isMyDraftPick));
+        this.activeOnlineLeagueBoxEl.classList.remove('hidden');
+      } catch (_e) {
+        // Ignore network/offline errors silently on main menu
       }
     }
 
