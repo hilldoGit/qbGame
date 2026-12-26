@@ -357,8 +357,18 @@
             global.qbOnlineMatch = new global.QBOnlineMatch.OnlineMatchController();
           }
           global.qbOnlineMatch.openWithCode(matchCode);
-        } else if (leagueCode && global.qbSeasonUI) {
-          global.qbSeasonUI.openOnlineWithCode(leagueCode);
+        } else if (leagueCode) {
+          const openLeague = () => {
+            const seasonUi = global.QBSeasonUI || global.qbSeasonUI;
+            if (seasonUi && typeof seasonUi.openOnlineWithCode === 'function') {
+              seasonUi.openOnlineWithCode(leagueCode);
+            }
+          };
+          if (global.QBSeasonUI || global.qbSeasonUI) {
+            openLeague();
+          } else {
+            setTimeout(openLeague, 0);
+          }
         }
       } catch (_e) {
         // Ignore URL parsing errors
@@ -794,6 +804,18 @@
     }
 
     _handleKeyDown(e) {
+      // Never intercept typing inside text inputs, selects, or textareas (e.g. 'F' in invite codes/names)
+      const target = e.target;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
       const { phase } = this.state;
 
       if (e.key === 'f' || e.key === 'F') {
