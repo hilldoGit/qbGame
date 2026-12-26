@@ -357,6 +357,7 @@
       if (!displayName) {
         this.errorMsg = 'Please enter your display name.';
         this.render();
+        if (this.rootEl) this.rootEl.scrollTop = 0;
         return;
       }
       this._saveDisplayName(displayName);
@@ -474,6 +475,7 @@
       if (!displayName) {
         this.errorMsg = 'Please enter your display name.';
         this.render();
+        if (this.rootEl) this.rootEl.scrollTop = 0;
         return;
       }
       if (!teamId) {
@@ -1167,18 +1169,20 @@
       if (preview) {
         const takenMap = {};
         for (const m of preview.members) takenMap[m.team_id] = m.display_name;
+        const pickedTeam = this.League.getTeam(this.joinForm.teamId);
         previewHtml = `
           <div class="online-preview-box">
             <div class="online-preview-title">${escapeHtml(preview.league.name)} • CODE ${escapeHtml(preview.league.code)}</div>
             <div class="online-preview-sub">${preview.members.length} player${preview.members.length === 1 ? '' : 's'} in lobby • ${(preview.league.settings && preview.league.settings.difficulty ? preview.league.settings.difficulty.toUpperCase() : 'EASY')} • ${(preview.league.settings && preview.league.settings.quarterLengthMin) || 10}m QTR</div>
           </div>
-          <div class="online-form-grid" style="margin-top:10px;">
+          <div class="online-form-grid" style="margin-top:10px;align-items:end;">
             <label class="online-field">
               <span>YOUR DISPLAY NAME</span>
               <input id="ol-join-name" class="online-input" type="text" maxlength="24" value="${escapeHtml(this.joinForm.displayName)}" placeholder="e.g. Alex" />
             </label>
+            <button class="season-btn primary" data-ol-action="confirm-join" ${this.loading ? 'disabled' : ''}>JOIN AS ${pickedTeam ? pickedTeam.abbr : 'TEAM'}</button>
           </div>
-          <div class="online-subhead">PICK AN AVAILABLE TEAM</div>
+          <div class="online-subhead">PICK AN AVAILABLE TEAM (SELECTED: ${pickedTeam ? escapeHtml(pickedTeam.fullName) : 'NONE'})</div>
           ${this._renderTeamPickerGrid(this.joinForm.teamId, takenMap)}
           <div class="season-slot-actions" style="margin-top:12px;">
             <button class="season-btn primary" data-ol-action="confirm-join" ${this.loading ? 'disabled' : ''}>JOIN LEAGUE</button>
