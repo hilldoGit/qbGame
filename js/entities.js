@@ -96,15 +96,18 @@
     _applyTurnPenalty(angle, multiplier = 1.0) {
       if (angle > 0.05) {
         const sharpness = angle / (Math.PI / 2);
-        const baseDelayAt90 = 0.52;
+        const isPlannedRouteCut = multiplier <= 1.0;
+        // Receivers know their own planned route breaks and cut noticeably sharper/quicker
+        const baseDelayAt90 = isPlannedRouteCut ? 0.28 : 0.52;
+        const speedDropCoeff = isPlannedRouteCut ? 0.42 : 0.62;
         const agilityFactor = 1.25 - this.agility * 0.75;
 
         this.turnDuration = baseDelayAt90 * agilityFactor * sharpness * multiplier;
         this.turnTimer = this.turnDuration;
         this.turnMinSpeedFactor = clamp(
-          1.0 - 0.62 * sharpness * agilityFactor * multiplier,
-          multiplier > 1 ? 0.04 : 0.20,
-          0.92
+          1.0 - speedDropCoeff * sharpness * agilityFactor * multiplier,
+          isPlannedRouteCut ? 0.42 : 0.04,
+          0.94
         );
       }
     }

@@ -5164,3 +5164,9 @@ body {
     width: 100% !important;
   }
 }
+
+.season-pill.red {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.65);
+}
