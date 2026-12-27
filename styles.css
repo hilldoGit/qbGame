@@ -378,7 +378,8 @@ body {
 .coveragecolors-btn,
 .superdef-btn,
 .runmode-btn,
-.playcall-mode-btn {
+.playcall-mode-btn,
+.announcer-mode-btn {
   flex: 1 1 0;
   padding: 11px 8px;
   background: transparent;
@@ -399,7 +400,8 @@ body {
 .coveragecolors-btn:hover,
 .superdef-btn:hover,
 .runmode-btn:hover,
-.playcall-mode-btn:hover {
+.playcall-mode-btn:hover,
+.announcer-mode-btn:hover {
   border-color: rgba(255, 255, 255, 0.65);
   color: #ffffff;
 }
@@ -411,7 +413,8 @@ body {
 .coveragecolors-btn.active,
 .superdef-btn.active,
 .runmode-btn.active,
-.playcall-mode-btn.active {
+.playcall-mode-btn.active,
+.announcer-mode-btn.active {
   background: #ffffff;
   color: #000000;
   border-color: #ffffff;

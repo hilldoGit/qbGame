@@ -5,6 +5,7 @@
     constructor() {
       this.ctx = null;
       this.muted = false;
+      this.announcerMuted = false;
       this.isUserHome = true;
       this.isNeutralSite = false;
       this._clipBuffers = Object.create(null);
@@ -15,8 +16,10 @@
       this._preloadedClips = false;
       try {
         this.muted = global.localStorage.getItem('qbGame.sfxMuted') === 'true';
+        this.announcerMuted = global.localStorage.getItem('qbGame.announcerMuted') === 'true';
       } catch (_e) {
         this.muted = false;
+        this.announcerMuted = false;
       }
     }
 
@@ -133,6 +136,26 @@
         // Ignore storage errors
       }
       return this.muted;
+    }
+
+    setAnnouncerMuted(muted) {
+      this.announcerMuted = Boolean(muted);
+      if (this.announcerMuted) {
+        this.stopAnnouncer();
+      }
+      try {
+        global.localStorage.setItem(
+          'qbGame.announcerMuted',
+          this.announcerMuted ? 'true' : 'false'
+        );
+      } catch (_e) {
+        // Ignore storage errors
+      }
+      return this.announcerMuted;
+    }
+
+    toggleAnnouncerMute() {
+      return this.setAnnouncerMuted(!this.announcerMuted);
     }
 
     playPumpFake() {
@@ -1098,7 +1121,7 @@
     }
 
     announceEvent(eventType, options = {}) {
-      if (this.muted) return;
+      if (this.muted || this.announcerMuted) return;
       this.stopAnnouncer();
 
       const ctx = this._ensureContext();
@@ -1112,7 +1135,7 @@
       const clipName = `${eventType}_${suffix}`;
 
       const playClip = (buf) => {
-        if (!buf || this.muted) return;
+        if (!buf || this.muted || this.announcerMuted) return;
         const c = this._ensureContext();
         if (!c) return;
         this._playPaBuffer(c, buf, emphatic);
@@ -1127,7 +1150,7 @@
         }, delayMs);
       } else {
         this._loadClip(clipName).then((buf) => {
-          if (buf && !this.muted) {
+          if (buf && !this.muted && !this.announcerMuted) {
             playClip(buf);
           }
         });
@@ -1135,7 +1158,7 @@
     }
 
     announceDown(down, yardsToGo, yardLine = null, options = {}) {
-      if (this.muted) return;
+      if (this.muted || this.announcerMuted) return;
       this.stopAnnouncer();
 
       const ctx = this._ensureContext();
@@ -1153,7 +1176,7 @@
       this._playPaCue(emphatic, isTwoPt ? 4 : d);
 
       const playClip = (buf) => {
-        if (!buf || this.muted) return;
+        if (!buf || this.muted || this.announcerMuted) return;
         const c = this._ensureContext();
         if (!c) return;
         this._playPaBuffer(c, buf, emphatic);
@@ -1168,7 +1191,7 @@
         }, delayMs);
       } else {
         this._loadClip(clipName).then((buf) => {
-          if (buf && !this.muted) {
+          if (buf && !this.muted && !this.announcerMuted) {
             playClip(buf);
           }
         });

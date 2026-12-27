@@ -204,6 +204,8 @@
       this.superDefDescEl = document.getElementById('superdef-desc');
       this.playCallModeButtons = Array.from(document.querySelectorAll('.playcall-mode-btn'));
       this.playCallModeDescEl = document.getElementById('playcall-mode-desc');
+      this.announcerModeButtons = Array.from(document.querySelectorAll('.announcer-mode-btn'));
+      this.announcerModeDescEl = document.getElementById('announcer-mode-desc');
       this.practiceSectionEl = document.getElementById('practice-section');
       this.practicePlaySelect = document.getElementById('practice-play-select');
       this.practiceCoverageSelect = document.getElementById('practice-coverage-select');
@@ -641,6 +643,29 @@
       this.playCallModeButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
           this._selectPlayCallMode(btn.dataset.playcall, true);
+        });
+      });
+
+      const syncAnnouncerOptionUI = () => {
+        const isOff = Boolean(this.audio && this.audio.announcerMuted);
+        const mode = isOff ? 'off' : 'on';
+        this.announcerModeButtons.forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.announcer === mode);
+        });
+        if (this.announcerModeDescEl) {
+          this.announcerModeDescEl.textContent = isOff
+            ? 'PA announcer voice and down chimes are muted. Game SFX remain active.'
+            : 'PA announcer calls downs, touchdowns, and kicks.';
+        }
+      };
+      syncAnnouncerOptionUI();
+      this.announcerModeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const turnOff = btn.dataset.announcer === 'off';
+          if (this.audio && typeof this.audio.setAnnouncerMuted === 'function') {
+            this.audio.setAnnouncerMuted(turnOff);
+          }
+          syncAnnouncerOptionUI();
         });
       });
 
@@ -2778,7 +2803,7 @@
         const dySeg = b.y - a.y;
         const t = Math.abs(dySeg) > 1e-6 ? clamp((ezCapY - a.y) / dySeg, 0, 1) : 1;
         const topX = clamp(a.x + (b.x - a.x) * t, minX, maxX);
-        adapted.push({ x: topX, y: ezCapY, pause: 0.45 });
+        adapted.push({ x: topX, y: ezCapY, pause: 0.18 });
 
         if (style === 'side') {
           // Run laterally along the back of the end zone toward open space
@@ -5514,6 +5539,7 @@
       // Full Game mode: football rules, 20s runoff outside 2:00, hurry-up under 2:00, timeouts, PAT/2-pt, turnovers
       if (this.state.mode === 'full' && this.state.full) {
         this._resolveFullTurn(result);
+        this._saveFullGame();
       }
 
       // Notify Online Same-Game Multiplayer after every play (compact last-play replay + drive log)
@@ -6017,28 +6043,14 @@
           if (
             (f.quarter === 2 || f.quarter === 4) &&
             !f.twoMinWarningDone &&
-            prevClk > FULL_GAME.TWO_MIN_WARNING &&
             f.clockSec <= FULL_GAME.TWO_MIN_WARNING &&
             (this.state.phase === 'PRE_SNAP' || this.state.phase === 'HURRY_UP')
           ) {
-            f.twoMinWarningDone = true;
-            f.clockSec = FULL_GAME.TWO_MIN_WARNING;
-            f.clockRunning = false;
-            this._updateDrillClockHUD();
-            this._showDecisionModal({
-              kicker: `Q${f.quarter} • 2:00`,
-              title: 'TWO-MINUTE WARNING',
-              desc: 'Clock stopped at 2:00. Hurry-up clock rules are now active!',
-              buttons: [
-                {
-                  label: 'CONTINUE',
-                  primary: true,
-                  onClick: () => {
-                    this._hideDecisionModal();
-                    this._saveFullGame();
-                  },
-                },
-              ],
+            if (prevClk > FULL_GAME.TWO_MIN_WARNING) {
+              f.clockSec = FULL_GAME.TWO_MIN_WARNING;
+            }
+            this._showTwoMinWarningModal(() => {
+              this._saveFullGame();
             });
             return;
           }
@@ -7223,6 +7235,7 @@
         firstHalfReceiver: f.firstHalfReceiver,
         possession: f.possession,
         isTwoPtAttempt: f.isTwoPtAttempt,
+        pendingAdvance: f.pendingAdvance ? { ...f.pendingAdvance } : null,
         awaitingAction: f.awaitingAction,
         cpuStartYard: f.cpuStartYard,
         ot: { ...f.ot },
@@ -7246,6 +7259,8 @@
 
     resumeSeasonGame(seasonCtx, snap) {
       if (!seasonCtx || !snap) return;
+      this.state.isOnlineMatchSession = false;
+      this._onlineHandoffInFlight = false;
       this.state.seasonContext = seasonCtx;
       this.state.seasonTheme = seasonCtx.theme || null;
       this._restoreFullGameFromSnapshot(snap);
@@ -7319,24 +7334,71 @@
       f.firstHalfReceiver = snap.firstHalfReceiver || 'player';
       f.possession = snap.possession || 'player';
       f.isTwoPtAttempt = Boolean(snap.isTwoPtAttempt);
+      f.pendingAdvance = snap.pendingAdvance ? { ...snap.pendingAdvance } : null;
       f.awaitingAction = snap.awaitingAction || null;
       f.cpuStartYard = snap.cpuStartYard ?? FULL_GAME.KICKOFF_YARD_LINE;
       if (snap.ot) f.ot = { ...f.ot, ...snap.ot };
       if (snap.stats) f.stats = { ...f.stats, ...snap.stats };
 
       this._updateHUD();
-      if (f.awaitingAction === 'pat_choice') {
+      if (f.pendingAdvance) {
+        this._advanceFullAfterResult();
+      } else if (f.awaitingAction === 'pat_choice') {
         this._showFullPatModal();
       } else if (f.awaitingAction === 'kickoff_choice') {
         this._showPlayerKickoffModal();
       } else if (f.awaitingAction === 'cpu_drive' || f.possession === 'cpu') {
         this._startCpuDrive(f.cpuStartYard);
+      } else if (this._isTwoMinWarningPending()) {
+        this._showTwoMinWarningModal(() => {
+          this._enterFullPreSnapOr4thDown();
+        });
       } else if (f.awaitingAction === '4th_down' || (this.state.down === 4 && !f.isTwoPtAttempt)) {
         this._setupTurn(false);
         this._showFull4thDownModal();
       } else {
         this._setupTurn(false);
       }
+    }
+
+    _isTwoMinWarningPending() {
+      const f = this.state.full;
+      return Boolean(
+        f &&
+        (f.quarter === 2 || f.quarter === 4) &&
+        !f.twoMinWarningDone &&
+        f.clockSec <= FULL_GAME.TWO_MIN_WARNING &&
+        f.clockSec > 0
+      );
+    }
+
+    _showTwoMinWarningModal(onContinue, descOverride = null) {
+      const f = this.state.full;
+      if (!f) {
+        if (typeof onContinue === 'function') onContinue();
+        return;
+      }
+      f.twoMinWarningDone = true;
+      f.clockRunning = false;
+      this._updateDrillClockHUD();
+      const clkStr = formatClock(f.clockSec);
+      this._showDecisionModal({
+        kicker: `Q${f.quarter} • ${clkStr}`,
+        title: 'TWO-MINUTE WARNING',
+        desc:
+          descOverride ||
+          `Clock stopped at ${clkStr}. Hurry-up clock rules are now active!`,
+        buttons: [
+          {
+            label: 'CONTINUE',
+            primary: true,
+            onClick: () => {
+              this._hideDecisionModal();
+              if (typeof onContinue === 'function') onContinue();
+            },
+          },
+        ],
+      });
     }
 
     _isFullHurryUpWindow() {
@@ -7727,6 +7789,12 @@
               return;
             }
             if (this._checkFullOtAfterPlayerEmpty()) return;
+            if (this._isTwoMinWarningPending()) {
+              this._showTwoMinWarningModal(() => {
+                this._startCpuDrive(missCpuStart);
+              });
+              return;
+            }
             this._startCpuDrive(missCpuStart);
           }
         },
@@ -7772,6 +7840,12 @@
             return;
           }
           if (yardLineOverride === null && this._checkFullOtAfterPlayerEmpty()) return;
+          if (this._isTwoMinWarningPending()) {
+            this._showTwoMinWarningModal(() => {
+              this._startCpuDrive(oppStart);
+            });
+            return;
+          }
           this._startCpuDrive(oppStart);
         },
       });
@@ -7817,6 +7891,12 @@
       this.audio.playIncomplete();
       if (f.clockSec <= 0) {
         this._handleFullQuarterExpired();
+        return;
+      }
+      if (this._isTwoMinWarningPending()) {
+        this._showTwoMinWarningModal(() => {
+          this._enterFullPreSnapOr4thDown();
+        });
         return;
       }
       this._enterFullPreSnapOr4thDown();
@@ -8025,11 +8105,10 @@
       if (
         (f.quarter === 2 || f.quarter === 4) &&
         !f.twoMinWarningDone &&
-        prev > FULL_GAME.TWO_MIN_WARNING &&
         next <= FULL_GAME.TWO_MIN_WARNING
       ) {
         f.twoMinWarningDone = true;
-        f.clockSec = FULL_GAME.TWO_MIN_WARNING;
+        f.clockSec = prev > FULL_GAME.TWO_MIN_WARNING ? FULL_GAME.TWO_MIN_WARNING : prev;
         f.clockRunning = false;
         return true; // Hit 2-minute warning!
       }
@@ -8062,6 +8141,7 @@
         return;
       }
 
+      const twoMinPending = this._isTwoMinWarningPending();
       const inHurryWindow = this._isFullHurryUpWindow();
 
       if (result.type === 'COMPLETE' || result.type === 'RUN') {
@@ -8154,7 +8234,24 @@
           return;
         }
 
-        if (nearSideline) {
+        if (twoMinPending) {
+          f.clockRunning = false;
+          result.needsHurryUp = false;
+          result.clockNote = nearSideline
+            ? 'OUT OF BOUNDS — TWO-MINUTE WARNING'
+            : 'TWO-MINUTE WARNING — CLOCK STOPPED';
+          f.pendingAdvance = {
+            type: 'next_play',
+            nextYardLine,
+            nextDown,
+            nextYardsToGo,
+            nextQbX,
+            clockRunningAfter: false,
+            needsHurryUp: false,
+            needsRunoff: false,
+            triggerTwoMinWarning: true,
+          };
+        } else if (nearSideline) {
           f.clockRunning = false;
           result.clockNote = 'OUT OF BOUNDS — CLOCK STOPPED';
           result.needsHurryUp = false;
@@ -8271,7 +8368,21 @@
         }
 
         if (isSack) {
-          if (this._shouldCpuCallTimeout(false)) {
+          if (twoMinPending) {
+            f.clockRunning = false;
+            result.clockNote = `-${GAME.DRILL_SACK_YARD_LOSS} YDS • TWO-MINUTE WARNING`;
+            f.pendingAdvance = {
+              type: 'next_play',
+              nextYardLine,
+              nextDown,
+              nextYardsToGo,
+              nextQbX: this.qb.x,
+              clockRunningAfter: false,
+              needsHurryUp: false,
+              needsRunoff: false,
+              triggerTwoMinWarning: true,
+            };
+          } else if (this._shouldCpuCallTimeout(false)) {
             f.cpuTimeouts -= 1;
             f.clockRunning = false;
             result.clockNote = `-${GAME.DRILL_SACK_YARD_LOSS} YDS • CPU TIMEOUT (${f.cpuTimeouts} LEFT)`;
@@ -8308,7 +8419,9 @@
           }
         } else {
           f.clockRunning = false;
-          result.clockNote = 'CLOCK STOPPED';
+          result.clockNote = twoMinPending
+            ? 'CLOCK STOPPED — TWO-MINUTE WARNING'
+            : 'CLOCK STOPPED';
           f.pendingAdvance = {
             type: 'next_play',
             nextYardLine,
@@ -8318,6 +8431,7 @@
             clockRunningAfter: false,
             needsHurryUp: false,
             needsRunoff: false,
+            triggerTwoMinWarning: twoMinPending,
           };
         }
       }
@@ -8376,13 +8490,19 @@
           return;
         }
         if (this._checkFullOtAfterPlayerEmpty()) return;
+        if (this._isTwoMinWarningPending()) {
+          this._showTwoMinWarningModal(() => {
+            this._startCpuDrive(adv.cpuStartYard);
+          });
+          return;
+        }
         this._startCpuDrive(adv.cpuStartYard);
         return;
       }
 
       // Normal next play
-      let hitTwoMinWarning = false;
-      if (adv.needsRunoff) {
+      let hitTwoMinWarning = Boolean(adv.triggerTwoMinWarning || this._isTwoMinWarningPending());
+      if (!hitTwoMinWarning && adv.needsRunoff) {
         hitTwoMinWarning = this._applyFullClockRunoff(FULL_GAME.CLOCK_RUNOFF_SEC);
       }
       this._updateDrillClockHUD();
@@ -8402,20 +8522,8 @@
         this.state.yardsToGo = adv.nextYardsToGo;
         this.qb.x = adv.nextQbX;
         this.state.turn += 1;
-        this._showDecisionModal({
-          kicker: `Q${f.quarter} • 2:00`,
-          title: 'TWO-MINUTE WARNING',
-          desc: 'Clock stopped cleanly at 2:00. Hurry-up clock rules are now active!',
-          buttons: [
-            {
-              label: 'CONTINUE',
-              primary: true,
-              onClick: () => {
-                this._hideDecisionModal();
-                this._enterFullPreSnapOr4thDown();
-              },
-            },
-          ],
+        this._showTwoMinWarningModal(() => {
+          this._enterFullPreSnapOr4thDown();
         });
         return;
       }
@@ -8459,6 +8567,12 @@
           team: 'cpu',
           startYard: FULL_GAME.KICKOFF_YARD_LINE,
           reason: `CPU receives the kickoff at ${formatYardLine(FULL_GAME.KICKOFF_YARD_LINE)}`,
+        });
+        return;
+      }
+      if (this._isTwoMinWarningPending()) {
+        this._showTwoMinWarningModal(() => {
+          this._showPlayerKickoffModal();
         });
         return;
       }

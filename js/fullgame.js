@@ -193,14 +193,13 @@
       if (
         (q === 2 || q === 4) &&
         !twoMinDone &&
-        prevClk > FULL_GAME.TWO_MIN_WARNING &&
         nextClk <= FULL_GAME.TWO_MIN_WARNING
       ) {
         twoMinDone = true;
-        clk = FULL_GAME.TWO_MIN_WARNING;
+        clk = prevClk > FULL_GAME.TWO_MIN_WARNING ? FULL_GAME.TWO_MIN_WARNING : prevClk;
         driveElapsedSec += Math.max(0, prevClk - clk);
         plays.push({
-          text: `TWO-MINUTE WARNING (${formatQuarter(q)} 2:00)`,
+          text: `TWO-MINUTE WARNING (${formatQuarter(q)} ${formatClock(clk)})`,
           startYard: yardLine,
           yardLine,
           down,

@@ -720,6 +720,71 @@
       }
     }
 
+    _localSaveKey(gameId) {
+      return `qbGame.onlineLeagueSave.${gameId}`;
+    }
+
+    _compactMidGameSnapshot(snap) {
+      if (!snap || typeof snap !== 'object') return null;
+      const compactTurns = Array.isArray(snap.turnScores)
+        ? snap.turnScores.slice(-200).map((t) => ({
+            type: t.type,
+            yards: t.yards || 0,
+            yacYards: t.yacYards || 0,
+            isTouchdown: Boolean(t.isTouchdown),
+            isScramble: Boolean(t.isScramble),
+          }))
+        : [];
+      return {
+        ...snap,
+        turnScores: compactTurns,
+        savedAt: Date.now(),
+      };
+    }
+
+    _loadLocalMidGameSave(gameId) {
+      if (!gameId) return null;
+      try {
+        const raw = global.localStorage.getItem(this._localSaveKey(gameId));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : null;
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    _saveLocalMidGameSave(gameId, snap) {
+      if (!gameId || !snap) return;
+      try {
+        global.localStorage.setItem(this._localSaveKey(gameId), JSON.stringify(snap));
+      } catch (_e) {
+        // Ignore storage errors
+      }
+    }
+
+    _clearLocalMidGameSave(gameId) {
+      if (!gameId) return;
+      try {
+        global.localStorage.removeItem(this._localSaveKey(gameId));
+      } catch (_e) {
+        // Ignore storage errors
+      }
+    }
+
+    _getSavedGameSnapshot(game) {
+      if (!game || game.is_h2h || game.status === 'final') return null;
+      const remoteSnap =
+        game.box_score && game.box_score.savedSnapshot && typeof game.box_score.savedSnapshot === 'object'
+          ? game.box_score.savedSnapshot
+          : null;
+      const localSnap = this._loadLocalMidGameSave(game.id);
+      if (remoteSnap && localSnap) {
+        return (localSnap.savedAt || 0) > (remoteSnap.savedAt || 0) ? localSnap : remoteSnap;
+      }
+      return remoteSnap || localSnap || null;
+    }
+
     _launchMyWeekGame() {
       const lg = this.activeLeague;
       const myMem = this._getMyMember();
@@ -773,8 +838,17 @@
       this.overlayEl.classList.add('hidden');
 
       const client = this.Supa.getClient();
-      const liveDriveLog = [];
-      let livePlayNum = 0;
+      const existingBox = game.box_score && typeof game.box_score === 'object' ? game.box_score : {};
+      const latestBoxScore = { ...existingBox };
+      const liveDriveLog =
+        existingBox.live && Array.isArray(existingBox.live.driveLog)
+          ? existingBox.live.driveLog.slice(-10)
+          : [];
+      let livePlayNum =
+        existingBox.live && existingBox.live.lastPlay && existingBox.live.lastPlay.playNumber
+          ? Number(existingBox.live.lastPlay.playNumber) || 0
+          : 0;
+      let pendingSavePromise = null;
 
       // Mark game as live right away so league mates can Look In
       client
@@ -791,6 +865,8 @@
         const r = s % 60;
         return `${m}:${r < 10 ? '0' : ''}${r}`;
       };
+
+      const savedSnap = this._getSavedGameSnapshot(game);
 
       const ctx = {
         quarterDuration: (settings.quarterLengthMin || 10) * 60,
@@ -822,35 +898,81 @@
           });
           if (liveDriveLog.length > 10) liveDriveLog.shift();
 
-          client
+          latestBoxScore.live = {
+            quarter: liveSnap.quarter || 1,
+            clockSec: Math.max(0, Math.round(liveSnap.clockSec || 0)),
+            down: liveSnap.down || 1,
+            yardsToGo: liveSnap.yardsToGo || 10,
+            yardLine: Math.round(liveSnap.yardLine || 25),
+            homeScore: hScore,
+            awayScore: aScore,
+            offenseTeamId: myMem.team_id,
+            offenseName: myMem.display_name,
+            lastPlay: enriched,
+            driveLog: liveDriveLog.slice(),
+          };
+          game.status = 'in_progress';
+          game.home_score = hScore;
+          game.away_score = aScore;
+          game.box_score = { ...latestBoxScore };
+
+          pendingSavePromise = client
             .from('league_games')
             .update({
               status: 'in_progress',
               home_score: hScore,
               away_score: aScore,
-              box_score: {
-                ...(game.box_score || {}),
-                live: {
-                  quarter: liveSnap.quarter || 1,
-                  clockSec: Math.max(0, Math.round(liveSnap.clockSec || 0)),
-                  down: liveSnap.down || 1,
-                  yardsToGo: liveSnap.yardsToGo || 10,
-                  yardLine: Math.round(liveSnap.yardLine || 25),
-                  homeScore: hScore,
-                  awayScore: aScore,
-                  offenseTeamId: myMem.team_id,
-                  offenseName: myMem.display_name,
-                  lastPlay: enriched,
-                  driveLog: liveDriveLog.slice(),
-                },
-              },
+              box_score: { ...latestBoxScore },
             })
             .eq('id', game.id)
             .then(() => {})
             .catch(() => {});
         },
-        onSaveProgress: () => {},
-        onAbort: () => {
+        onSaveProgress: (snap) => {
+          const compact = this._compactMidGameSnapshot(snap);
+          if (!compact) return;
+          this._saveLocalMidGameSave(game.id, compact);
+
+          const hScore = isUserHome ? compact.playerScore || 0 : compact.cpuScore || 0;
+          const aScore = isUserHome ? compact.cpuScore || 0 : compact.playerScore || 0;
+          latestBoxScore.savedSnapshot = compact;
+          latestBoxScore.live = {
+            ...(latestBoxScore.live || {}),
+            quarter: compact.quarter || 1,
+            clockSec: Math.max(0, Math.round(compact.clockSec || 0)),
+            down: compact.down || 1,
+            yardsToGo: compact.yardsToGo || 10,
+            yardLine: Math.round(compact.yardLine || 25),
+            homeScore: hScore,
+            awayScore: aScore,
+            offenseTeamId: myMem.team_id,
+            offenseName: myMem.display_name,
+          };
+          game.status = 'in_progress';
+          game.home_score = hScore;
+          game.away_score = aScore;
+          game.box_score = { ...latestBoxScore };
+
+          pendingSavePromise = client
+            .from('league_games')
+            .update({
+              status: 'in_progress',
+              home_score: hScore,
+              away_score: aScore,
+              box_score: { ...latestBoxScore },
+            })
+            .eq('id', game.id)
+            .then(() => {})
+            .catch(() => {});
+        },
+        onAbort: async () => {
+          if (pendingSavePromise) {
+            try {
+              await pendingSavePromise;
+            } catch (_e) {
+              // Ignore transient save errors
+            }
+          }
           this.overlayEl.classList.remove('hidden');
           const menuEl = document.getElementById('menu-overlay');
           if (menuEl) menuEl.classList.add('hidden');
@@ -861,7 +983,11 @@
         },
       };
 
-      global.qbGame.startSeasonGame(ctx);
+      if (savedSnap && typeof global.qbGame.resumeSeasonGame === 'function') {
+        global.qbGame.resumeSeasonGame(ctx, savedSnap);
+      } else {
+        global.qbGame.startSeasonGame(ctx);
+      }
     }
 
     async _openLookIn(gameId) {
@@ -984,6 +1110,8 @@
           .update(patch)
           .eq('id', game.id);
         if (updErr) throw updErr;
+
+        this._clearLocalMidGameSave(game.id);
 
         this.statusMsg = fresh.is_h2h && patch.status !== 'final'
           ? 'Score uploaded! Waiting for your opponent to play their half.'
@@ -1890,7 +2018,15 @@
             : (homeOwner ? homeOwner.display_name : 'Opponent');
           actionBlock = `<div class="online-wait-note">Your score is locked in! Waiting for ${escapeHtml(oppName)} to play...</div>`;
         } else {
-          actionBlock = `<button class="season-btn primary big" data-ol-action="play-week-game" ${this.loading ? 'disabled' : ''}>${myGame.is_h2h ? 'OPEN H2H MATCH ROOM' : `PLAY WEEK ${lg.current_week} GAME`}</button>`;
+          const savedSnap = this._getSavedGameSnapshot(myGame);
+          let btnLabel = myGame.is_h2h ? 'OPEN H2H MATCH ROOM' : `PLAY WEEK ${lg.current_week} GAME`;
+          if (!myGame.is_h2h && savedSnap) {
+            const qLabel = savedSnap.quarter <= 4 ? `Q${savedSnap.quarter}` : 'OT';
+            const mySc = savedSnap.playerScore ?? 0;
+            const oppSc = savedSnap.cpuScore ?? 0;
+            btnLabel = `RESUME WEEK ${lg.current_week} GAME (${qLabel} • ${mySc}–${oppSc})`;
+          }
+          actionBlock = `<button class="season-btn primary big" data-ol-action="play-week-game" ${this.loading ? 'disabled' : ''}>${btnLabel}</button>`;
         }
 
         // Position-by-position comparison bars (matching offline Season Mode!)

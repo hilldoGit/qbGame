@@ -94,20 +94,22 @@
     }
 
     _applyTurnPenalty(angle, multiplier = 1.0) {
-      if (angle > 0.05) {
+      const isPlannedRouteCut = multiplier <= 1.0;
+      const minAngle = isPlannedRouteCut ? 0.2 : 0.05;
+      if (angle > minAngle) {
         const sharpness = angle / (Math.PI / 2);
-        const isPlannedRouteCut = multiplier <= 1.0;
-        // Receivers know their own planned route breaks and cut noticeably sharper/quicker
-        const baseDelayAt90 = isPlannedRouteCut ? 0.28 : 0.52;
-        const speedDropCoeff = isPlannedRouteCut ? 0.42 : 0.62;
+        // Receivers know their own planned route breaks ahead of time and snap into cuts quickly
+        const baseDelayAt90 = isPlannedRouteCut ? 0.11 : 0.52;
+        const speedDropCoeff = isPlannedRouteCut ? 0.22 : 0.62;
         const agilityFactor = 1.25 - this.agility * 0.75;
 
-        this.turnDuration = baseDelayAt90 * agilityFactor * sharpness * multiplier;
+        const rawDuration = baseDelayAt90 * agilityFactor * sharpness * multiplier;
+        this.turnDuration = isPlannedRouteCut ? Math.min(0.18, rawDuration) : rawDuration;
         this.turnTimer = this.turnDuration;
         this.turnMinSpeedFactor = clamp(
           1.0 - speedDropCoeff * sharpness * agilityFactor * multiplier,
-          isPlannedRouteCut ? 0.42 : 0.04,
-          0.94
+          isPlannedRouteCut ? 0.68 : 0.04,
+          0.95
         );
       }
     }
@@ -356,7 +358,7 @@
           this.distanceTraveled += dist;
           remainingMove -= dist;
           this._advanceSegment();
-          if (this.turnTimer > 0 || this.pauseTimer > 0) {
+          if (this.pauseTimer > 0) {
             break;
           }
         } else {
