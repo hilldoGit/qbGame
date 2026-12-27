@@ -1898,6 +1898,35 @@
       });
     }
 
+    _hideInGameHUD() {
+      if (this.hudMenuBtn) this.hudMenuBtn.classList.add('hidden');
+      if (this.hudAudibleBtn) this.hudAudibleBtn.classList.add('hidden');
+      if (this.hudFgBtn) this.hudFgBtn.classList.add('hidden');
+      if (this.hudSpikeBtn) this.hudSpikeBtn.classList.add('hidden');
+      if (this.hudKneelBtn) this.hudKneelBtn.classList.add('hidden');
+      if (this.hudRunBtn) this.hudRunBtn.classList.add('hidden');
+      if (this.hudPumpBtn) this.hudPumpBtn.classList.add('hidden');
+      if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
+      if (this.hudClockEl) this.hudClockEl.classList.add('hidden');
+      if (this.hudTurnEl) {
+        this.hudTurnEl.classList.add('hidden');
+        this.hudTurnEl.textContent = '';
+      }
+      if (this.hudScoreEl) {
+        this.hudScoreEl.classList.add('hidden');
+        this.hudScoreEl.textContent = '';
+      }
+      if (this.hudModeEl) this.hudModeEl.textContent = '';
+    }
+
+    _showInGameHUD() {
+      if (this.hudMenuBtn) this.hudMenuBtn.classList.remove('hidden');
+      if (this.hudAudibleBtn) this.hudAudibleBtn.classList.remove('hidden');
+      if (this.mobileActionsEl) this.mobileActionsEl.classList.remove('hidden');
+      if (this.hudTurnEl) this.hudTurnEl.classList.remove('hidden');
+      if (this.hudScoreEl) this.hudScoreEl.classList.remove('hidden');
+    }
+
     _showMenu() {
       if (this.audio && typeof this.audio.stopAnnouncer === 'function') {
         this.audio.stopAnnouncer();
@@ -1941,6 +1970,9 @@
       if (this.playCallOverlayEl) this.playCallOverlayEl.classList.add('hidden');
       if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
       if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      if (this.fgMinigame && this.fgMinigame.isActive()) {
+        this.fgMinigame.close();
+      }
       if (this._cpuDriveTimer) {
         clearTimeout(this._cpuDriveTimer);
         this._cpuDriveTimer = null;
@@ -1948,17 +1980,7 @@
       if (this.settingsOverlayEl) this.settingsOverlayEl.classList.add('hidden');
       this.menuOverlayEl.classList.remove('hidden');
       this._setMenuView('home');
-      this.hudMenuBtn.classList.add('hidden');
-      this.hudAudibleBtn.classList.add('hidden');
-      if (this.hudFgBtn) this.hudFgBtn.classList.add('hidden');
-      if (this.hudSpikeBtn) this.hudSpikeBtn.classList.add('hidden');
-      if (this.hudKneelBtn) this.hudKneelBtn.classList.add('hidden');
-      if (this.hudPumpBtn) this.hudPumpBtn.classList.add('hidden');
-      if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
-      this.hudClockEl.classList.add('hidden');
-      this.hudModeEl.textContent = '';
-      this.hudTurnEl.textContent = '1ST & 10';
-      this.hudScoreEl.textContent = 'SCORE: 0';
+      this._hideInGameHUD();
       this._syncResumeBox();
       this._refreshHomeHub();
       this.renderer.resize();
@@ -2409,9 +2431,7 @@
       this.endOverlayEl.classList.add('hidden');
       if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
       this.state.paused = false;
-      this.hudMenuBtn.classList.remove('hidden');
-      this.hudAudibleBtn.classList.remove('hidden');
-      if (this.mobileActionsEl) this.mobileActionsEl.classList.remove('hidden');
+      this._showInGameHUD();
       this.renderer.resize();
 
       this.state.mode = this.selectedMode;
@@ -3753,6 +3773,10 @@
     }
 
     _updateHUD() {
+      if (this.state.phase === 'MENU') {
+        this._hideInGameHUD();
+        return;
+      }
       const diffLabel = DIFFICULTIES[this.state.difficulty].label;
       if (this.state.mode === 'classic') {
         this.hudTurnEl.textContent = `TURN ${this.state.turn} OF ${this.state.totalTurns}`;
@@ -7286,9 +7310,7 @@
       this.endOverlayEl.classList.add('hidden');
       if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
       this.state.paused = false;
-      this.hudMenuBtn.classList.remove('hidden');
-      this.hudAudibleBtn.classList.remove('hidden');
-      if (this.mobileActionsEl) this.mobileActionsEl.classList.remove('hidden');
+      this._showInGameHUD();
       this.hudClockEl.classList.remove('hidden');
       this.renderer.resize();
 
@@ -7686,9 +7708,11 @@
     }
 
     _launchFullPatKick() {
+      if (this.fgMinigame && this.fgMinigame.isActive()) return;
       const f = this.state.full;
       f.clockRunning = false;
       if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      this._closePlayCallModal();
       f.stats.playerPatAtt += 1;
       if (!this.fgMinigame) {
         f.playerScore += 1;
@@ -7732,10 +7756,12 @@
 
     _triggerFullKickFg() {
       if (this.state.mode !== 'full' || !this.state.full) return;
+      if (this.fgMinigame && this.fgMinigame.isActive()) return;
       const f = this.state.full;
       const fgDist = 100 - this.state.yardLine + FULL_GAME.FG_SNAP_HOLD_YDS;
       if (fgDist > FULL_GAME.MAX_FG_RANGE_YDS) return;
       f.clockRunning = false;
+      this._closePlayCallModal();
       f.stats.playerFgAtt += 1;
       const missCpuStart = Math.max(20, 100 - Math.max(7, this.state.yardLine - 7));
 
@@ -7803,9 +7829,11 @@
 
     _triggerFullPunt(yardLineOverride = null) {
       if (this.state.mode !== 'full' || !this.state.full) return;
+      if (this.fgMinigame && this.fgMinigame.isActive()) return;
       const f = this.state.full;
       const puntFromYard = yardLineOverride !== null ? yardLineOverride : this.state.yardLine;
       f.clockRunning = false;
+      this._closePlayCallModal();
       if (!this.fgMinigame) {
         this._startCpuDrive(20);
         return;
@@ -8798,6 +8826,7 @@
     }
 
     _startCpuDrive(startYardLine) {
+      if (this.fgMinigame && this.fgMinigame.isActive()) return;
       const f = this.state.full;
       f.possession = 'cpu';
       f.awaitingAction = 'cpu_drive';
@@ -8818,9 +8847,7 @@
           if (this.decisionOverlayEl) this.decisionOverlayEl.classList.add('hidden');
           if (this.playCallOverlayEl) this.playCallOverlayEl.classList.add('hidden');
           if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
-          if (this.hudMenuBtn) this.hudMenuBtn.classList.add('hidden');
-          if (this.hudAudibleBtn) this.hudAudibleBtn.classList.add('hidden');
-          if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
+          this._hideInGameHUD();
           onlineCtx.onPossessionEnd({
             nextStartYard: f.cpuStartYard,
             snapshot: handoffSnap,
@@ -9442,9 +9469,8 @@
 
         this.state.seasonContext = null;
         this.state.seasonTheme = null;
-        this.hudMenuBtn.classList.add('hidden');
-        this.hudAudibleBtn.classList.add('hidden');
-        if (this.mobileActionsEl) this.mobileActionsEl.classList.add('hidden');
+        this.state.phase = 'MENU';
+        this._hideInGameHUD();
         ctx.onComplete({
           userScore: f.playerScore,
           oppScore: f.cpuScore,

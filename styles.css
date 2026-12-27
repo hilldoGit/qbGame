@@ -3729,6 +3729,10 @@ body {
   z-index: 30;
 }
 
+#fg-overlay {
+  z-index: 32;
+}
+
 #pause-overlay {
   z-index: 35;
 }

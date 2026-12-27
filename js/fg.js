@@ -245,14 +245,15 @@
         this._handleTap();
       };
 
-      // Allow tapping anywhere on screen to lock Aim / Power / Contact
+      // Allow tapping anywhere inside the FG overlay to lock Aim / Power / Contact
       global.addEventListener('pointerdown', (e) => {
         if (!this.isActive()) return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         const target = e.target;
+        if (!target || !target.closest || !target.closest('#fg-overlay')) {
+          return;
+        }
         if (
-          target &&
-          target.closest &&
           target.closest(
             '#fg-close-btn, #fg-play-again-btn, #fg-menu-btn, #hud-menu-btn, #hud-sfx-btn, #hud-fullscreen-btn'
           )
@@ -268,6 +269,14 @@
 
       global.addEventListener('keydown', (e) => {
         if (!this.isActive()) return;
+        const pauseEl = document.getElementById('pause-overlay');
+        const settingsEl = document.getElementById('settings-overlay');
+        if (
+          (pauseEl && !pauseEl.classList.contains('hidden')) ||
+          (settingsEl && !settingsEl.classList.contains('hidden'))
+        ) {
+          return;
+        }
 
         if (e.code === 'Escape') {
           if (this.singleKick) return;
@@ -378,6 +387,8 @@
       this._resizeCanvas();
 
       this._clearTimers();
+      this._pendingSinglePayload = null;
+      this._confirmReadyAt = 0;
       this._openLockoutUntil = performance.now() + 420;
       if (kind === 'punt') {
         // Frame field showing distance to opponent's end zone (clamped 30..65 yds)
@@ -609,8 +620,10 @@
       const a = this.aimAccuracy;
 
       const wind = this.singleKick && this.singleKick.wind;
-      const windCrossMph = wind ? wind.mph * Math.cos(wind.angle) : 0;
-      const windTailMph = wind ? wind.mph * Math.sin(wind.angle) : 0;
+      const windMph = wind && Number.isFinite(wind.mph) ? wind.mph : 0;
+      const windAngle = wind && Number.isFinite(wind.angle) ? wind.angle : 0;
+      const windCrossMph = windMph * Math.cos(windAngle);
+      const windTailMph = windMph * Math.sin(windAngle);
 
       if (this._isPuntMode()) {
         // Punt physics: power bar controls distance directly (so near midfield you can dial it back)
