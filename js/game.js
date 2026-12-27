@@ -206,6 +206,8 @@
       this.playCallModeDescEl = document.getElementById('playcall-mode-desc');
       this.announcerModeButtons = Array.from(document.querySelectorAll('.announcer-mode-btn'));
       this.announcerModeDescEl = document.getElementById('announcer-mode-desc');
+      this.crowdModeButtons = Array.from(document.querySelectorAll('.crowd-mode-btn'));
+      this.crowdModeDescEl = document.getElementById('crowd-mode-desc');
       this.practiceSectionEl = document.getElementById('practice-section');
       this.practicePlaySelect = document.getElementById('practice-play-select');
       this.practiceCoverageSelect = document.getElementById('practice-coverage-select');
@@ -694,6 +696,32 @@
             this.audio.setAnnouncerMuted(turnOff);
           }
           syncAnnouncerOptionUI();
+        });
+      });
+
+      const syncCrowdOptionUI = () => {
+        const isOff = Boolean(this.audio && this.audio.crowdMuted);
+        const mode = isOff ? 'off' : 'on';
+        this.crowdModeButtons.forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.crowd === mode);
+        });
+        if (this.crowdModeDescEl) {
+          this.crowdModeDescEl.textContent = isOff
+            ? 'Crowd cheers, boos, ambient tension, and stadium organ are muted.'
+            : 'Dynamic stadium tension, cheers, boos, and organ fanfares.';
+        }
+      };
+      syncCrowdOptionUI();
+      this.crowdModeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const turnOff = btn.dataset.crowd === 'off';
+          if (this.audio && typeof this.audio.setCrowdMuted === 'function') {
+            this.audio.setCrowdMuted(turnOff);
+          }
+          if (!turnOff) {
+            this._syncAmbientTension();
+          }
+          syncCrowdOptionUI();
         });
       });
 
@@ -1710,8 +1738,11 @@
       if (f.playerTimeouts <= 0 || !f.clockRunning || f.isTwoPtAttempt) return;
       f.playerTimeouts -= 1;
       f.clockRunning = false;
+      if (this.audio && typeof this.audio.playWhistle === 'function') {
+        this.audio.playWhistle('double', 0);
+      }
       if (this.audio && typeof this.audio.announceClip === 'function') {
-        this.audio.announceClip('timeout', { delayMs: 40, emphatic: false });
+        this.audio.announceClip('timeout', { delayMs: 340, emphatic: false });
       }
       this._updateHUD();
       this._syncPlayCallHeaderAndFooter();
@@ -1919,10 +1950,57 @@
       }
     }
 
+    _syncAmbientTension() {
+      if (!this.audio || typeof this.audio.updateAmbientTension !== 'function') return;
+      if (
+        this.state.paused ||
+        (this.state.mode !== 'full' && this.state.mode !== 'drill') ||
+        this.state.phase === 'MENU' ||
+        this.state.phase === 'GAME_OVER'
+      ) {
+        if (typeof this.audio.stopAmbientCrowd === 'function') {
+          this.audio.stopAmbientCrowd();
+        }
+        return;
+      }
+
+      let tension = 0.16;
+      if (this.state.down === 3) tension += 0.26;
+      else if (this.state.down === 4) tension += 0.42;
+      if (this.state.yardLine >= 80) tension += 0.24;
+
+      if (this.state.mode === 'full' && this.state.full) {
+        const f = this.state.full;
+        const lateHalf = (f.quarter === 2 || f.quarter === 4 || f.quarter >= 5) && f.clockSec <= 120;
+        if (lateHalf) tension += 0.3;
+        if (f.quarter >= 5) tension += 0.2;
+      } else if (this.state.mode === 'drill' && this.state.drillClock <= 45) {
+        tension += 0.28;
+      }
+
+      // Hostile road crowds get noticeably louder on key downs
+      const sc = this.state.seasonContext;
+      if (sc && sc.isUserHome === false && !sc.isNeutralSite && !sc.isSuperbOwl) {
+        tension += 0.18;
+      }
+
+      this.audio.updateAmbientTension(Math.min(1, tension));
+    }
+
     _announceCurrentDown() {
       if (!this.audio || typeof this.audio.announceDown !== 'function') return;
       if (this.state.mode !== 'full' && this.state.mode !== 'drill') return;
       const isTwoPt = Boolean(this.state.full && this.state.full.isTwoPtAttempt);
+      const isHomeEmphatic = this.audio.isUserHome && !this.audio.isNeutralSite;
+
+      if (isHomeEmphatic && typeof this.audio.playStadiumOrgan === 'function') {
+        if (!isTwoPt && this.state.down === 1 && this.state.yardLine >= 80) {
+          this.audio.playStadiumOrgan('charge');
+        } else if (!isTwoPt && (this.state.down === 3 || this.state.down === 4)) {
+          this.audio.playStadiumOrgan('third_down');
+        }
+      }
+
       this.audio.announceDown(this.state.down, this.state.yardsToGo, this.state.yardLine, {
         isTwoPt,
       });
@@ -1960,6 +2038,9 @@
     _showMenu() {
       if (this.audio && typeof this.audio.stopAnnouncer === 'function') {
         this.audio.stopAnnouncer();
+      }
+      if (this.audio && typeof this.audio.stopAmbientCrowd === 'function') {
+        this.audio.stopAmbientCrowd();
       }
       const abortedSeason = this.state.seasonContext;
       if (abortedSeason && this.state.mode === 'full' && this.state.full && this.state.phase !== 'GAME_OVER') {
@@ -2374,6 +2455,12 @@
     _pauseGame() {
       if (this.state.phase === 'MENU' || this.state.phase === 'GAME_OVER') return;
       this.state.paused = true;
+      if (this.audio && typeof this.audio.stopAnnouncer === 'function') {
+        this.audio.stopAnnouncer();
+      }
+      if (this.audio && typeof this.audio.stopAmbientCrowd === 'function') {
+        this.audio.stopAmbientCrowd();
+      }
       this.state.throwCharge = null;
       this._renderPauseStats();
       if (this.pauseOverlayEl) {
@@ -2383,6 +2470,7 @@
 
     _resumeGame() {
       this.state.paused = false;
+      this._syncAmbientTension();
       if (this.pauseControlsPanelEl) {
         this.pauseControlsPanelEl.classList.add('hidden');
       }
@@ -3513,6 +3601,7 @@
       this.state.laserRobot = playData.laserRobot || null;
       this.state.laserFx = null;
       this._updateHUD();
+      this._syncAmbientTension();
       if (shouldAnnounce) {
         this._announceCurrentDown();
       }
@@ -5846,6 +5935,13 @@
         } else if (result.isTouchdown) {
           this.audio.playTouchdown();
           this.audio.playCrowdForPlayerEvent('good', 'big');
+          if (
+            this.audio.isUserHome &&
+            !this.audio.isNeutralSite &&
+            typeof this.audio.playStadiumOrgan === 'function'
+          ) {
+            this.audio.playStadiumOrgan('td_fanfare');
+          }
           if (typeof this.audio.announceEvent === 'function') {
             this.audio.announceEvent('touchdown');
           }
@@ -5922,11 +6018,27 @@
         }
       }
 
+      // Referee whistle blowing the play dead (skip on Touchdown / 2-pt good / Laser)
+      if (
+        !result.isTouchdown &&
+        !(prePlayIsTwoPt && result.isTwoPtGood) &&
+        result.type !== 'LASER_DESTROYED' &&
+        typeof this.audio.playWhistle === 'function'
+      ) {
+        this.audio.playWhistle('short', 0.14);
+      }
+
       this._updateHUD();
     }
 
     _showEndScreen() {
       this.state.phase = 'GAME_OVER';
+      if (this.audio && typeof this.audio.stopAmbientCrowd === 'function') {
+        this.audio.stopAmbientCrowd();
+      }
+      if (this.audio && typeof this.audio.playWhistle === 'function') {
+        this.audio.playWhistle('double', 0.05);
+      }
       if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
       if (this.decisionOverlayEl) this.decisionOverlayEl.classList.add('hidden');
       if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
@@ -7477,8 +7589,11 @@
       f.twoMinWarningDone = true;
       f.clockRunning = false;
       this._updateDrillClockHUD();
+      if (this.audio && typeof this.audio.playWhistle === 'function') {
+        this.audio.playWhistle('double', 0);
+      }
       if (this.audio && typeof this.audio.announceClip === 'function') {
-        this.audio.announceClip('two_min_warning', { delayMs: 80, emphatic: false });
+        this.audio.announceClip('two_min_warning', { delayMs: 360, emphatic: false });
       }
       const clkStr = formatClock(f.clockSec);
       this._showDecisionModal({
@@ -8081,8 +8196,11 @@
         return;
       }
       if (hitWarning) {
+        if (this.audio && typeof this.audio.playWhistle === 'function') {
+          this.audio.playWhistle('double', 0);
+        }
         if (this.audio && typeof this.audio.announceClip === 'function') {
-          this.audio.announceClip('two_min_warning', { delayMs: 80, emphatic: false });
+          this.audio.announceClip('two_min_warning', { delayMs: 360, emphatic: false });
         }
         this._showDecisionModal({
           kicker: `Q${f.quarter} • 2:00`,
@@ -8121,8 +8239,11 @@
       if (!adv || !adv.clockRunningAfter || f.playerTimeouts <= 0) return;
       f.playerTimeouts -= 1;
       f.clockRunning = false;
+      if (this.audio && typeof this.audio.playWhistle === 'function') {
+        this.audio.playWhistle('double', 0);
+      }
       if (this.audio && typeof this.audio.announceClip === 'function') {
-        this.audio.announceClip('timeout', { delayMs: 40, emphatic: false });
+        this.audio.announceClip('timeout', { delayMs: 340, emphatic: false });
       }
       adv.clockRunningAfter = false;
       adv.needsHurryUp = false;
@@ -8905,6 +9026,9 @@
       this._flipQuarterWind();
       this._updateHUD();
       this._saveFullGame();
+      if (this.audio && typeof this.audio.playStadiumOrgan === 'function') {
+        this.audio.playStadiumOrgan('charge');
+      }
       if (this.audio && typeof this.audio.announceClip === 'function') {
         this.audio.announceClip('overtime', { delayMs: 120, emphatic: true });
       }
@@ -9083,8 +9207,11 @@
 
       f.playerTimeouts -= 1;
       if (this.cpuDriveTimeoutBtn) this.cpuDriveTimeoutBtn.classList.add('hidden');
+      if (this.audio && typeof this.audio.playWhistle === 'function') {
+        this.audio.playWhistle('double', 0);
+      }
       if (this.audio && typeof this.audio.announceClip === 'function') {
-        this.audio.announceClip('timeout', { delayMs: 40, emphatic: false });
+        this.audio.announceClip('timeout', { delayMs: 340, emphatic: false });
       }
 
       // Refund the runoff from that play (keep only ~6s of live play time)

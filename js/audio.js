@@ -6,6 +6,7 @@
       this.ctx = null;
       this.muted = false;
       this.announcerMuted = false;
+      this.crowdMuted = false;
       this.isUserHome = true;
       this.isNeutralSite = false;
       this._clipBuffers = Object.create(null);
@@ -14,12 +15,20 @@
       this._activeAnnouncerSource = null;
       this._announcerTimer = null;
       this._preloadedClips = false;
+      this._crowdBus = null;
+      this._ambientNode = null;
+      this._ambientGain = null;
+      this._ambientHiFilter = null;
+      this._ambientLfo = null;
+      this._ambientLevel = 0;
       try {
         this.muted = global.localStorage.getItem('qbGame.sfxMuted') === 'true';
         this.announcerMuted = global.localStorage.getItem('qbGame.announcerMuted') === 'true';
+        this.crowdMuted = global.localStorage.getItem('qbGame.crowdMuted') === 'true';
       } catch (_e) {
         this.muted = false;
         this.announcerMuted = false;
+        this.crowdMuted = false;
       }
     }
 
@@ -108,6 +117,27 @@
       return this.isUserHome ? 'home' : 'away';
     }
 
+    _getCrowdBus(ctx) {
+      if (!ctx) return null;
+      if (!this._crowdBus) {
+        this._crowdBus = ctx.createGain();
+        this._crowdBus.gain.setValueAtTime(1.0, ctx.currentTime);
+        this._crowdBus.connect(ctx.destination);
+      }
+      return this._crowdBus;
+    }
+
+    _duckCrowd(duck) {
+      if (!this.ctx || !this._crowdBus) return;
+      const now = this.ctx.currentTime;
+      try {
+        this._crowdBus.gain.cancelScheduledValues(now);
+        this._crowdBus.gain.setTargetAtTime(duck ? 0.36 : 1.0, now, duck ? 0.045 : 0.16);
+      } catch (_e) {
+        // Ignore AudioParam errors
+      }
+    }
+
     stopAnnouncer() {
       if (this._announcerTimer) {
         clearTimeout(this._announcerTimer);
@@ -121,6 +151,7 @@
         }
         this._activeAnnouncerSource = null;
       }
+      this._duckCrowd(false);
     }
 
     _ensureContext() {
@@ -143,6 +174,7 @@
       this.muted = !this.muted;
       if (this.muted) {
         this.stopAnnouncer();
+        this.stopAmbientCrowd();
       }
       try {
         global.localStorage.setItem('qbGame.sfxMuted', this.muted ? 'true' : 'false');
@@ -172,6 +204,23 @@
       return this.setAnnouncerMuted(!this.announcerMuted);
     }
 
+    setCrowdMuted(muted) {
+      this.crowdMuted = Boolean(muted);
+      if (this.crowdMuted) {
+        this.stopAmbientCrowd();
+      }
+      try {
+        global.localStorage.setItem('qbGame.crowdMuted', this.crowdMuted ? 'true' : 'false');
+      } catch (_e) {
+        // Ignore storage errors
+      }
+      return this.crowdMuted;
+    }
+
+    toggleCrowdMute() {
+      return this.setCrowdMuted(!this.crowdMuted);
+    }
+
     playPumpFake() {
       const ctx = this._ensureContext();
       if (!ctx) return;
@@ -192,6 +241,69 @@
       osc.stop(now + 0.09);
     }
 
+    _playWhistleBlast(ctx, startTime, duration, volume = 0.11) {
+      // Classic referee pea-whistle: dual close high tones + ~36Hz pea trill FM/AM + breath air
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.001, startTime);
+      master.gain.linearRampToValueAtTime(volume, startTime + 0.016);
+      master.gain.setValueAtTime(volume * 0.92, startTime + Math.max(0.025, duration - 0.04));
+      master.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+      master.connect(ctx.destination);
+
+      // Pea trill LFO (~36Hz pitch + subtle amplitude wobble)
+      const peaLfo = ctx.createOscillator();
+      const peaFmGain = ctx.createGain();
+      const peaAmGain = ctx.createGain();
+      peaLfo.type = 'sine';
+      peaLfo.frequency.setValueAtTime(35 + Math.random() * 4, startTime);
+      peaFmGain.gain.setValueAtTime(68, startTime);
+      peaAmGain.gain.setValueAtTime(volume * 0.22, startTime);
+      peaLfo.connect(peaFmGain);
+      peaLfo.connect(peaAmGain);
+      peaAmGain.connect(master.gain);
+      peaLfo.start(startTime);
+      peaLfo.stop(startTime + duration + 0.02);
+
+      // Dual whistle chamber partials (~2740 Hz & ~2910 Hz)
+      const jitter = 0.985 + Math.random() * 0.03;
+      [2740 * jitter, 2915 * jitter].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, startTime);
+        peaFmGain.connect(osc.frequency);
+        og.gain.setValueAtTime(idx === 0 ? 0.65 : 0.45, startTime);
+        osc.connect(og);
+        og.connect(master);
+        osc.start(startTime);
+        osc.stop(startTime + duration + 0.02);
+      });
+
+      // Soft breathy air hiss around the whistle band
+      this._playNoiseBurst(
+        ctx,
+        startTime,
+        duration,
+        'bandpass',
+        2850,
+        2700,
+        volume * 0.26,
+        3.5
+      );
+    }
+
+    playWhistle(style = 'short', delaySec = 0) {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const base = ctx.currentTime + Math.max(0, delaySec);
+      if (style === 'double') {
+        this._playWhistleBlast(ctx, base, 0.19, 0.105);
+        this._playWhistleBlast(ctx, base + 0.25, 0.34, 0.115);
+      } else {
+        this._playWhistleBlast(ctx, base, 0.26, 0.1);
+      }
+    }
+
     playAudible(useVoice = false) {
       const ctx = this._ensureContext();
       if (!ctx) return;
@@ -203,6 +315,7 @@
           this.stopAnnouncer();
           const src = ctx.createBufferSource();
           src.buffer = buf;
+          src.playbackRate.setValueAtTime(0.975 + Math.random() * 0.05, now);
           const gain = ctx.createGain();
           gain.gain.setValueAtTime(0.92, now);
           src.connect(gain);
@@ -240,6 +353,7 @@
       }
       const src = ctx.createBufferSource();
       src.buffer = buf;
+      src.playbackRate.setValueAtTime(0.97 + Math.random() * 0.06, ctx.currentTime);
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.95, ctx.currentTime);
       src.connect(gain);
@@ -894,6 +1008,7 @@
     }
 
     _playCrowdClip(clipName, dur, peakVol) {
+      if (this.muted || this.crowdMuted) return false;
       const ctx = this._ensureContext();
       if (!ctx) return false;
       const buf = this._clipBuffers[clipName];
@@ -901,6 +1016,7 @@
         this._loadClip(clipName);
         return false;
       }
+      const crowdBus = this._getCrowdBus(ctx);
       const now = ctx.currentTime;
       const clipDur = Math.min(dur, buf.duration);
       const maxOffset = Math.max(0, buf.duration - clipDur - 0.5);
@@ -916,12 +1032,13 @@
       gain.gain.exponentialRampToValueAtTime(0.001, now + clipDur);
 
       src.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(crowdBus);
       src.start(now, offset, clipDur + 0.05);
       return true;
     }
 
     playCrowdCheer(intensity = 'medium') {
+      if (this.muted || this.crowdMuted) return;
       const ctx = this._ensureContext();
       if (!ctx) return;
 
@@ -936,6 +1053,7 @@
         return;
       }
 
+      const crowdBus = this._getCrowdBus(ctx);
       const now = ctx.currentTime;
       const pinkBuf = this._createPinkNoiseBuffer(ctx, cfg.dur + 0.05);
 
@@ -944,7 +1062,7 @@
       master.gain.linearRampToValueAtTime(cfg.synthVol, now + cfg.peakAt);
       master.gain.setValueAtTime(cfg.synthVol * 0.9, now + cfg.holdTo);
       master.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur);
-      master.connect(ctx.destination);
+      master.connect(crowdBus);
 
       // Layer 1: Deep stadium rumble
       const lowSrc = ctx.createBufferSource();
@@ -989,6 +1107,7 @@
     }
 
     playCrowdBoo(intensity = 'medium') {
+      if (this.muted || this.crowdMuted) return;
       const ctx = this._ensureContext();
       if (!ctx) return;
 
@@ -1004,6 +1123,7 @@
       }
 
       // Clean low-mid falling crowd murmur fallback (no synthetic formant voices)
+      const crowdBus = this._getCrowdBus(ctx);
       const now = ctx.currentTime;
       const pinkBuf = this._createPinkNoiseBuffer(ctx, cfg.dur + 0.05);
       const noiseMaster = ctx.createGain();
@@ -1011,7 +1131,7 @@
       noiseMaster.gain.linearRampToValueAtTime(cfg.synthVol, now + cfg.peakAt);
       noiseMaster.gain.setValueAtTime(cfg.synthVol * 0.85, now + cfg.holdTo);
       noiseMaster.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur);
-      noiseMaster.connect(ctx.destination);
+      noiseMaster.connect(crowdBus);
 
       const nSrc = ctx.createBufferSource();
       nSrc.buffer = pinkBuf;
@@ -1024,6 +1144,174 @@
       nBp.connect(noiseMaster);
       nSrc.start(now);
       nSrc.stop(now + cfg.dur + 0.03);
+    }
+
+    updateAmbientTension(level = 0) {
+      const clamped = Math.max(0, Math.min(1, Number(level) || 0));
+      this._ambientLevel = clamped;
+      if (this.muted || this.crowdMuted || clamped <= 0.01) {
+        this.stopAmbientCrowd();
+        return;
+      }
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      if (!this._ambientNode) {
+        const crowdBus = this._getCrowdBus(ctx);
+        const loopBuf = this._createPinkNoiseBuffer(ctx, 4.0);
+        const src = ctx.createBufferSource();
+        src.buffer = loopBuf;
+        src.loop = true;
+
+        const lowBp = ctx.createBiquadFilter();
+        lowBp.type = 'bandpass';
+        lowBp.frequency.setValueAtTime(340, now);
+        lowBp.Q.setValueAtTime(0.8, now);
+
+        const hiBp = ctx.createBiquadFilter();
+        hiBp.type = 'bandpass';
+        hiBp.frequency.setValueAtTime(680 + clamped * 440, now);
+        hiBp.Q.setValueAtTime(1.2, now);
+
+        const ambGain = ctx.createGain();
+        ambGain.gain.setValueAtTime(0.001, now);
+
+        // Slow organic breathing LFO
+        const lfo = ctx.createOscillator();
+        const lfoGain = ctx.createGain();
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(0.32, now);
+        lfoGain.gain.setValueAtTime(0.012, now);
+        lfo.connect(lfoGain);
+        lfoGain.connect(ambGain.gain);
+        lfo.start(now);
+
+        src.connect(lowBp);
+        src.connect(hiBp);
+        lowBp.connect(ambGain);
+        hiBp.connect(ambGain);
+        ambGain.connect(crowdBus);
+        src.start(now);
+
+        this._ambientNode = src;
+        this._ambientGain = ambGain;
+        this._ambientHiFilter = hiBp;
+        this._ambientLfo = lfo;
+      }
+
+      const targetVol = 0.025 + clamped * 0.085;
+      try {
+        this._ambientGain.gain.setTargetAtTime(targetVol, now, 0.35);
+        this._ambientHiFilter.frequency.setTargetAtTime(650 + clamped * 480, now, 0.4);
+      } catch (_e) {
+        // Ignore AudioParam errors
+      }
+    }
+
+    stopAmbientCrowd() {
+      this._ambientLevel = 0;
+      if (!this._ambientNode) return;
+      const src = this._ambientNode;
+      const gain = this._ambientGain;
+      const lfo = this._ambientLfo;
+      this._ambientNode = null;
+      this._ambientGain = null;
+      this._ambientHiFilter = null;
+      this._ambientLfo = null;
+      try {
+        if (this.ctx && gain) {
+          const now = this.ctx.currentTime;
+          gain.gain.setTargetAtTime(0.0001, now, 0.08);
+          setTimeout(() => {
+            try { src.stop(); } catch (_e) {}
+            try { if (lfo) lfo.stop(); } catch (_e) {}
+          }, 260);
+        } else {
+          src.stop();
+          if (lfo) lfo.stop();
+        }
+      } catch (_e) {
+        // Already stopped
+      }
+    }
+
+    _playOrganNote(ctx, dest, startTime, duration, freq, volume = 0.065) {
+      const noteGain = ctx.createGain();
+      noteGain.gain.setValueAtTime(0.001, startTime);
+      noteGain.gain.linearRampToValueAtTime(volume, startTime + 0.018);
+      noteGain.gain.setValueAtTime(volume * 0.88, startTime + Math.max(0.03, duration * 0.72));
+      noteGain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2100, startTime);
+      lp.connect(noteGain);
+      noteGain.connect(dest);
+
+      // Hammond/stadium organ drawbar harmonics (1x, 2x, 3x)
+      [
+        { mult: 1, type: 'triangle', g: 0.65 },
+        { mult: 2, type: 'sine', g: 0.35 },
+        { mult: 3, type: 'sine', g: 0.16 },
+      ].forEach(({ mult, type, g }) => {
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq * mult, startTime);
+        og.gain.setValueAtTime(g, startTime);
+        osc.connect(og);
+        og.connect(lp);
+        osc.start(startTime);
+        osc.stop(startTime + duration + 0.03);
+      });
+    }
+
+    playStadiumOrgan(kind = 'charge') {
+      if (this.muted || this.crowdMuted) return;
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const crowdBus = this._getCrowdBus(ctx);
+      const now = ctx.currentTime;
+
+      // Subtle stadium slapback bus for organ
+      const organOut = ctx.createGain();
+      organOut.gain.setValueAtTime(0.95, now);
+      organOut.connect(crowdBus);
+
+      const delay = ctx.createDelay(0.25);
+      delay.delayTime.setValueAtTime(0.085, now);
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.22, now);
+      organOut.connect(delay);
+      delay.connect(wet);
+      wet.connect(crowdBus);
+
+      if (kind === 'charge') {
+        // Classic 6-note stadium "CHARGE!" fanfare: G4-C5-E5-G5 ... E5-G5!
+        const seq = [
+          { f: 392.0, t: 0.0, d: 0.14 },
+          { f: 523.25, t: 0.14, d: 0.14 },
+          { f: 659.25, t: 0.28, d: 0.14 },
+          { f: 783.99, t: 0.42, d: 0.28 },
+          { f: 659.25, t: 0.74, d: 0.14 },
+          { f: 783.99, t: 0.9, d: 0.48 },
+        ];
+        seq.forEach((n) => this._playOrganNote(ctx, organOut, now + n.t, n.d, n.f, 0.07));
+      } else if (kind === 'third_down') {
+        // Punchy stadium hype chord sting
+        [293.66, 349.23, 440.0].forEach((f) =>
+          this._playOrganNote(ctx, organOut, now, 0.22, f, 0.045)
+        );
+        [329.63, 392.0, 493.88].forEach((f) =>
+          this._playOrganNote(ctx, organOut, now + 0.22, 0.36, f, 0.055)
+        );
+      } else if (kind === 'td_fanfare') {
+        // Celebratory bright C-major stadium organ cadence
+        [261.63, 329.63, 392.0, 523.25].forEach((f) =>
+          this._playOrganNote(ctx, organOut, now + 0.05, 0.85, f, 0.045)
+        );
+      }
     }
 
     playCrowdForPlayerEvent(outcome, intensity = 'medium') {
@@ -1142,23 +1430,25 @@
       wetGain.connect(ctx.destination);
 
       this._activeAnnouncerSource = src;
+      this._duckCrowd(true);
       src.onended = () => {
         if (this._activeAnnouncerSource === src) {
           this._activeAnnouncerSource = null;
+          this._duckCrowd(false);
         }
       };
       src.start(now);
     }
 
     announceClip(clipName, { delayMs = 90, emphatic = true } = {}) {
-      if (this.muted || !clipName) return;
+      if (this.muted || this.announcerMuted || !clipName) return;
       this.stopAnnouncer();
 
       const ctx = this._ensureContext();
       if (!ctx) return;
 
       const playClip = (buf) => {
-        if (!buf || this.muted) return;
+        if (!buf || this.muted || this.announcerMuted) return;
         const c = this._ensureContext();
         if (!c) return;
         this._playPaBuffer(c, buf, emphatic);
@@ -1176,7 +1466,7 @@
         }
       } else {
         this._loadClip(clipName).then((buf) => {
-          if (buf && !this.muted) {
+          if (buf && !this.muted && !this.announcerMuted) {
             playClip(buf);
           }
         });
