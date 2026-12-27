@@ -1710,7 +1710,9 @@
       if (f.playerTimeouts <= 0 || !f.clockRunning || f.isTwoPtAttempt) return;
       f.playerTimeouts -= 1;
       f.clockRunning = false;
-      this.audio.playAudible();
+      if (this.audio && typeof this.audio.announceClip === 'function') {
+        this.audio.announceClip('timeout', { delayMs: 40, emphatic: false });
+      }
       this._updateHUD();
       this._syncPlayCallHeaderAndFooter();
       this._saveFullGame();
@@ -2609,7 +2611,7 @@
         return;
       }
       this.state.audiblesRemaining -= 1;
-      this.audio.playAudible();
+      this.audio.playAudible(true);
       this._setupTurn(true, lockForm, depthCategory);
     }
 
@@ -5834,21 +5836,41 @@
       const gainedYds = result.breakdown ? result.breakdown.yards : 0;
 
       if (result.type === 'COMPLETE' || result.type === 'RUN') {
-        if (result.isTouchdown) {
+        if (prePlayIsTwoPt && result.isTwoPtGood) {
+          this.audio.playTouchdown();
+          this.audio.playCrowdForPlayerEvent('good', 'medium');
+          if (typeof this.audio.announceClip === 'function') {
+            this.audio.announceClip('two_pt_good', { delayMs: 160, emphatic: true });
+          }
+          this._triggerFx({ flashColor: 'rgba(34, 197, 94, 0.30)' });
+        } else if (result.isTouchdown) {
           this.audio.playTouchdown();
           this.audio.playCrowdForPlayerEvent('good', 'big');
           if (typeof this.audio.announceEvent === 'function') {
             this.audio.announceEvent('touchdown');
           }
           this._triggerFx({ flashColor: 'rgba(34, 197, 94, 0.30)' });
+        } else if (prePlayIsTwoPt) {
+          this.audio.playNegative(false);
+          this.audio.playCrowdForPlayerEvent('bad', 'medium');
+          if (typeof this.audio.announceClip === 'function') {
+            this.audio.announceClip('two_pt_fail', { delayMs: 140, emphatic: false });
+          }
+          this._triggerFx({ shake: 5, flashColor: 'rgba(239, 68, 68, 0.18)' });
         } else if (result.type === 'RUN' && result.breakdown && result.breakdown.yards <= 0) {
           this.audio.playNegative(false);
           this.audio.playCrowdForPlayerEvent('bad', isTurnoverOnDowns ? 'medium' : 'small');
+          if (isTurnoverOnDowns && typeof this.audio.announceClip === 'function') {
+            this.audio.announceClip('turnover_downs', { delayMs: 160, emphatic: true });
+          }
           this._triggerFx({ shake: 5, flashColor: 'rgba(239, 68, 68, 0.18)' });
         } else {
           this.audio.playComplete(result.points);
           if (isTurnoverOnDowns) {
             this.audio.playCrowdForPlayerEvent('bad', 'medium');
+            if (typeof this.audio.announceClip === 'function') {
+              this.audio.announceClip('turnover_downs', { delayMs: 160, emphatic: true });
+            }
           } else if (isFirstDown || gainedYds >= 20) {
             this.audio.playCrowdForPlayerEvent('good', 'medium');
           }
@@ -5856,10 +5878,22 @@
       } else if (result.type === 'INTERCEPTION' || result.type === 'FUMBLE') {
         this.audio.playNegative(true);
         this.audio.playCrowdForPlayerEvent('bad', 'big');
+        if (typeof this.audio.announceClip === 'function') {
+          this.audio.announceClip(
+            result.type === 'FUMBLE' ? 'fumble' : 'interception',
+            { delayMs: 160, emphatic: true }
+          );
+        }
         this._triggerFx({ shake: 9, flashColor: 'rgba(239, 68, 68, 0.32)' });
       } else if (result.type === 'SACK') {
         this.audio.playNegative(false);
         this.audio.playCrowdForPlayerEvent('bad', isTurnoverOnDowns ? 'medium' : 'small');
+        if (typeof this.audio.announceClip === 'function') {
+          this.audio.announceClip(
+            prePlayIsTwoPt ? 'two_pt_fail' : isTurnoverOnDowns ? 'turnover_downs' : 'sack',
+            { delayMs: 150, emphatic: true }
+          );
+        }
         this._triggerFx({ shake: 8, flashColor: 'rgba(239, 68, 68, 0.22)' });
       } else if (result.type === 'LASER_DESTROYED') {
         this.audio.playLaserExplosion();
@@ -5867,14 +5901,24 @@
         this._triggerFx({ shake: 12, flashColor: 'rgba(255, 77, 46, 0.36)' });
       } else if (result.type === 'KNOCKDOWN') {
         this.audio.playIncomplete();
-        if (isTurnoverOnDowns) {
+        if (prePlayIsTwoPt && typeof this.audio.announceClip === 'function') {
+          this.audio.announceClip('two_pt_fail', { delayMs: 140, emphatic: false });
+        } else if (isTurnoverOnDowns) {
           this.audio.playCrowdForPlayerEvent('bad', 'medium');
+          if (typeof this.audio.announceClip === 'function') {
+            this.audio.announceClip('turnover_downs', { delayMs: 160, emphatic: true });
+          }
         }
         this._triggerFx({ shake: 4 });
       } else {
         this.audio.playIncomplete();
-        if (isTurnoverOnDowns) {
+        if (prePlayIsTwoPt && typeof this.audio.announceClip === 'function') {
+          this.audio.announceClip('two_pt_fail', { delayMs: 140, emphatic: false });
+        } else if (isTurnoverOnDowns) {
           this.audio.playCrowdForPlayerEvent('bad', 'medium');
+          if (typeof this.audio.announceClip === 'function') {
+            this.audio.announceClip('turnover_downs', { delayMs: 160, emphatic: true });
+          }
         }
       }
 
@@ -7433,6 +7477,9 @@
       f.twoMinWarningDone = true;
       f.clockRunning = false;
       this._updateDrillClockHUD();
+      if (this.audio && typeof this.audio.announceClip === 'function') {
+        this.audio.announceClip('two_min_warning', { delayMs: 80, emphatic: false });
+      }
       const clkStr = formatClock(f.clockSec);
       this._showDecisionModal({
         kicker: `Q${f.quarter} • ${clkStr}`,
@@ -8034,6 +8081,9 @@
         return;
       }
       if (hitWarning) {
+        if (this.audio && typeof this.audio.announceClip === 'function') {
+          this.audio.announceClip('two_min_warning', { delayMs: 80, emphatic: false });
+        }
         this._showDecisionModal({
           kicker: `Q${f.quarter} • 2:00`,
           title: 'TWO-MINUTE WARNING',
@@ -8071,6 +8121,9 @@
       if (!adv || !adv.clockRunningAfter || f.playerTimeouts <= 0) return;
       f.playerTimeouts -= 1;
       f.clockRunning = false;
+      if (this.audio && typeof this.audio.announceClip === 'function') {
+        this.audio.announceClip('timeout', { delayMs: 40, emphatic: false });
+      }
       adv.clockRunningAfter = false;
       adv.needsHurryUp = false;
       adv.needsRunoff = false;
@@ -8852,6 +8905,9 @@
       this._flipQuarterWind();
       this._updateHUD();
       this._saveFullGame();
+      if (this.audio && typeof this.audio.announceClip === 'function') {
+        this.audio.announceClip('overtime', { delayMs: 120, emphatic: true });
+      }
       this._startFullCoinToss(true);
     }
 
@@ -9027,7 +9083,9 @@
 
       f.playerTimeouts -= 1;
       if (this.cpuDriveTimeoutBtn) this.cpuDriveTimeoutBtn.classList.add('hidden');
-      this.audio.playAudible();
+      if (this.audio && typeof this.audio.announceClip === 'function') {
+        this.audio.announceClip('timeout', { delayMs: 40, emphatic: false });
+      }
 
       // Refund the runoff from that play (keep only ~6s of live play time)
       const restoredClock = Math.max(

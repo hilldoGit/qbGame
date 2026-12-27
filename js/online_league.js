@@ -2126,6 +2126,9 @@
               badge = `<span class="season-pill gold">SUBMITTED ${oppLoc}</span>`;
             } else {
               badge = `<span class="season-pill">PENDING ${oppLoc}</span>`;
+              if (isOtherGame && g.is_h2h) {
+                lookInBtn = `<button class="season-btn primary" style="padding:4px 9px;font-size:10px;" data-ol-action="look-in-game" data-game-id="${g.id}">👁 LOOK IN</button>`;
+              }
             }
           }
           return `

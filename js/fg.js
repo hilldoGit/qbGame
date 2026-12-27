@@ -809,6 +809,9 @@
           if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
             this.audio.playCrowdForPlayerEvent('bad', 'small');
           }
+          if (this.audio && typeof this.audio.announceClip === 'function') {
+            this.audio.announceClip('touchback', { delayMs: 140, emphatic: false });
+          }
           this._setStatus(`TOUCHBACK! (${PUNT_TOUCHBACK_PENALTY} PTS)`, 'error');
           this._setSubstatus(`${f.puntYards}-YD PUNT INTO THE END ZONE`);
         } else {
@@ -862,6 +865,9 @@
           if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
             if (isTb) {
               this.audio.playCrowdForPlayerEvent('bad', 'small');
+              if (typeof this.audio.announceClip === 'function') {
+                this.audio.announceClip('touchback', { delayMs: 140, emphatic: false });
+              }
             } else if (f.cpuStartYard <= 15) {
               this.audio.playCrowdForPlayerEvent('good', 'medium');
             }
@@ -1168,6 +1174,9 @@
             this.doinkFlash = 0.5;
             if (this.audio && typeof this.audio.playFgDoink === 'function') {
               this.audio.playFgDoink();
+            }
+            if (this.audio && typeof this.audio.announceClip === 'function') {
+              this.audio.announceClip('fg_doink', { delayMs: 120, emphatic: true });
             }
             if (f.doinkType === 'crossbar') {
               f.deflectVx = (Math.random() - 0.5) * 4;

@@ -28,10 +28,12 @@
       this._preloadedClips = true;
       const names = [
         'hike',
+        'audible',
         'down_1_home',
         'down_2_home',
         'down_3_home',
         'down_4_home',
+        'first_and_goal_home',
         'two_pt_home',
         'touchdown_home',
         'fg_good_home',
@@ -40,10 +42,22 @@
         'down_2_neutral',
         'down_3_neutral',
         'down_4_neutral',
+        'first_and_goal_neutral',
         'two_pt_neutral',
         'touchdown_neutral',
         'fg_good_neutral',
         'fg_miss_neutral',
+        'interception',
+        'fumble',
+        'sack',
+        'turnover_downs',
+        'two_min_warning',
+        'timeout',
+        'overtime',
+        'fg_doink',
+        'touchback',
+        'two_pt_good',
+        'two_pt_fail',
         'crowd_cheer',
         'crowd_boo',
       ];
@@ -178,10 +192,26 @@
       osc.stop(now + 0.09);
     }
 
-    playAudible() {
+    playAudible(useVoice = false) {
       const ctx = this._ensureContext();
       if (!ctx) return;
       const now = ctx.currentTime;
+
+      if (useVoice) {
+        const buf = this._clipBuffers.audible;
+        if (buf) {
+          this.stopAnnouncer();
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.92, now);
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.start(now);
+          return;
+        }
+        this._loadClip('audible');
+      }
 
       [392.0, 523.25].forEach((freq, idx) => {
         const t = now + idx * 0.055;
@@ -1120,6 +1150,39 @@
       src.start(now);
     }
 
+    announceClip(clipName, { delayMs = 90, emphatic = true } = {}) {
+      if (this.muted || !clipName) return;
+      this.stopAnnouncer();
+
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+
+      const playClip = (buf) => {
+        if (!buf || this.muted) return;
+        const c = this._ensureContext();
+        if (!c) return;
+        this._playPaBuffer(c, buf, emphatic);
+      };
+
+      const cached = this._clipBuffers[clipName];
+      if (cached) {
+        if (delayMs > 0) {
+          this._announcerTimer = setTimeout(() => {
+            this._announcerTimer = null;
+            playClip(cached);
+          }, delayMs);
+        } else {
+          playClip(cached);
+        }
+      } else {
+        this._loadClip(clipName).then((buf) => {
+          if (buf && !this.muted) {
+            playClip(buf);
+          }
+        });
+      }
+    }
+
     announceEvent(eventType, options = {}) {
       if (this.muted || this.announcerMuted) return;
       this.stopAnnouncer();
@@ -1170,8 +1233,15 @@
           : this.isUserHome && !this.isNeutralSite;
       const isTwoPt = Boolean(options.isTwoPt);
       const d = Math.max(1, Math.min(4, Math.round(down || 1)));
+      const isGoal =
+        Boolean(options.isGoalToGo) ||
+        (yardLine !== null && Math.round(yardLine) + Math.round(yardsToGo || 10) >= 100);
       const suffix = emphatic ? 'home' : 'neutral';
-      const clipName = isTwoPt ? `two_pt_${suffix}` : `down_${d}_${suffix}`;
+      const clipName = isTwoPt
+        ? `two_pt_${suffix}`
+        : d === 1 && isGoal
+        ? `first_and_goal_${suffix}`
+        : `down_${d}_${suffix}`;
 
       this._playPaCue(emphatic, isTwoPt ? 4 : d);
 

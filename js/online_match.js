@@ -395,6 +395,11 @@
           throw new Error('Both teams must be human-controlled for a live H2H match.');
         }
 
+        // Watchers shouldn't create/start a match room before either participant opens it
+        if (this.userId !== homeMem.user_id && this.userId !== awayMem.user_id) {
+          throw new Error('This H2H match has not started yet. Check back once a player opens it!');
+        }
+
         const qMin = (league.settings && league.settings.quarterLengthMin) || 10;
         const qDur = qMin * 60;
         const rosters = (league.league_state && league.league_state.rosters) || {};
@@ -452,6 +457,30 @@
           if (error && error.code !== '23505') throw error;
         }
         if (!created) throw new Error('Could not create H2H match room.');
+        // Mark the linked league_games row in_progress so league mates see it LIVE
+        client
+          .from('league_games')
+          .update({
+            status: 'in_progress',
+            home_score: 0,
+            away_score: 0,
+            box_score: {
+              ...(game.box_score || {}),
+              live: {
+                quarter: 1,
+                clockSec: qDur,
+                down: 1,
+                yardsToGo: 10,
+                yardLine: 25,
+                homeScore: 0,
+                awayScore: 0,
+              },
+            },
+          })
+          .eq('id', game.id)
+          .eq('status', 'scheduled')
+          .then(() => {})
+          .catch(() => {});
         this.activeMatch = created;
         this.statusMsg = null;
       } catch (err) {
@@ -1008,6 +1037,34 @@
           .eq('id', m.id)
           .then(() => {})
           .catch(() => {});
+
+        // Keep linked Online League game row synced live for Look-In & League Progress
+        if (m.league_game_id) {
+          client
+            .from('league_games')
+            .update({
+              status: 'in_progress',
+              home_score: nextGs.homeScore,
+              away_score: nextGs.awayScore,
+              box_score: {
+                live: {
+                  quarter: nextGs.quarter || 1,
+                  clockSec: nextGs.clockSec,
+                  down: nextGs.down || 1,
+                  yardsToGo: nextGs.yardsToGo || 10,
+                  yardLine: nextGs.yardLine || 25,
+                  homeScore: nextGs.homeScore,
+                  awayScore: nextGs.awayScore,
+                  offenseTeamId: myTeamId,
+                  offenseName,
+                },
+              },
+            })
+            .eq('id', m.league_game_id)
+            .neq('status', 'final')
+            .then(() => {})
+            .catch(() => {});
+        }
       };
 
       const finishPossession = async ({ nextStartYard, snapshot, forceFinal = false }) => {
@@ -1065,18 +1122,43 @@
             .single();
           if (error) throw error;
 
-          // If linked to an Online League H2H game and match is now FINAL, sync back to league_games!
-          if (isFinal && m.league_game_id) {
-            await client
-              .from('league_games')
-              .update({
-                home_score: homeScore,
-                away_score: awayScore,
-                status: 'final',
-                home_submitted_by: m.home_user_id,
-                away_submitted_by: m.away_user_id,
-              })
-              .eq('id', m.league_game_id);
+          // Sync linked Online League H2H game back to league_games (both live and final!)
+          if (m.league_game_id) {
+            if (isFinal) {
+              await client
+                .from('league_games')
+                .update({
+                  home_score: homeScore,
+                  away_score: awayScore,
+                  status: 'final',
+                  home_submitted_by: m.home_user_id,
+                  away_submitted_by: m.away_user_id,
+                })
+                .eq('id', m.league_game_id);
+            } else {
+              client
+                .from('league_games')
+                .update({
+                  status: 'in_progress',
+                  home_score: homeScore,
+                  away_score: awayScore,
+                  box_score: {
+                    live: {
+                      quarter: nextGs.quarter || 1,
+                      clockSec: nextGs.clockSec,
+                      down: 1,
+                      yardsToGo: 10,
+                      yardLine: nextGs.yardLine || 25,
+                      homeScore,
+                      awayScore,
+                    },
+                  },
+                })
+                .eq('id', m.league_game_id)
+                .neq('status', 'final')
+                .then(() => {})
+                .catch(() => {});
+            }
           }
 
           this.activeMatch = data;
