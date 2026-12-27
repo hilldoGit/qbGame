@@ -443,13 +443,41 @@
       }
     }
 
+    _syncViewportHeight() {
+      const vv = window.visualViewport;
+      const h =
+        vv && Number.isFinite(vv.height)
+          ? Math.min(window.innerHeight, vv.height)
+          : window.innerHeight;
+      if (h > 0) {
+        document.documentElement.style.setProperty('--app-height', `${Math.floor(h)}px`);
+      }
+      if (vv && Number.isFinite(vv.offsetTop) && vv.offsetTop > 0) {
+        window.scrollTo(0, 0);
+      }
+      this.renderer.resize();
+    }
+
     _bindEvents() {
-      window.addEventListener('resize', () => this.renderer.resize());
+      const ua = navigator.userAgent || '';
+      const isIos =
+        /iPad|iPhone|iPod/.test(ua) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isStandalone =
+        Boolean(window.navigator.standalone) ||
+        Boolean(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+      if (isIos && !isStandalone) {
+        document.documentElement.classList.add('ios-safari-browser');
+      }
+
+      this._syncViewportHeight();
+      window.addEventListener('resize', () => this._syncViewportHeight());
       window.addEventListener('orientationchange', () => {
-        setTimeout(() => this.renderer.resize(), 120);
+        setTimeout(() => this._syncViewportHeight(), 120);
       });
       if (window.visualViewport) {
-        window.visualViewport.addEventListener('resize', () => this.renderer.resize());
+        window.visualViewport.addEventListener('resize', () => this._syncViewportHeight());
+        window.visualViewport.addEventListener('scroll', () => this._syncViewportHeight());
       }
 
       this.canvas.addEventListener('contextmenu', (e) => {
