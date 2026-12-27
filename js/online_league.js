@@ -359,6 +359,48 @@
         this.activeLeague = lg;
         this.members = mems || [];
         this.games = gms || [];
+
+        // Hydrate live H2H status & scores from online_matches so League Progress always reflects active matches
+        const activeH2hIds = this.games
+          .filter((g) => g.is_h2h && g.status !== 'final')
+          .map((g) => g.id);
+        if (activeH2hIds.length > 0) {
+          try {
+            const { data: liveMatches } = await client
+              .from('online_matches')
+              .select('league_game_id, status, game_state')
+              .in('league_game_id', activeH2hIds);
+            if (Array.isArray(liveMatches) && liveMatches.length > 0) {
+              const byGameId = new Map(liveMatches.map((m) => [m.league_game_id, m]));
+              for (const g of this.games) {
+                const m = byGameId.get(g.id);
+                if (!m || !m.game_state) continue;
+                const gs = m.game_state;
+                if (m.status === 'active') {
+                  g.status = 'in_progress';
+                  g.home_score = gs.homeScore ?? 0;
+                  g.away_score = gs.awayScore ?? 0;
+                  g.box_score = {
+                    ...(g.box_score || {}),
+                    live: {
+                      ...((g.box_score && g.box_score.live) || {}),
+                      quarter: gs.quarter || 1,
+                      clockSec: gs.clockSec ?? 0,
+                      down: gs.down || 1,
+                      yardsToGo: gs.yardsToGo || 10,
+                      yardLine: gs.yardLine || 25,
+                      homeScore: gs.homeScore ?? 0,
+                      awayScore: gs.awayScore ?? 0,
+                    },
+                  };
+                }
+              }
+            }
+          } catch (_e) {
+            // Non-fatal: fall back to league_games row
+          }
+        }
+
         this.scheduleWeek = lg.current_week || 1;
         this.view =
           lg.status === 'lobby'
@@ -2486,7 +2528,9 @@
             g.status === 'final'
               ? `${g.away_score} – ${g.home_score}`
               : g.status === 'in_progress'
-              ? 'IN PROGRESS'
+              ? g.away_score != null && g.home_score != null
+                ? `LIVE ${g.away_score} – ${g.home_score}`
+                : 'IN PROGRESS'
               : 'SCHEDULED';
           return `
             <div class="online-sched-card ${g.is_h2h ? 'h2h' : ''}">
