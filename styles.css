@@ -35,11 +35,8 @@ body {
   background: #000000;
 }
 
-html.ios-safari-browser #app {
-  padding-bottom: 0;
-}
-
 #hud {
+  order: 1;
   flex: 0 0 56px;
   display: flex;
   align-items: center;
@@ -170,8 +167,10 @@ html.ios-safari-browser #app {
 }
 
 #stage {
+  order: 3;
   position: relative;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -695,8 +694,9 @@ html.ios-safari-browser #app {
   border-color: #ffffff;
 }
 
-/* Mobile bottom action bar (shown only on narrow/portrait screens during gameplay) */
+/* Mobile play action bar (shown below top HUD on narrow/portrait screens so browser bottom bars never block it) */
 #mobile-actions {
+  order: 2;
   display: none;
   flex: 0 0 auto;
   align-items: center;
@@ -704,7 +704,7 @@ html.ios-safari-browser #app {
   gap: 10px;
   padding: 10px 12px;
   background: #000000;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
   z-index: 10;
 }
 
@@ -791,6 +791,10 @@ html.ios-safari-browser #app {
   }
 
   #hud-audible-btn,
+  #hud-fg-btn,
+  #hud-spike-btn,
+  #hud-kneel-btn,
+  #hud-run-btn,
   #hud-pump-btn,
   #hud-sfx-btn,
   #hud-fullscreen-btn {
@@ -816,12 +820,8 @@ html.ios-safari-browser #app {
 
   #mobile-actions {
     display: flex;
-    padding: 6px 8px 10px;
+    padding: 6px 8px;
     gap: 8px;
-  }
-
-  html.ios-safari-browser #mobile-actions {
-    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
   }
 
   .hud-item {
