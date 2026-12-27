@@ -1735,6 +1735,11 @@
     _triggerPlayCallTimeout() {
       if (this.state.mode !== 'full' || !this.state.full) return;
       const f = this.state.full;
+      if (f.clockSec <= 0) {
+        this._closePlayCallModal();
+        this._handleFullQuarterExpired();
+        return;
+      }
       if (f.playerTimeouts <= 0 || !f.clockRunning || f.isTwoPtAttempt) return;
       f.playerTimeouts -= 1;
       f.clockRunning = false;
@@ -4104,6 +4109,7 @@
         this.state.drillClockRunning = true;
       } else if (this.state.mode === 'full' && this.state.full && !this.state.full.isTwoPtAttempt) {
         this.state.full.clockRunning = true;
+        this.state.full.playClockBurned = 0;
       }
 
       // Apply press-coverage jam slowdown to any jammed receivers
@@ -6246,14 +6252,29 @@
           const prevClk = f.clockSec;
           const clockScale =
             this.state.phase === 'HURRY_UP' ? GAME.DRILL_HURRY_UP_TIME_SCALE : 1.0;
-          f.clockSec = Math.max(0, f.clockSec - dt * clockScale);
+          const isBetweenPlays =
+            this.state.phase === 'PRE_SNAP' || this.state.phase === 'HURRY_UP';
+          let step = dt * clockScale;
+
+          if (isBetweenPlays) {
+            const maxPlayClk = FULL_GAME.PLAY_CLOCK_MAX_SEC || 40.0;
+            const burned = f.playClockBurned || 0;
+            const remainingPlayClk = Math.max(0, maxPlayClk - burned);
+            step = Math.min(step, remainingPlayClk);
+            f.playClockBurned = burned + step;
+          } else {
+            // Active play resets the play-clock runoff counter for the next snap
+            f.playClockBurned = 0;
+          }
+
+          f.clockSec = Math.max(0, f.clockSec - step);
 
           // Clean 2-minute warning stop in Q2 & Q4 when crossing 2:00 during pre-snap/hurry-up
           if (
             (f.quarter === 2 || f.quarter === 4) &&
             !f.twoMinWarningDone &&
             f.clockSec <= FULL_GAME.TWO_MIN_WARNING &&
-            (this.state.phase === 'PRE_SNAP' || this.state.phase === 'HURRY_UP')
+            isBetweenPlays
           ) {
             if (prevClk > FULL_GAME.TWO_MIN_WARNING) {
               f.clockSec = FULL_GAME.TWO_MIN_WARNING;
@@ -6266,14 +6287,19 @@
 
           this._updateDrillClockHUD();
 
-          if (
-            f.clockSec <= 0 &&
-            (this.state.phase === 'PRE_SNAP' || this.state.phase === 'HURRY_UP')
-          ) {
+          if (f.clockSec <= 0 && isBetweenPlays) {
             f.clockRunning = false;
             this.state.hurryUp = null;
             this._handleFullQuarterExpired();
             return;
+          }
+
+          // Cap pre-snap clock bleed at 40s (play clock max) without delay-of-game penalty
+          if (
+            isBetweenPlays &&
+            (f.playClockBurned || 0) >= (FULL_GAME.PLAY_CLOCK_MAX_SEC || 40.0)
+          ) {
+            f.clockRunning = false;
           }
         }
       }
@@ -8157,16 +8183,31 @@
       this.state.yardsToGo += FULL_GAME.KNEEL_YARD_LOSS;
       this.state.down += 1;
 
-      // CPU calls timeout to stop the kneel clock burn if it has timeouts left (not on 4th-down turnover on downs)
-      if (this.state.down <= 4 && this._shouldCpuCallTimeout(true)) {
-        f.cpuTimeouts -= 1;
-        f.clockSec = Math.max(0, f.clockSec - 3);
+      // A QB kneel always burns ~3 seconds of live play time even if a timeout is called
+      f.playClockBurned = 0;
+      const KNEEL_LIVE_SEC = 3;
+      const hitWarningOnSnap = this._applyFullClockRunoff(KNEEL_LIVE_SEC);
+      this._updateHUD();
+
+      // If the kneel itself drains the clock to 0:00, the quarter/game ends immediately (even with timeouts left)
+      if (f.clockSec <= 0) {
         f.clockRunning = false;
-        this._updateHUD();
+        this._handleFullQuarterExpired();
+        return;
+      }
+
+      if (hitWarningOnSnap) {
+        f.clockRunning = false;
+        if (this.audio && typeof this.audio.playWhistle === 'function') {
+          this.audio.playWhistle('double', 0);
+        }
+        if (this.audio && typeof this.audio.announceClip === 'function') {
+          this.audio.announceClip('two_min_warning', { delayMs: 360, emphatic: false });
+        }
         this._showDecisionModal({
-          kicker: `Q${f.quarter} ${formatClock(f.clockSec)}  •  CPU TIMEOUT`,
-          title: 'CPU CALLS TIMEOUT!',
-          desc: `QB kneels (-1 yd), but CPU immediately calls timeout (${f.cpuTimeouts} left) to stop the clock!`,
+          kicker: `Q${f.quarter} • 2:00`,
+          title: 'TWO-MINUTE WARNING',
+          desc: 'QB kneels (-1 yd). Clock stops cleanly at 2:00!',
           buttons: [
             {
               label: 'CONTINUE',
@@ -8186,9 +8227,42 @@
         return;
       }
 
+      // CPU calls timeout to stop the kneel clock burn if it has timeouts left (not on 4th-down turnover on downs)
+      if (this.state.down <= 4 && this._shouldCpuCallTimeout(true)) {
+        f.cpuTimeouts -= 1;
+        f.clockRunning = false;
+        this._updateHUD();
+        this._showDecisionModal({
+          kicker: `Q${f.quarter} ${formatClock(f.clockSec)}  •  CPU TIMEOUT`,
+          title: 'CPU CALLS TIMEOUT!',
+          desc: `QB kneels (-1 yd, -${KNEEL_LIVE_SEC}s), and CPU immediately calls timeout (${f.cpuTimeouts} left) to stop the clock!`,
+          buttons: [
+            {
+              label: 'CONTINUE',
+              primary: true,
+              onClick: () => {
+                this._hideDecisionModal();
+                if (f.clockSec <= 0) {
+                  this._handleFullQuarterExpired();
+                  return;
+                }
+                if (this.state.down > 4) {
+                  if (this._checkFullOtAfterPlayerEmpty()) return;
+                  this._startCpuDrive(Math.max(1, 100 - this.state.yardLine));
+                } else {
+                  this._enterFullPreSnapOr4thDown();
+                }
+              },
+            },
+          ],
+        });
+        return;
+      }
+
       f.clockRunning = true;
 
-      const hitWarning = this._applyFullClockRunoff(FULL_GAME.KNEEL_RUNOFF_SEC);
+      const remainingKneelRunoff = Math.max(0, FULL_GAME.KNEEL_RUNOFF_SEC - KNEEL_LIVE_SEC);
+      const hitWarning = this._applyFullClockRunoff(remainingKneelRunoff);
       this._updateHUD();
 
       if (f.clockSec <= 0) {
@@ -8236,6 +8310,11 @@
       if (this.state.mode !== 'full' || !this.state.full || this.state.phase !== 'TURN_RESULT') return;
       const f = this.state.full;
       const adv = f.pendingAdvance;
+      if (f.clockSec <= 0) {
+        if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+        this._handleFullQuarterExpired();
+        return;
+      }
       if (!adv || !adv.clockRunningAfter || f.playerTimeouts <= 0) return;
       f.playerTimeouts -= 1;
       f.clockRunning = false;
@@ -8332,8 +8411,13 @@
 
     _applyFullClockRunoff(sec) {
       const f = this.state.full;
+      const maxPlayClk = FULL_GAME.PLAY_CLOCK_MAX_SEC || 40.0;
+      const alreadyBurned = f.playClockBurned || 0;
+      const allowed = Math.max(0, maxPlayClk - alreadyBurned);
+      const clampedSec = Math.min(Math.max(0, sec), allowed);
       const prev = f.clockSec;
-      const next = Math.max(0, prev - sec);
+      const next = Math.max(0, prev - clampedSec);
+      f.playClockBurned = alreadyBurned + (prev - next);
       if (
         (f.quarter === 2 || f.quarter === 4) &&
         !f.twoMinWarningDone &&
@@ -8529,8 +8613,8 @@
             needsHurryUp: useHurryUp,
             needsRunoff: !useHurryUp,
           };
-          const canTimeout = f.playerTimeouts > 0;
-          const canRunClock = useHurryUp;
+          const canTimeout = f.playerTimeouts > 0 && f.clockSec > 0;
+          const canRunClock = useHurryUp && f.clockSec > 0;
           if (this.timeoutPopupEl && (canTimeout || canRunClock)) {
             if (this.callTimeoutBtn) {
               this.callTimeoutBtn.classList.toggle('hidden', !canTimeout);
@@ -8644,7 +8728,7 @@
               needsHurryUp: false,
               needsRunoff: !useHurryUp,
             };
-            if (f.playerTimeouts > 0 && this.timeoutPopupEl && this.callTimeoutBtn) {
+            if (f.playerTimeouts > 0 && f.clockSec > 0 && this.timeoutPopupEl && this.callTimeoutBtn) {
               this.callTimeoutBtn.textContent = `CALL TIMEOUT (${f.playerTimeouts} LEFT)`;
               this.timeoutPopupEl.classList.remove('hidden');
             }
@@ -9214,11 +9298,27 @@
         this.audio.announceClip('timeout', { delayMs: 340, emphatic: false });
       }
 
-      // Refund the runoff from that play (keep only ~6s of live play time)
+      // Refund the runoff from that play (keep live play time: ~3s on a kneel, ~6s on a normal play)
+      const livePlaySec = play.isKneel ? 3 : 6;
       const restoredClock = Math.max(
         play.clockAfter,
-        Math.max(0, (play.clockBefore ?? play.clockAfter) - 6)
+        Math.max(0, (play.clockBefore ?? play.clockAfter) - livePlaySec)
       );
+
+      // A timeout called when the clock has already hit 0:00 still ends the quarter/game
+      if (restoredClock <= 0) {
+        this._renderCpuPlayItem({
+          text: `TIMEOUT AT 0:00 — CLOCK EXPIRED!`,
+          yardLine: play.yardLine,
+          down: play.down,
+          yardsToGo: play.yardsToGo,
+          clockAfter: 0,
+          quarterAfter: play.quarterAfter,
+          tone: 'info',
+        });
+        this._completeCpuDriveTickerView();
+        return;
+      }
 
       this._renderCpuPlayItem({
         text: `YOU CALL TIMEOUT (${f.playerTimeouts} LEFT) — CLOCK STOPPED!`,

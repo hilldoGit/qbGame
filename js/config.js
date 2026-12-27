@@ -66,6 +66,7 @@
     OT_DURATION: 600.0,          // 10:00 NFL overtime period
     TWO_MIN_WARNING: 120.0,      // Clean stop at 2:00 in Q2 & Q4
     CLOCK_RUNOFF_SEC: 30.0,      // Auto runoff when clock is running outside 2:00
+    PLAY_CLOCK_MAX_SEC: 40.0,    // Max clock runoff / pre-snap bleed per play (NFL 40s play clock)
     KNEEL_RUNOFF_SEC: 38.0,      // Clock burned on a QB kneel
     KNEEL_YARD_LOSS: 1,          // Yards lost on a QB kneel
     TIMEOUTS_PER_HALF: 3,        // 3 timeouts per half per team

@@ -186,8 +186,9 @@
     const scoreDiff = cpuScore - playerScore; // positive = CPU leading
 
     function burnClock(sec, clockStopsAfter = false) {
+      const cappedSec = Math.min(Math.max(0, sec), FULL_GAME.PLAY_CLOCK_MAX_SEC || 40);
       const prevClk = clk;
-      let nextClk = Math.max(0, clk - sec);
+      let nextClk = Math.max(0, clk - cappedSec);
 
       // Clean stop at 2:00 in Q2 and Q4
       if (
@@ -320,10 +321,11 @@
           yardLine,
           down,
           yardsToGo,
+          isKneel: true,
           clockBefore: clkBefore,
           clockAfter: clk,
           quarterAfter: q,
-          clockRunningAfter: !stoppedByEvent && clk > 0,
+          clockRunningAfter: !stoppedByEvent && clkBefore > 3,
           tone: 'neutral',
         });
         if (checkQuarterExpired()) break;
