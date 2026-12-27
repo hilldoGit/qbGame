@@ -36,7 +36,6 @@ body {
 }
 
 #hud {
-  order: 1;
   flex: 0 0 56px;
   display: flex;
   align-items: center;
@@ -167,7 +166,6 @@ body {
 }
 
 #stage {
-  order: 3;
   position: relative;
   flex: 1 1 0;
   min-height: 0;
@@ -694,9 +692,8 @@ body {
   border-color: #ffffff;
 }
 
-/* Mobile play action bar (shown below top HUD on narrow/portrait screens so browser bottom bars never block it) */
+/* Mobile bottom action bar (shown only on narrow/portrait screens during gameplay) */
 #mobile-actions {
-  order: 2;
   display: none;
   flex: 0 0 auto;
   align-items: center;
@@ -704,7 +701,7 @@ body {
   gap: 10px;
   padding: 10px 12px;
   background: #000000;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
   z-index: 10;
 }
 
@@ -820,7 +817,7 @@ body {
 
   #mobile-actions {
     display: flex;
-    padding: 6px 8px;
+    padding: 6px 8px 10px;
     gap: 8px;
   }
 
