@@ -3805,6 +3805,7 @@
         this._hideInGameHUD();
         return;
       }
+      this._showInGameHUD();
       const diffLabel = DIFFICULTIES[this.state.difficulty].label;
       if (this.state.mode === 'classic') {
         this.hudTurnEl.textContent = `TURN ${this.state.turn} OF ${this.state.totalTurns}`;
@@ -7337,6 +7338,7 @@
       this.menuOverlayEl.classList.add('hidden');
       this.endOverlayEl.classList.add('hidden');
       if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
+      this.state.phase = 'PRE_SNAP';
       this.state.paused = false;
       this._showInGameHUD();
       this.hudClockEl.classList.remove('hidden');
