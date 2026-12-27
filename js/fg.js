@@ -896,6 +896,9 @@
             const cheerLevel = isPat ? 'small' : this.kickYards >= 50 ? 'big' : 'medium';
             this.audio.playCrowdForPlayerEvent('good', cheerLevel);
           }
+          if (this.audio && typeof this.audio.announceEvent === 'function') {
+            this.audio.announceEvent('fg_good');
+          }
           const title = isPat
             ? f.isDoink
               ? 'DOINK... EXTRA POINT IS GOOD! (+1)'
@@ -911,6 +914,9 @@
           }
           if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
             this.audio.playCrowdForPlayerEvent('bad', 'medium');
+          }
+          if (this.audio && typeof this.audio.announceEvent === 'function') {
+            this.audio.announceEvent('fg_miss');
           }
           let missTitle = isPat ? 'EXTRA POINT NO GOOD!' : 'FIELD GOAL NO GOOD!';
           if (f.isDoink && f.doinkType === 'crossbar') missTitle = 'DOINK OFF THE CROSSBAR!';
@@ -956,6 +962,9 @@
             isMaxRecord || this.kickYards >= 50 ? 'big' : 'medium'
           );
         }
+        if (this.audio && typeof this.audio.announceEvent === 'function') {
+          this.audio.announceEvent('fg_good');
+        }
 
         if (isMaxRecord) {
           this.phase = 'VICTORY';
@@ -990,6 +999,9 @@
         }
         if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
           this.audio.playCrowdForPlayerEvent('bad', 'medium');
+        }
+        if (this.audio && typeof this.audio.announceEvent === 'function') {
+          this.audio.announceEvent('fg_miss');
         }
 
         let missTitle = 'NO GOOD!';

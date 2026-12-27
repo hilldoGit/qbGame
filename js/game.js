@@ -5758,6 +5758,9 @@
         if (result.isTouchdown) {
           this.audio.playTouchdown();
           this.audio.playCrowdForPlayerEvent('good', 'big');
+          if (typeof this.audio.announceEvent === 'function') {
+            this.audio.announceEvent('touchdown');
+          }
           this._triggerFx({ flashColor: 'rgba(34, 197, 94, 0.30)' });
         } else if (result.type === 'RUN' && result.breakdown && result.breakdown.yards <= 0) {
           this.audio.playNegative(false);

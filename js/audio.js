@@ -7,58 +7,78 @@
       this.muted = false;
       this.isUserHome = true;
       this.isNeutralSite = false;
-      this._announcerVoice = null;
-      this._speechTimer = null;
+      this._clipBuffers = Object.create(null);
+      this._clipPromises = Object.create(null);
+      this._missingClips = Object.create(null);
+      this._activeAnnouncerSource = null;
+      this._announcerTimer = null;
+      this._preloadedClips = false;
       try {
         this.muted = global.localStorage.getItem('qbGame.sfxMuted') === 'true';
       } catch (_e) {
         this.muted = false;
       }
-      this._initSpeechVoices();
     }
 
-    _initSpeechVoices() {
-      if (!global.speechSynthesis) return;
-      const pick = () => {
-        try {
-          const voices = global.speechSynthesis.getVoices() || [];
-          if (!voices.length) return;
-          const preferred = [
-            /google us english/i,
-            /microsoft guy/i,
-            /microsoft david/i,
-            /microsoft mark/i,
-            /microsoft christopher/i,
-            /\balex\b/i,
-            /\bdaniel\b/i,
-            /\baaron\b/i,
-          ];
-          for (const rx of preferred) {
-            const match = voices.find((v) => rx.test(v.name));
-            if (match) {
-              this._announcerVoice = match;
-              return;
-            }
+    _preloadStaticClips() {
+      if (this._preloadedClips || typeof global.fetch !== 'function') return;
+      this._preloadedClips = true;
+      const names = [
+        'hike',
+        'down_1_home',
+        'down_2_home',
+        'down_3_home',
+        'down_4_home',
+        'two_pt_home',
+        'touchdown_home',
+        'fg_good_home',
+        'fg_miss_home',
+        'down_1_neutral',
+        'down_2_neutral',
+        'down_3_neutral',
+        'down_4_neutral',
+        'two_pt_neutral',
+        'touchdown_neutral',
+        'fg_good_neutral',
+        'fg_miss_neutral',
+        'crowd_cheer',
+        'crowd_boo',
+      ];
+      names.forEach((name) => {
+        this._loadClip(name);
+      });
+    }
+
+    _loadClip(name) {
+      if (this._clipBuffers[name]) return Promise.resolve(this._clipBuffers[name]);
+      if (this._missingClips[name]) return Promise.resolve(null);
+      if (this._clipPromises[name]) return this._clipPromises[name];
+      const ctx = this._ensureContext();
+      if (!ctx || typeof global.fetch !== 'function') return Promise.resolve(null);
+
+      const candidates = name.startsWith('crowd_')
+        ? [`audio/${name}.mp3`, `audio/${name}.wav`]
+        : [`audio/${name}.wav`, `audio/${name}.mp3`];
+
+      const promise = (async () => {
+        for (const url of candidates) {
+          try {
+            const res = await global.fetch(url);
+            if (!res.ok) continue;
+            const arr = await res.arrayBuffer();
+            const decoded = await ctx.decodeAudioData(arr);
+            this._clipBuffers[name] = decoded;
+            return decoded;
+          } catch (_e) {
+            // Try next extension
           }
-          this._announcerVoice =
-            voices.find((v) => /^en[-_]US$/i.test(v.lang)) ||
-            voices.find((v) => /^en/i.test(v.lang)) ||
-            voices[0] ||
-            null;
-        } catch (_e) {
-          this._announcerVoice = null;
         }
-      };
-      pick();
-      try {
-        if (typeof global.speechSynthesis.addEventListener === 'function') {
-          global.speechSynthesis.addEventListener('voiceschanged', pick);
-        } else {
-          global.speechSynthesis.onvoiceschanged = pick;
-        }
-      } catch (_e) {
-        // Ignore speechSynthesis event errors
-      }
+        this._missingClips[name] = true;
+        return null;
+      })();
+
+      this._clipPromises[name] = promise;
+      return promise;
     }
 
     setStadiumContext({ isUserHome = true, isNeutralSite = false } = {}) {
@@ -72,16 +92,17 @@
     }
 
     stopAnnouncer() {
-      if (this._speechTimer) {
-        clearTimeout(this._speechTimer);
-        this._speechTimer = null;
+      if (this._announcerTimer) {
+        clearTimeout(this._announcerTimer);
+        this._announcerTimer = null;
       }
-      if (global.speechSynthesis) {
+      if (this._activeAnnouncerSource) {
         try {
-          global.speechSynthesis.cancel();
+          this._activeAnnouncerSource.stop();
         } catch (_e) {
-          // Ignore cancel errors
+          // Already stopped
         }
+        this._activeAnnouncerSource = null;
       }
     }
 
@@ -94,6 +115,9 @@
       }
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
+      }
+      if (!this._preloadedClips) {
+        this._preloadStaticClips();
       }
       return this.ctx;
     }
@@ -156,68 +180,18 @@
     playHike() {
       const ctx = this._ensureContext();
       if (!ctx) return;
-      const now = ctx.currentTime;
-
-      // 1. Breathy aspirated "H" onset
-      this._playNoiseBurst(ctx, now, 0.044, 'bandpass', 1150, 1950, 0.15, 1.5);
-
-      // 2. Gritty male QB "AI" diphthong bark ("H-AI-K!")
-      const voiceStart = now + 0.032;
-      const voiceDur = 0.145;
-      const master = ctx.createGain();
-      master.gain.setValueAtTime(0.001, voiceStart);
-      master.gain.linearRampToValueAtTime(0.36, voiceStart + 0.016);
-      master.gain.setValueAtTime(0.32, voiceStart + voiceDur * 0.65);
-      master.gain.exponentialRampToValueAtTime(0.001, voiceStart + voiceDur);
-      master.connect(ctx.destination);
-
-      const srcBus = ctx.createGain();
-      srcBus.gain.setValueAtTime(0.55, voiceStart);
-
-      [-9, 9].forEach((cents) => {
-        const osc = ctx.createOscillator();
-        osc.type = 'sawtooth';
-        osc.detune.setValueAtTime(cents, voiceStart);
-        osc.frequency.setValueAtTime(162, voiceStart);
-        osc.frequency.linearRampToValueAtTime(192, voiceStart + 0.045);
-        osc.frequency.exponentialRampToValueAtTime(142, voiceStart + voiceDur);
-        osc.connect(srcBus);
-        osc.start(voiceStart);
-        osc.stop(voiceStart + voiceDur + 0.02);
-      });
-
-      // Chest resonance reinforcement
-      const chest = ctx.createOscillator();
-      const chestGain = ctx.createGain();
-      chest.type = 'triangle';
-      chest.frequency.setValueAtTime(162, voiceStart);
-      chest.frequency.exponentialRampToValueAtTime(142, voiceStart + voiceDur);
-      chestGain.gain.setValueAtTime(0.18, voiceStart);
-      chest.connect(chestGain);
-      chestGain.connect(master);
-      chest.start(voiceStart);
-      chest.stop(voiceStart + voiceDur + 0.02);
-
-      // "AI" vocal tract formants (F1 drops 740->400, F2 rises 1180->2140)
-      [
-        { fStart: 740, fEnd: 400, q: 4.8, gain: 1.45 },
-        { fStart: 1180, fEnd: 2140, q: 6.2, gain: 1.15 },
-        { fStart: 2520, fEnd: 2820, q: 8.5, gain: 0.45 },
-      ].forEach(({ fStart, fEnd, q, gain: fGain }) => {
-        const bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.Q.setValueAtTime(q, voiceStart);
-        bp.frequency.setValueAtTime(fStart, voiceStart);
-        bp.frequency.exponentialRampToValueAtTime(fEnd, voiceStart + voiceDur * 0.85);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(fGain, voiceStart);
-        srcBus.connect(bp);
-        bp.connect(g);
-        g.connect(master);
-      });
-
-      // 3. Crisp velar "K" stop release burst
-      this._playNoiseBurst(ctx, now + 0.175, 0.032, 'bandpass', 2350, 1250, 0.2, 2.0);
+      const buf = this._clipBuffers.hike;
+      if (!buf) {
+        this._loadClip('hike');
+        return;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.95, ctx.currentTime);
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(ctx.currentTime);
     }
 
     playSnap(isBlitz, includeHike = true) {
@@ -226,12 +200,13 @@
       if (!ctx) return;
       const now = ctx.currentTime;
 
+      const hasHikeClip = Boolean(includeHike && this._clipBuffers.hike);
       if (includeHike) {
         this.playHike();
       }
 
-      // Crisp low leather thump on snap (timed right with the QB hike peak)
-      const thumpAt = includeHike ? now + 0.08 : now;
+      // Crisp low leather thump on snap
+      const thumpAt = hasHikeClip ? now + 0.08 : now;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
@@ -248,7 +223,7 @@
 
       // Sharp double-pulse alert on BLITZ!!
       if (isBlitz) {
-        [0.12, 0.24].forEach((offset) => {
+        [0.08, 0.2].forEach((offset) => {
           const bOsc = ctx.createOscillator();
           const bGain = ctx.createGain();
           bOsc.type = 'sawtooth';
@@ -865,91 +840,86 @@
       return buf;
     }
 
+    _playCrowdClip(clipName, dur, peakVol) {
+      const ctx = this._ensureContext();
+      if (!ctx) return false;
+      const buf = this._clipBuffers[clipName];
+      if (!buf) {
+        this._loadClip(clipName);
+        return false;
+      }
+      const now = ctx.currentTime;
+      const clipDur = Math.min(dur, buf.duration);
+      const maxOffset = Math.max(0, buf.duration - clipDur - 0.5);
+      const offset = maxOffset > 1 ? Math.min(2.0, maxOffset * 0.25) + Math.random() * Math.min(4, maxOffset * 0.5) : 0;
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(peakVol, now + 0.18);
+      gain.gain.setValueAtTime(peakVol * 0.9, now + Math.max(0.25, clipDur - 0.55));
+      gain.gain.exponentialRampToValueAtTime(0.001, now + clipDur);
+
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now, offset, clipDur + 0.05);
+      return true;
+    }
+
     playCrowdCheer(intensity = 'medium') {
       const ctx = this._ensureContext();
       if (!ctx) return;
-      const now = ctx.currentTime;
 
       const cfg =
         intensity === 'big'
-          ? { dur: 2.55, vol: 0.36, claps: 8, peakAt: 0.24, holdTo: 1.35 }
+          ? { dur: 2.6, vol: 0.72, synthVol: 0.28, claps: 8, peakAt: 0.24, holdTo: 1.35 }
           : intensity === 'small'
-          ? { dur: 1.15, vol: 0.2, claps: 3, peakAt: 0.16, holdTo: 0.52 }
-          : { dur: 1.75, vol: 0.28, claps: 5, peakAt: 0.2, holdTo: 0.88 };
+          ? { dur: 1.25, vol: 0.42, synthVol: 0.16, claps: 3, peakAt: 0.16, holdTo: 0.52 }
+          : { dur: 1.85, vol: 0.58, synthVol: 0.22, claps: 5, peakAt: 0.2, holdTo: 0.88 };
 
+      if (this._playCrowdClip('crowd_cheer', cfg.dur, cfg.vol)) {
+        return;
+      }
+
+      const now = ctx.currentTime;
       const pinkBuf = this._createPinkNoiseBuffer(ctx, cfg.dur + 0.05);
 
       const master = ctx.createGain();
       master.gain.setValueAtTime(0.001, now);
-      master.gain.linearRampToValueAtTime(cfg.vol, now + cfg.peakAt);
-      master.gain.setValueAtTime(cfg.vol * 0.9, now + cfg.holdTo);
+      master.gain.linearRampToValueAtTime(cfg.synthVol, now + cfg.peakAt);
+      master.gain.setValueAtTime(cfg.synthVol * 0.9, now + cfg.holdTo);
       master.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur);
       master.connect(ctx.destination);
-
-      // Subtle breathing LFO so the roar undulates naturally like thousands of voices
-      const lfo = ctx.createOscillator();
-      const lfoGain = ctx.createGain();
-      lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(4.2, now);
-      lfoGain.gain.setValueAtTime(cfg.vol * 0.14, now);
-      lfo.connect(lfoGain);
-      lfoGain.connect(master.gain);
-      lfo.start(now);
-      lfo.stop(now + cfg.dur + 0.04);
 
       // Layer 1: Deep stadium rumble
       const lowSrc = ctx.createBufferSource();
       lowSrc.buffer = pinkBuf;
       const lowBp = ctx.createBiquadFilter();
       lowBp.type = 'bandpass';
-      lowBp.Q.setValueAtTime(1.0, now);
-      lowBp.frequency.setValueAtTime(290, now);
-      lowBp.frequency.exponentialRampToValueAtTime(380, now + cfg.holdTo);
-      const lowG = ctx.createGain();
-      lowG.gain.setValueAtTime(0.95, now);
+      lowBp.Q.setValueAtTime(0.9, now);
+      lowBp.frequency.setValueAtTime(280, now);
+      lowBp.frequency.exponentialRampToValueAtTime(360, now + cfg.holdTo);
       lowSrc.connect(lowBp);
-      lowBp.connect(lowG);
-      lowG.connect(master);
+      lowBp.connect(master);
       lowSrc.start(now);
       lowSrc.stop(now + cfg.dur + 0.03);
 
-      // Layer 2: Rising vocal roar ("YEEEAAAH!")
+      // Layer 2: Soft stadium roar wash
       const midSrc = ctx.createBufferSource();
       midSrc.buffer = pinkBuf;
       const midBp = ctx.createBiquadFilter();
       midBp.type = 'bandpass';
-      midBp.Q.setValueAtTime(1.5, now);
-      midBp.frequency.setValueAtTime(760, now);
-      midBp.frequency.exponentialRampToValueAtTime(
-        intensity === 'big' ? 1280 : 1080,
-        now + cfg.peakAt + 0.3
-      );
-      midBp.frequency.exponentialRampToValueAtTime(840, now + cfg.dur);
-      const midG = ctx.createGain();
-      midG.gain.setValueAtTime(1.25, now);
+      midBp.Q.setValueAtTime(1.1, now);
+      midBp.frequency.setValueAtTime(900, now);
+      midBp.frequency.exponentialRampToValueAtTime(1250, now + cfg.peakAt + 0.3);
       midSrc.connect(midBp);
-      midBp.connect(midG);
-      midG.connect(master);
+      midBp.connect(master);
       midSrc.start(now);
       midSrc.stop(now + cfg.dur + 0.03);
 
-      // Layer 3: Bright cheering air / applause wash
-      const hiSrc = ctx.createBufferSource();
-      hiSrc.buffer = pinkBuf;
-      const hiBp = ctx.createBiquadFilter();
-      hiBp.type = 'bandpass';
-      hiBp.Q.setValueAtTime(1.1, now);
-      hiBp.frequency.setValueAtTime(2400, now);
-      hiBp.frequency.exponentialRampToValueAtTime(3100, now + cfg.holdTo);
-      const hiG = ctx.createGain();
-      hiG.gain.setValueAtTime(0.7, now);
-      hiSrc.connect(hiBp);
-      hiBp.connect(hiG);
-      hiG.connect(master);
-      hiSrc.start(now);
-      hiSrc.stop(now + cfg.dur + 0.03);
-
-      // Staggered stadium clap bursts
+      // Staggered applause claps
       for (let i = 0; i < cfg.claps; i++) {
         const t = now + 0.08 + i * ((cfg.dur * 0.58) / Math.max(1, cfg.claps)) + Math.random() * 0.03;
         this._playNoiseBurst(
@@ -959,52 +929,34 @@
           'bandpass',
           1550 + Math.random() * 650,
           1100,
-          0.075 * (intensity === 'big' ? 1.25 : 0.9),
+          0.065 * (intensity === 'big' ? 1.25 : 0.9),
           1.4
         );
-      }
-
-      // Big eruption: subtle warm stadium organ/brass swell underneath
-      if (intensity === 'big') {
-        [261.63, 392.0, 523.25].forEach((freq) => {
-          const osc = ctx.createOscillator();
-          const lp = ctx.createBiquadFilter();
-          const g = ctx.createGain();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(freq, now + 0.06);
-          lp.type = 'lowpass';
-          lp.frequency.setValueAtTime(950, now + 0.06);
-          g.gain.setValueAtTime(0.001, now + 0.06);
-          g.gain.linearRampToValueAtTime(0.042, now + 0.25);
-          g.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
-          osc.connect(lp);
-          lp.connect(g);
-          g.connect(ctx.destination);
-          osc.start(now + 0.06);
-          osc.stop(now + 1.4);
-        });
       }
     }
 
     playCrowdBoo(intensity = 'medium') {
       const ctx = this._ensureContext();
       if (!ctx) return;
-      const now = ctx.currentTime;
 
       const cfg =
         intensity === 'big'
-          ? { dur: 2.05, vol: 0.28, voiceVol: 0.16, peakAt: 0.18, holdTo: 1.05 }
+          ? { dur: 2.15, vol: 0.65, synthVol: 0.22, peakAt: 0.18, holdTo: 1.05 }
           : intensity === 'small'
-          ? { dur: 0.95, vol: 0.16, voiceVol: 0.1, peakAt: 0.12, holdTo: 0.42 }
-          : { dur: 1.5, vol: 0.22, voiceVol: 0.13, peakAt: 0.16, holdTo: 0.72 };
+          ? { dur: 1.05, vol: 0.38, synthVol: 0.14, peakAt: 0.12, holdTo: 0.42 }
+          : { dur: 1.6, vol: 0.52, synthVol: 0.18, peakAt: 0.16, holdTo: 0.72 };
 
+      if (this._playCrowdClip('crowd_boo', cfg.dur, cfg.vol)) {
+        return;
+      }
+
+      // Clean low-mid falling crowd murmur fallback (no synthetic formant voices)
+      const now = ctx.currentTime;
       const pinkBuf = this._createPinkNoiseBuffer(ctx, cfg.dur + 0.05);
-
-      // Layer 1: Low-mid falling crowd groan/murmur
       const noiseMaster = ctx.createGain();
       noiseMaster.gain.setValueAtTime(0.001, now);
-      noiseMaster.gain.linearRampToValueAtTime(cfg.vol, now + cfg.peakAt);
-      noiseMaster.gain.setValueAtTime(cfg.vol * 0.85, now + cfg.holdTo);
+      noiseMaster.gain.linearRampToValueAtTime(cfg.synthVol, now + cfg.peakAt);
+      noiseMaster.gain.setValueAtTime(cfg.synthVol * 0.85, now + cfg.holdTo);
       noiseMaster.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur);
       noiseMaster.connect(ctx.destination);
 
@@ -1012,53 +964,13 @@
       nSrc.buffer = pinkBuf;
       const nBp = ctx.createBiquadFilter();
       nBp.type = 'bandpass';
-      nBp.Q.setValueAtTime(1.8, now);
-      nBp.frequency.setValueAtTime(480, now);
-      nBp.frequency.exponentialRampToValueAtTime(280, now + cfg.dur);
+      nBp.Q.setValueAtTime(1.5, now);
+      nBp.frequency.setValueAtTime(420, now);
+      nBp.frequency.exponentialRampToValueAtTime(240, now + cfg.dur);
       nSrc.connect(nBp);
       nBp.connect(noiseMaster);
       nSrc.start(now);
       nSrc.stop(now + cfg.dur + 0.03);
-
-      // Layer 2: Chorus "BOOOO!" formant voices (detuned crowd pitch cluster through "OO" formants)
-      const voiceMaster = ctx.createGain();
-      voiceMaster.gain.setValueAtTime(0.001, now + 0.04);
-      voiceMaster.gain.linearRampToValueAtTime(cfg.voiceVol, now + cfg.peakAt + 0.05);
-      voiceMaster.gain.setValueAtTime(cfg.voiceVol * 0.88, now + cfg.holdTo);
-      voiceMaster.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur);
-      voiceMaster.connect(ctx.destination);
-
-      const srcBus = ctx.createGain();
-      srcBus.gain.setValueAtTime(0.32, now);
-
-      [-21, -8, 6, 19].forEach((cents) => {
-        const osc = ctx.createOscillator();
-        osc.type = 'sawtooth';
-        osc.detune.setValueAtTime(cents, now + 0.04);
-        osc.frequency.setValueAtTime(134, now + 0.04);
-        osc.frequency.exponentialRampToValueAtTime(104, now + cfg.dur);
-        osc.connect(srcBus);
-        osc.start(now + 0.04);
-        osc.stop(now + cfg.dur + 0.03);
-      });
-
-      // Rounded "OO" vowel formants for stadium boo
-      [
-        { fStart: 365, fEnd: 295, q: 5.5, gain: 1.4 },
-        { fStart: 760, fEnd: 590, q: 6.5, gain: 0.95 },
-        { fStart: 2250, fEnd: 1950, q: 8.5, gain: 0.25 },
-      ].forEach(({ fStart, fEnd, q, gain: fGain }) => {
-        const bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.Q.setValueAtTime(q, now + 0.04);
-        bp.frequency.setValueAtTime(fStart, now + 0.04);
-        bp.frequency.exponentialRampToValueAtTime(fEnd, now + cfg.dur);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(fGain, now + 0.04);
-        srcBus.connect(bp);
-        bp.connect(g);
-        g.connect(voiceMaster);
-      });
     }
 
     playCrowdForPlayerEvent(outcome, intensity = 'medium') {
@@ -1143,76 +1055,124 @@
       }
     }
 
+    _playPaBuffer(ctx, buf, emphatic) {
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      // Subtle stadium PA speaker EQ + short slapback stadium echo
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(170, now);
+
+      const presence = ctx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.setValueAtTime(2200, now);
+      presence.Q.setValueAtTime(1.1, now);
+      presence.gain.setValueAtTime(emphatic ? 3.5 : 2.0, now);
+
+      const dryGain = ctx.createGain();
+      dryGain.gain.setValueAtTime(emphatic ? 0.92 : 0.78, now);
+
+      const delay = ctx.createDelay(0.25);
+      delay.delayTime.setValueAtTime(0.072, now);
+      const wetGain = ctx.createGain();
+      wetGain.gain.setValueAtTime(0.22, now);
+
+      src.connect(hp);
+      hp.connect(presence);
+      presence.connect(dryGain);
+      dryGain.connect(ctx.destination);
+
+      presence.connect(delay);
+      delay.connect(wetGain);
+      wetGain.connect(ctx.destination);
+
+      this._activeAnnouncerSource = src;
+      src.onended = () => {
+        if (this._activeAnnouncerSource === src) {
+          this._activeAnnouncerSource = null;
+        }
+      };
+      src.start(now);
+    }
+
+    announceEvent(eventType, options = {}) {
+      if (this.muted) return;
+      this.stopAnnouncer();
+
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+
+      const emphatic =
+        typeof options.emphatic === 'boolean'
+          ? options.emphatic
+          : this.isUserHome && !this.isNeutralSite;
+      const suffix = emphatic ? 'home' : 'neutral';
+      const clipName = `${eventType}_${suffix}`;
+
+      const playClip = (buf) => {
+        if (!buf || this.muted) return;
+        const c = this._ensureContext();
+        if (!c) return;
+        this._playPaBuffer(c, buf, emphatic);
+      };
+
+      const delayMs = eventType === 'touchdown' ? 180 : 120;
+      const cached = this._clipBuffers[clipName];
+      if (cached) {
+        this._announcerTimer = setTimeout(() => {
+          this._announcerTimer = null;
+          playClip(cached);
+        }, delayMs);
+      } else {
+        this._loadClip(clipName).then((buf) => {
+          if (buf && !this.muted) {
+            playClip(buf);
+          }
+        });
+      }
+    }
+
     announceDown(down, yardsToGo, yardLine = null, options = {}) {
       if (this.muted) return;
       this.stopAnnouncer();
+
+      const ctx = this._ensureContext();
+      if (!ctx) return;
 
       const emphatic =
         typeof options.emphatic === 'boolean'
           ? options.emphatic
           : this.isUserHome && !this.isNeutralSite;
       const isTwoPt = Boolean(options.isTwoPt);
-      const isGoal =
-        Boolean(options.isGoalToGo) ||
-        (yardLine !== null && Math.round(yardLine) + Math.round(yardsToGo || 10) >= 100);
-      const dist = Math.max(1, Math.round(yardsToGo || 10));
       const d = Math.max(1, Math.min(4, Math.round(down || 1)));
+      const suffix = emphatic ? 'home' : 'neutral';
+      const clipName = isTwoPt ? `two_pt_${suffix}` : `down_${d}_${suffix}`;
 
       this._playPaCue(emphatic, isTwoPt ? 4 : d);
 
-      if (!global.speechSynthesis || typeof global.SpeechSynthesisUtterance !== 'function') {
-        return;
-      }
-
-      const ordinals = ['First', 'Second', 'Third', 'Fourth'];
-      const ord = ordinals[d - 1];
-      const distPhrase = isGoal ? 'goal' : String(dist);
-
-      let text;
-      if (isTwoPt) {
-        text = emphatic ? 'Two-point conversion!' : 'Two-point attempt.';
-      } else if (emphatic) {
-        if (d === 1) {
-          text = isGoal ? 'First and goal!' : 'First down! First and ten!';
-        } else if (d === 3) {
-          text = isGoal ? "It's third and goal!" : `It's third and ${distPhrase}!`;
-        } else if (d === 4) {
-          text = isGoal ? 'Fourth and goal!' : `Fourth and ${distPhrase}!`;
-        } else {
-          text = `${ord} and ${distPhrase}!`;
-        }
-      } else {
-        text = `${ord} and ${distPhrase}.`;
-      }
-
-      const speakNow = () => {
-        if (this.muted) return;
-        try {
-          const utter = new global.SpeechSynthesisUtterance(text);
-          if (this._announcerVoice) {
-            utter.voice = this._announcerVoice;
-          }
-          utter.lang = (this._announcerVoice && this._announcerVoice.lang) || 'en-US';
-          if (emphatic) {
-            utter.rate = d === 3 || d === 4 ? 1.02 : 1.08;
-            utter.pitch = d === 3 ? 0.96 : 0.92;
-            utter.volume = 0.95;
-          } else {
-            utter.rate = 0.98;
-            utter.pitch = 0.78;
-            utter.volume = 0.76;
-          }
-          global.speechSynthesis.speak(utter);
-        } catch (_e) {
-          // Ignore speech synthesis errors
-        }
+      const playClip = (buf) => {
+        if (!buf || this.muted) return;
+        const c = this._ensureContext();
+        if (!c) return;
+        this._playPaBuffer(c, buf, emphatic);
       };
 
-      // Slight delay so PA mic click / 3rd-down bell leads cleanly into the voice
-      this._speechTimer = setTimeout(() => {
-        this._speechTimer = null;
-        speakNow();
-      }, emphatic && (d === 1 || d === 3 || d === 4) ? 140 : 45);
+      const delayMs = emphatic && (d === 1 || d === 3 || d === 4) ? 130 : 40;
+      const cached = this._clipBuffers[clipName];
+      if (cached) {
+        this._announcerTimer = setTimeout(() => {
+          this._announcerTimer = null;
+          playClip(cached);
+        }, delayMs);
+      } else {
+        this._loadClip(clipName).then((buf) => {
+          if (buf && !this.muted) {
+            playClip(buf);
+          }
+        });
+      }
     }
   }
 
