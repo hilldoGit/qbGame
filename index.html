@@ -10,26 +10,24 @@
   <meta name="description" content="Minimalist top-down quarterback passing game featuring Full Game mode (4×15:00 quarters, punts, FGs, PAT/2-pt, CPU drives), 2-Minute Drill, and Practice Lab." />
   <meta property="og:title" content="QB Passing Game" />
   <meta property="og:description" content="Top-down quarterback passing game featuring Full Game mode, 2-Minute Drill, FG Kicking, and Practice Lab." />
-  <link rel="manifest" href="manifest.webmanifest?v=4.21" />
+  <link rel="manifest" href="manifest.webmanifest?v=4.3" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000000'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='13' transform='rotate(-30 32 32)' fill='%23ffffff'/%3E%3Cline x1='22' y1='38' x2='42' y2='26' stroke='%23000000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <title>QB Passing Game</title>
-  <link rel="stylesheet" href="styles.css?v=4.21" />
+  <link rel="stylesheet" href="styles.css?v=4.3" />
 </head>
 <body>
   <div id="app">
     <header id="hud" aria-label="Game HUD">
       <div class="hud-left">
         <button id="hud-menu-btn" class="hud-btn hidden" type="button">MENU</button>
-        <button id="hud-sfx-btn" class="hud-btn" type="button" aria-label="Toggle sound effects">SFX: ON</button>
-        <button id="hud-fullscreen-btn" class="hud-btn" type="button" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen">FULLSCREEN</button>
-        <button id="hud-audible-btn" class="hud-btn hidden" type="button" title="Switch play pre-snap (A)">AUDIBLE (2)</button>
+        <button id="hud-audible-btn" class="hud-btn hidden" type="button" title="Switch play pre-snap (A)">AUDIBLE (2) [A]</button>
         <button id="hud-fg-btn" class="hud-btn hidden" type="button" title="Kick Field Goal">KICK FG</button>
         <button id="hud-spike-btn" class="hud-btn hidden" type="button" title="Spike ball to stop clock">SPIKE</button>
         <button id="hud-kneel-btn" class="hud-btn hidden" type="button" title="Kneel to run clock">KNEEL</button>
-        <button id="hud-run-btn" class="hud-btn hidden" type="button" title="RPO Handoff (H) / Juke (Space)">HANDOFF</button>
-        <button id="hud-pump-btn" class="hud-btn hidden" type="button" title="Pump fake post-snap (Right-Click / Q)">PUMP FAKE</button>
+        <button id="hud-run-btn" class="hud-btn hidden" type="button" title="RPO Handoff (H) / Juke (Space)">HANDOFF [H]</button>
+        <button id="hud-pump-btn" class="hud-btn hidden" type="button" title="Pump fake post-snap (Right-Click / Q)">PUMP FAKE [Q]</button>
         <div class="hud-item" id="hud-turn">1ST &amp; 10</div>
       </div>
       <div class="hud-center" id="hud-mode"></div>
@@ -45,29 +43,74 @@
       <!-- Main Menu Overlay -->
       <div id="menu-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="menu-title">
         <div class="overlay-card menu-card">
-          <div class="menu-header">
-            <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
-            <span id="menu-version" class="menu-version">v4.21</span>
+          <div class="menu-topbar">
+            <div class="menu-brand">
+              <h1 id="menu-title" class="menu-title">QB Passing Game</h1>
+              <span id="menu-version" class="menu-version">v4.3</span>
+            </div>
+            <div class="menu-header-actions">
+              <button id="open-tutorial-btn" class="menu-icon-btn" type="button" title="How to Play" aria-label="How to Play">📖</button>
+              <button id="open-settings-btn" class="menu-icon-btn" type="button" title="Settings" aria-label="Settings">⚙️</button>
+            </div>
           </div>
 
-          <div class="menu-tabs" role="tablist" aria-label="Main Menu Tabs">
-            <button type="button" class="menu-tab-btn active" data-menu-tab="play" role="tab" aria-selected="true">PLAY</button>
-            <button type="button" class="menu-tab-btn" data-menu-tab="options" role="tab" aria-selected="false">PLAY OPTIONS</button>
-            <button type="button" class="menu-tab-btn" data-menu-tab="minigames" role="tab" aria-selected="false">MINIGAMES</button>
-          </div>
-
-          <!-- PLAY TAB -->
-          <div id="menu-tab-play" class="menu-tab-panel">
-            <div id="active-online-league-box" class="active-online-league-box hidden">
-              <div class="aol-left">
-                <div id="active-online-league-logo" class="aol-logo"></div>
-                <div class="aol-meta">
-                  <div id="active-online-league-kicker" class="aol-kicker">ACTIVE ONLINE LEAGUE</div>
-                  <div id="active-online-league-title" class="aol-title"></div>
-                  <div id="active-online-league-sub" class="aol-sub"></div>
-                </div>
+          <!-- VIEW 1: HOME (MODE LAUNCHER + SMART CONTINUE STRIP) -->
+          <div id="menu-view-home" class="menu-view">
+            <!-- Smart Continue Strip (1 primary card + expandable overflow) -->
+            <div id="continue-strip" class="continue-strip hidden" aria-live="polite">
+              <div class="continue-strip-head">
+                <span id="continue-kicker" class="continue-kicker">CONTINUE PLAYING</span>
+                <button id="continue-more-btn" class="continue-more-btn hidden" type="button" aria-expanded="false">+1 MORE ▾</button>
               </div>
-              <button id="open-active-league-btn" class="primary-btn aol-open-btn" type="button">OPEN LEAGUE</button>
+              <div id="continue-primary" class="continue-primary"></div>
+              <div id="continue-overflow" class="continue-overflow hidden"></div>
+            </div>
+
+            <!-- 2x2 Primary Mode Grid -->
+            <div class="menu-mode-grid">
+              <button id="open-quickplay-btn" class="mode-card mode-card-quick" type="button">
+                <div class="mode-card-top">
+                  <span class="mode-card-icon">🏈</span>
+                  <span id="badge-quickplay" class="mode-card-badge hidden"></span>
+                </div>
+                <div class="mode-card-title">QUICK PLAY</div>
+                <div class="mode-card-sub">Full Game &amp; 2-Min Drill</div>
+              </button>
+
+              <button id="open-season-btn" class="mode-card mode-card-season" type="button">
+                <div class="mode-card-top">
+                  <span class="mode-card-icon">🏆</span>
+                  <span id="badge-season" class="mode-card-badge hidden"></span>
+                </div>
+                <div class="mode-card-title">SEASON MODE</div>
+                <div class="mode-card-sub">16-Team Midwest League</div>
+              </button>
+
+              <button id="open-online-btn" class="mode-card mode-card-online" type="button">
+                <div class="mode-card-top">
+                  <span class="mode-card-icon">⚡</span>
+                  <span id="badge-online" class="mode-card-badge hidden"></span>
+                </div>
+                <div class="mode-card-title">ONLINE</div>
+                <div class="mode-card-sub">1v1 Matches &amp; Shared Leagues</div>
+              </button>
+
+              <button id="open-arcade-btn" class="mode-card mode-card-arcade" type="button">
+                <div class="mode-card-top">
+                  <span class="mode-card-icon">🎯</span>
+                  <span id="badge-arcade" class="mode-card-badge hidden"></span>
+                </div>
+                <div class="mode-card-title">PRACTICE &amp; ARCADE</div>
+                <div class="mode-card-sub">Lab • FG • Punt • Cheer</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- VIEW 2: QUICK PLAY SETUP -->
+          <div id="menu-view-quickplay" class="menu-view hidden">
+            <div class="menu-subbar">
+              <span class="menu-subbar-title">QUICK PLAY</span>
+              <button id="quickplay-back-btn" class="hud-btn menu-back-btn" type="button">← HOME</button>
             </div>
 
             <div class="menu-section">
@@ -75,7 +118,6 @@
               <div class="difficulty-group" role="radiogroup" aria-label="Game Mode">
                 <button type="button" class="mode-btn active" data-mode="full">FULL GAME</button>
                 <button type="button" class="mode-btn" data-mode="drill">2-MIN DRILL</button>
-                <button type="button" class="mode-btn" data-mode="practice">PRACTICE</button>
               </div>
               <p id="mode-desc" class="difficulty-desc">4×15:00 quarters vs CPU. 30s runoff outside 2:00, hurry-up under 2:00, punts, FGs, PAT/2-pt &amp; auto-save.</p>
             </div>
@@ -100,8 +142,42 @@
               <p id="difficulty-desc" class="difficulty-desc">Open receivers, 5s pocket timer.</p>
             </div>
 
-            <div id="practice-section" class="menu-section hidden">
-              <div class="menu-label">PRACTICE LAB OPTIONS</div>
+            <div class="menu-section">
+              <div class="menu-label">WEATHER</div>
+              <div class="difficulty-group" role="radiogroup" aria-label="Weather">
+                <button type="button" class="weather-btn active" data-weather="off">OFF</button>
+                <button type="button" class="weather-btn" data-weather="wind">WIND</button>
+                <button type="button" class="weather-btn" data-weather="torrential">TORRENTIAL</button>
+              </div>
+              <p id="weather-desc" class="difficulty-desc">Calm conditions. No wind drift.</p>
+            </div>
+
+            <div class="menu-section">
+              <div class="menu-label">SUPER DEFENDER</div>
+              <div class="difficulty-group" role="radiogroup" aria-label="Super Defender">
+                <button type="button" class="superdef-btn active" data-superdef="off">OFF</button>
+                <button type="button" class="superdef-btn" data-superdef="laser_robot">LASER ROBOT</button>
+              </div>
+              <p id="superdef-desc" class="difficulty-desc">Standard defense only.</p>
+            </div>
+
+            <button id="play-options-summary" class="play-options-summary hidden" type="button" aria-live="polite" title="Open Settings"></button>
+
+            <button id="start-game-btn" class="primary-btn" type="button">START GAME</button>
+          </div>
+
+          <!-- VIEW 3: PRACTICE & ARCADE -->
+          <div id="menu-view-arcade" class="menu-view hidden">
+            <div class="menu-subbar">
+              <span class="menu-subbar-title">PRACTICE &amp; ARCADE</span>
+              <button id="arcade-back-btn" class="hud-btn menu-back-btn" type="button">← HOME</button>
+            </div>
+
+            <div id="practice-section" class="arcade-practice-card">
+              <div class="arcade-practice-head">
+                <div class="minigame-card-title">PRACTICE LAB</div>
+                <div class="minigame-card-desc">Unlimited reps with custom play, coverage &amp; difficulty.</div>
+              </div>
               <div class="practice-grid">
                 <label class="practice-field">
                   <span>PLAY</span>
@@ -118,78 +194,15 @@
                   </select>
                 </label>
               </div>
-            </div>
-
-            <div id="play-options-summary" class="play-options-summary hidden" aria-live="polite"></div>
-
-            <button id="start-game-btn" class="primary-btn" type="button">START GAME</button>
-
-            <button id="open-season-btn" class="season-menu-btn" type="button">
-              <span class="season-menu-btn-title">🏆 SEASON MODE — MIDWEST LEAGUE</span>
-              <span class="season-menu-btn-sub">16 Teams • Snake Draft • Online Leagues • Playoffs &amp; Superb Owl</span>
-            </button>
-
-            <button id="open-online-match-btn" class="season-menu-btn online-match-menu-btn" type="button">
-              <span class="season-menu-btn-title">⚡ ONLINE 1v1 MATCH (ASYNC • WATCHERS)</span>
-              <span class="season-menu-btn-sub">Same-Game Multiplayer • Last-Play Replay • Drive Summary • Pause Anytime</span>
-            </button>
-
-            <button id="open-tutorial-btn" class="tutorial-menu-btn" type="button">
-              📖 TUTORIAL — HOW TO PLAY (PASS • RPO • SCRAMBLE • CLOCK)
-            </button>
-          </div>
-
-          <!-- PLAY OPTIONS TAB -->
-          <div id="menu-tab-options" class="menu-tab-panel hidden">
-            <div class="menu-section">
-              <div class="menu-label">PLAY CALLING</div>
-              <div class="difficulty-group" role="radiogroup" aria-label="Play Calling">
-                <button type="button" class="playcall-mode-btn active" data-playcall="auto">AUTO PLAYS</button>
-                <button type="button" class="playcall-mode-btn" data-playcall="manual">CALL OWN PLAYS</button>
+              <div class="practice-diff-row" role="radiogroup" aria-label="Practice Difficulty">
+                <button type="button" class="practice-diff-btn" data-practice-diff="no_defense">NO DEF</button>
+                <button type="button" class="practice-diff-btn active" data-practice-diff="easy">EASY</button>
+                <button type="button" class="practice-diff-btn" data-practice-diff="medium">MEDIUM</button>
+                <button type="button" class="practice-diff-btn" data-practice-diff="hard">HARD</button>
               </div>
-              <p id="playcall-mode-desc" class="difficulty-desc">Game automatically selects formations and plays for you.</p>
+              <button id="start-practice-btn" class="primary-btn" type="button">START PRACTICE</button>
             </div>
 
-            <div class="menu-section">
-              <div class="menu-label">WEATHER</div>
-              <div class="difficulty-group" role="radiogroup" aria-label="Weather">
-                <button type="button" class="weather-btn active" data-weather="off">OFF</button>
-                <button type="button" class="weather-btn" data-weather="wind">WIND</button>
-                <button type="button" class="weather-btn" data-weather="torrential">TORRENTIAL</button>
-              </div>
-              <p id="weather-desc" class="difficulty-desc">Calm conditions. No wind drift.</p>
-            </div>
-
-            <div class="menu-section">
-              <div class="menu-label">PLAY LINES</div>
-              <div class="difficulty-group" role="radiogroup" aria-label="Play Lines">
-                <button type="button" class="routelines-btn active" data-routelines="always">ALWAYS ON</button>
-                <button type="button" class="routelines-btn" data-routelines="fade">FADE AFTER 1S</button>
-              </div>
-              <p id="routelines-desc" class="difficulty-desc">Route lines stay visible throughout the play.</p>
-            </div>
-
-            <div class="menu-section">
-              <div class="menu-label">COVERAGE COLORS</div>
-              <div class="difficulty-group" role="radiogroup" aria-label="Coverage Colors">
-                <button type="button" class="coveragecolors-btn active" data-coveragecolors="on">ON</button>
-                <button type="button" class="coveragecolors-btn" data-coveragecolors="off">OFF</button>
-              </div>
-              <p id="coveragecolors-desc" class="difficulty-desc">Receivers reveal Green / Yellow / Red coverage color after the read delay.</p>
-            </div>
-
-            <div class="menu-section">
-              <div class="menu-label">SUPER DEFENDER</div>
-              <div class="difficulty-group" role="radiogroup" aria-label="Super Defender">
-                <button type="button" class="superdef-btn active" data-superdef="off">OFF</button>
-                <button type="button" class="superdef-btn" data-superdef="laser_robot">LASER ROBOT</button>
-              </div>
-              <p id="superdef-desc" class="difficulty-desc">Standard defense only.</p>
-            </div>
-          </div>
-
-          <!-- MINIGAMES TAB -->
-          <div id="menu-tab-minigames" class="menu-tab-panel hidden">
             <div class="minigame-list">
               <div class="minigame-card">
                 <div class="minigame-card-info">
@@ -220,6 +233,51 @@
           <div class="mobile-menu-utils" aria-label="Audio and Display Controls">
             <button id="mobile-menu-sfx-btn" class="hud-btn mobile-util-btn" type="button" aria-label="Toggle sound effects">SFX: ON</button>
             <button id="mobile-menu-fullscreen-btn" class="hud-btn mobile-util-btn" type="button" aria-label="Toggle fullscreen">FULLSCREEN</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Global Settings Modal (accessible from Main Menu and Pause) -->
+      <div id="settings-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="overlay-card settings-card">
+          <div class="menu-subbar">
+            <h2 id="settings-title" class="menu-subbar-title">SETTINGS</h2>
+            <button id="close-settings-btn" class="hud-btn" type="button">DONE</button>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-label">PLAY CALLING</div>
+            <div class="difficulty-group" role="radiogroup" aria-label="Play Calling">
+              <button type="button" class="playcall-mode-btn active" data-playcall="auto">AUTO PLAYS</button>
+              <button type="button" class="playcall-mode-btn" data-playcall="manual">CALL OWN PLAYS</button>
+            </div>
+            <p id="playcall-mode-desc" class="difficulty-desc">Game automatically selects formations and plays for you.</p>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-label">PLAY LINES</div>
+            <div class="difficulty-group" role="radiogroup" aria-label="Play Lines">
+              <button type="button" class="routelines-btn active" data-routelines="always">ALWAYS ON</button>
+              <button type="button" class="routelines-btn" data-routelines="fade">FADE AFTER 1S</button>
+            </div>
+            <p id="routelines-desc" class="difficulty-desc">Route lines stay visible throughout the play.</p>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-label">COVERAGE COLORS</div>
+            <div class="difficulty-group" role="radiogroup" aria-label="Coverage Colors">
+              <button type="button" class="coveragecolors-btn active" data-coveragecolors="on">ON</button>
+              <button type="button" class="coveragecolors-btn" data-coveragecolors="off">OFF</button>
+            </div>
+            <p id="coveragecolors-desc" class="difficulty-desc">Receivers reveal Green / Yellow / Red coverage color after the read delay.</p>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-label">AUDIO &amp; DISPLAY</div>
+            <div class="difficulty-group">
+              <button id="settings-sfx-btn" class="hud-btn settings-util-btn" type="button" aria-label="Toggle sound effects">SFX: ON</button>
+              <button id="settings-fullscreen-btn" class="hud-btn settings-util-btn" type="button" aria-label="Toggle fullscreen">FULLSCREEN</button>
+            </div>
           </div>
         </div>
       </div>
@@ -447,8 +505,21 @@
           <h2 id="pause-title" class="pause-heading">PAUSED</h2>
           <div id="pause-meta" class="end-meta">2-MIN DRILL • EASY</div>
           <div id="pause-stats" class="session-stats pause-stats"></div>
+          <div id="pause-controls-panel" class="pause-controls-panel hidden" aria-label="Controls Quick Reference">
+            <div class="pause-controls-title">CONTROLS QUICK REFERENCE</div>
+            <div class="pause-controls-grid">
+              <div class="pause-ctrl-row"><span class="pause-ctrl-key">CLICK / TAP</span><span class="pause-ctrl-desc">Quick = Bullet Pass • Hold &amp; Release = Lob Pass</span></div>
+              <div class="pause-ctrl-row"><span class="pause-ctrl-key">H / TAP RB</span><span class="pause-ctrl-desc">RPO Handoff (within 1s of snap) • Space/Tap to lock meter</span></div>
+              <div class="pause-ctrl-row"><span class="pause-ctrl-key">TAP QB</span><span class="pause-ctrl-desc">QB Scramble (after RPO window closes)</span></div>
+              <div class="pause-ctrl-row"><span class="pause-ctrl-key">Q / R-CLICK</span><span class="pause-ctrl-desc">Pump Fake (freezes defenders 0.42s, 1×/play)</span></div>
+              <div class="pause-ctrl-row"><span class="pause-ctrl-key">A</span><span class="pause-ctrl-desc">Pre-Snap Audible (switch play before snap)</span></div>
+              <div class="pause-ctrl-row"><span class="pause-ctrl-key">SPACE / ESC / F</span><span class="pause-ctrl-desc">Snap/Advance • Pause • Fullscreen</span></div>
+            </div>
+          </div>
           <div class="end-actions">
             <button id="pause-resume-btn" class="primary-btn" type="button">BACK TO THE GAME</button>
+            <button id="pause-controls-btn" class="secondary-btn" type="button">🎮 CONTROLS</button>
+            <button id="pause-settings-btn" class="secondary-btn" type="button">⚙️ SETTINGS</button>
             <button id="pause-menu-btn" class="secondary-btn" type="button">RETURN TO MENU</button>
           </div>
           <div class="mobile-menu-utils" aria-label="Audio and Display Controls">
@@ -487,23 +558,23 @@
     </footer>
   </div>
 
-  <script src="js/config.js?v=4.21"></script>
-  <script src="js/playbook.js?v=4.21"></script>
-  <script src="js/audio.js?v=4.21"></script>
-  <script src="js/entities.js?v=4.21"></script>
-  <script src="js/renderer.js?v=4.21"></script>
-  <script src="js/cheer.js?v=4.21"></script>
-  <script src="js/fg.js?v=4.21"></script>
-  <script src="js/fullgame.js?v=4.21"></script>
+  <script src="js/config.js?v=4.3"></script>
+  <script src="js/playbook.js?v=4.3"></script>
+  <script src="js/audio.js?v=4.3"></script>
+  <script src="js/entities.js?v=4.3"></script>
+  <script src="js/renderer.js?v=4.3"></script>
+  <script src="js/cheer.js?v=4.3"></script>
+  <script src="js/fg.js?v=4.3"></script>
+  <script src="js/fullgame.js?v=4.3"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script src="js/supabase_client.js?v=4.21"></script>
-  <script src="js/season_league.js?v=4.21"></script>
-  <script src="js/season_engine.js?v=4.21"></script>
-  <script src="js/online_match.js?v=4.21"></script>
-  <script src="js/online_league.js?v=4.21"></script>
-  <script src="js/season_ui.js?v=4.21"></script>
-  <script src="js/tutorial.js?v=4.21"></script>
-  <script src="js/game.js?v=4.21"></script>
+  <script src="js/supabase_client.js?v=4.3"></script>
+  <script src="js/season_league.js?v=4.3"></script>
+  <script src="js/season_engine.js?v=4.3"></script>
+  <script src="js/online_match.js?v=4.3"></script>
+  <script src="js/online_league.js?v=4.3"></script>
+  <script src="js/season_ui.js?v=4.3"></script>
+  <script src="js/tutorial.js?v=4.3"></script>
+  <script src="js/game.js?v=4.3"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       window.addEventListener('load', () => {

@@ -796,6 +796,8 @@
         quarterDuration: (settings.quarterLengthMin || 10) * 60,
         isPlayoff: false,
         isSuperbOwl: false,
+        isUserHome,
+        isNeutralSite: false,
         difficulty: settings.difficulty || 'easy',
         weather: game.weather || { mode: 'off', mph: 0 },
         userOffMod,
@@ -1179,14 +1181,18 @@
       this.rootEl.innerHTML = `
         <div class="season-topbar">
           <div>
-            <div class="season-kicker">SHARED MULTIPLAYER • BETA</div>
-            <h2 class="season-heading">ONLINE LEAGUES</h2>
+            <div class="season-kicker">ONLINE MULTIPLAYER HUB</div>
+            <h2 class="season-heading">ONLINE</h2>
           </div>
           <div class="online-top-actions">
             <button class="online-profile-pill" data-ol-action="toggle-profile-edit" title="Rename online user">👤 ${escapeHtml(curName)} ✎</button>
             <button class="hud-btn" data-ol-action="refresh-home">REFRESH</button>
-            <button class="hud-btn" data-ol-action="back-solo">← SOLO SEASONS</button>
+            <button class="hud-btn" data-ol-action="back-solo">MAIN MENU</button>
           </div>
+        </div>
+        <div class="online-hub-switcher" role="tablist" aria-label="Online Mode">
+          <button type="button" class="online-hub-tab" data-ol-action="switch-1v1" role="tab" aria-selected="false">⚡ 1V1 MATCHES</button>
+          <button type="button" class="online-hub-tab active" role="tab" aria-selected="true">🌐 SHARED LEAGUES</button>
         </div>
         ${profileEditorHtml}
         ${this._bannerHtml()}
@@ -1203,6 +1209,14 @@
           if (act === 'back-solo') {
             this._stopDraftPoll();
             if (typeof this.onBackToSolo === 'function') this.onBackToSolo();
+          } else if (act === 'switch-1v1') {
+            this._stopDraftPoll();
+            if (global.QBOnlineMatch) {
+              if (!global.qbOnlineMatch) {
+                global.qbOnlineMatch = new global.QBOnlineMatch.OnlineMatchController();
+              }
+              global.qbOnlineMatch.open(null);
+            }
           } else if (act === 'refresh-home') {
             this.open();
           } else if (act === 'toggle-profile-edit') {

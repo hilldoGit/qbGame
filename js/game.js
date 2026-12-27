@@ -153,12 +153,42 @@
       // Menu elements
       this.menuOverlayEl = document.getElementById('menu-overlay');
       this.menuVersionEl = document.getElementById('menu-version');
-      this.menuTabButtons = Array.from(document.querySelectorAll('.menu-tab-btn'));
-      this.menuTabPanels = {
-        play: document.getElementById('menu-tab-play'),
-        options: document.getElementById('menu-tab-options'),
-        minigames: document.getElementById('menu-tab-minigames'),
+      this.menuViews = {
+        home: document.getElementById('menu-view-home'),
+        quickplay: document.getElementById('menu-view-quickplay'),
+        arcade: document.getElementById('menu-view-arcade'),
       };
+      this._menuView = 'home';
+
+      // Home Hub & Smart Continue Strip elements
+      this.continueStripEl = document.getElementById('continue-strip');
+      this.continueKickerEl = document.getElementById('continue-kicker');
+      this.continueMoreBtn = document.getElementById('continue-more-btn');
+      this.continuePrimaryEl = document.getElementById('continue-primary');
+      this.continueOverflowEl = document.getElementById('continue-overflow');
+      this._continueExpanded = false;
+      this._onlineActiveItems =
+        global.QBSupabase && typeof global.QBSupabase.getCachedOnlineActiveItems === 'function'
+          ? global.QBSupabase.getCachedOnlineActiveItems() || []
+          : [];
+      this.badgeQuickplayEl = document.getElementById('badge-quickplay');
+      this.badgeSeasonEl = document.getElementById('badge-season');
+      this.badgeOnlineEl = document.getElementById('badge-online');
+      this.badgeArcadeEl = document.getElementById('badge-arcade');
+      this.openQuickplayBtn = document.getElementById('open-quickplay-btn');
+      this.openOnlineBtn = document.getElementById('open-online-btn');
+      this.openArcadeBtn = document.getElementById('open-arcade-btn');
+      this.quickplayBackBtn = document.getElementById('quickplay-back-btn');
+      this.arcadeBackBtn = document.getElementById('arcade-back-btn');
+
+      // Settings modal elements
+      this.settingsOverlayEl = document.getElementById('settings-overlay');
+      this.openSettingsBtn = document.getElementById('open-settings-btn');
+      this.closeSettingsBtn = document.getElementById('close-settings-btn');
+      this.settingsSfxBtn = document.getElementById('settings-sfx-btn');
+      this.settingsFullscreenBtn = document.getElementById('settings-fullscreen-btn');
+      this.pauseSettingsBtn = document.getElementById('pause-settings-btn');
+
       this.playOptionsSummaryEl = document.getElementById('play-options-summary');
       this.modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
       this.modeDescEl = document.getElementById('mode-desc');
@@ -177,23 +207,20 @@
       this.practiceSectionEl = document.getElementById('practice-section');
       this.practicePlaySelect = document.getElementById('practice-play-select');
       this.practiceCoverageSelect = document.getElementById('practice-coverage-select');
+      this.practiceDiffButtons = Array.from(document.querySelectorAll('.practice-diff-btn'));
+      this.selectedPracticeDifficulty = 'easy';
+      this.startPracticeBtn = document.getElementById('start-practice-btn');
       this.startGameBtn = document.getElementById('start-game-btn');
       this.openCheerBtn = document.getElementById('open-cheer-btn');
       this.openFgBtn = document.getElementById('open-fg-btn');
       this.openPuntBtn = document.getElementById('open-punt-btn');
-      this.openOnlineMatchBtn = document.getElementById('open-online-match-btn');
-      this.activeOnlineLeagueBoxEl = document.getElementById('active-online-league-box');
-      this.activeOnlineLeagueLogoEl = document.getElementById('active-online-league-logo');
-      this.activeOnlineLeagueKickerEl = document.getElementById('active-online-league-kicker');
-      this.activeOnlineLeagueTitleEl = document.getElementById('active-online-league-title');
-      this.activeOnlineLeagueSubEl = document.getElementById('active-online-league-sub');
-      this.openActiveLeagueBtn = document.getElementById('open-active-league-btn');
-      this._activeOnlineLeagueId = null;
 
       // Pause screen elements
       this.pauseOverlayEl = document.getElementById('pause-overlay');
       this.pauseMetaEl = document.getElementById('pause-meta');
       this.pauseStatsEl = document.getElementById('pause-stats');
+      this.pauseControlsBtn = document.getElementById('pause-controls-btn');
+      this.pauseControlsPanelEl = document.getElementById('pause-controls-panel');
       this.pauseResumeBtn = document.getElementById('pause-resume-btn');
       this.pauseMenuBtn = document.getElementById('pause-menu-btn');
 
@@ -333,11 +360,12 @@
       this._populatePracticePlays();
       this._bindEvents();
       this._selectMode('full');
-      this._selectDifficulty('easy');
-      this._selectWeather('off');
-      this._selectRouteLines('always');
-      this._selectCoverageColors('on');
-      this._selectSuperDef('off');
+      this._selectDifficulty(this._loadPref('qbGame.difficulty', DIFFICULTIES, 'easy'), false);
+      this._selectPracticeDifficulty(this._loadPref('qbGame.practiceDifficulty', DIFFICULTIES, 'easy'), false);
+      this._selectWeather(this._loadPref('qbGame.weather', WEATHER.MODES, 'off'), false);
+      this._selectRouteLines(this._loadPref('qbGame.routeLines', ROUTE_LINES, 'always'), false);
+      this._selectCoverageColors(this._loadPref('qbGame.coverageColors', COVERAGE_COLORS, 'on'), false);
+      this._selectSuperDef(this._loadPref('qbGame.superDef', SUPER_DEFENDERS.MODES, 'off'), false);
       this._selectPlayCallMode(this.callOwnPlays ? 'manual' : 'auto', false);
       if (this.menuVersionEl && GAME.VERSION) {
         this.menuVersionEl.textContent = `v${GAME.VERSION}`;
@@ -501,11 +529,70 @@
 
       window.addEventListener('keydown', (e) => this._handleKeyDown(e));
 
-      this.menuTabButtons.forEach((btn) => {
+      if (this.openQuickplayBtn) {
+        this.openQuickplayBtn.addEventListener('click', () => {
+          if (this.selectedMode === 'practice') {
+            this._selectMode('full');
+          }
+          this._setMenuView('quickplay');
+        });
+      }
+      if (this.openArcadeBtn) {
+        this.openArcadeBtn.addEventListener('click', () => {
+          this._setMenuView('arcade');
+        });
+      }
+      if (this.quickplayBackBtn) {
+        this.quickplayBackBtn.addEventListener('click', () => {
+          this._setMenuView('home');
+        });
+      }
+      if (this.arcadeBackBtn) {
+        this.arcadeBackBtn.addEventListener('click', () => {
+          this._setMenuView('home');
+        });
+      }
+      if (this.continueMoreBtn) {
+        this.continueMoreBtn.addEventListener('click', () => {
+          this._continueExpanded = !this._continueExpanded;
+          this._renderContinueStrip();
+        });
+      }
+      if (this.openSettingsBtn) {
+        this.openSettingsBtn.addEventListener('click', () => this._openSettings());
+      }
+      if (this.pauseSettingsBtn) {
+        this.pauseSettingsBtn.addEventListener('click', () => this._openSettings());
+      }
+      if (this.pauseControlsBtn && this.pauseControlsPanelEl) {
+        this.pauseControlsBtn.addEventListener('click', () => {
+          const hidden = this.pauseControlsPanelEl.classList.toggle('hidden');
+          this.pauseControlsBtn.textContent = hidden ? '🎮 CONTROLS' : '🎮 HIDE CONTROLS';
+        });
+      }
+      if (this.playOptionsSummaryEl) {
+        this.playOptionsSummaryEl.addEventListener('click', () => this._openSettings());
+      }
+      if (this.closeSettingsBtn) {
+        this.closeSettingsBtn.addEventListener('click', () => this._closeSettings());
+      }
+      if (this.settingsOverlayEl) {
+        this.settingsOverlayEl.addEventListener('click', (e) => {
+          if (e.target === this.settingsOverlayEl) this._closeSettings();
+        });
+      }
+      this.practiceDiffButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
-          this._selectMenuTab(btn.dataset.menuTab);
+          this._selectPracticeDifficulty(btn.dataset.practiceDiff, true);
         });
       });
+      if (this.startPracticeBtn) {
+        this.startPracticeBtn.addEventListener('click', () => {
+          this.selectedMode = 'practice';
+          this.selectedDifficulty = this.selectedPracticeDifficulty || 'easy';
+          this._startSession();
+        });
+      }
 
       this.modeButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -685,28 +772,16 @@
       }
 
       this.startGameBtn.addEventListener('click', () => {
+        if (this.selectedMode === 'practice') {
+          this.selectedMode = 'full';
+        }
         this.selectedTurns = GAME.DEFAULT_TURNS;
         this._startSession();
       });
 
-      if (this.openActiveLeagueBtn) {
-        this.openActiveLeagueBtn.addEventListener('click', () => {
-          const seasonUi = global.QBSeasonUI || global.qbSeasonUI;
-          if (seasonUi && this._activeOnlineLeagueId && typeof seasonUi.openOnlineLeagueById === 'function') {
-            seasonUi.openOnlineLeagueById(this._activeOnlineLeagueId);
-          } else if (seasonUi) {
-            seasonUi.open();
-          }
-        });
-      }
-      if (this.openOnlineMatchBtn) {
-        this.openOnlineMatchBtn.addEventListener('click', () => {
-          if (global.QBOnlineMatch) {
-            if (!global.qbOnlineMatch) {
-              global.qbOnlineMatch = new global.QBOnlineMatch.OnlineMatchController();
-            }
-            global.qbOnlineMatch.open(null);
-          }
+      if (this.openOnlineBtn) {
+        this.openOnlineBtn.addEventListener('click', () => {
+          this._openUnifiedOnlineHub();
         });
       }
       if (this.openCheerBtn && this.cheerMinigame) {
@@ -774,13 +849,18 @@
         this.hudSfxBtn,
         this.mobileMenuSfxBtn,
         this.mobilePauseSfxBtn,
+        this.settingsSfxBtn,
       ].filter(Boolean);
-      const handleSfxToggle = () => {
-        const muted = this.audio.toggleMute();
-        const label = muted ? 'SFX: OFF' : 'SFX: ON';
+      const syncSfxLabels = () => {
+        const label = this.audio.muted ? 'SFX: OFF' : 'SFX: ON';
         sfxButtons.forEach((btn) => {
           btn.textContent = label;
         });
+      };
+      syncSfxLabels();
+      const handleSfxToggle = () => {
+        this.audio.toggleMute();
+        syncSfxLabels();
       };
       sfxButtons.forEach((btn) => btn.addEventListener('click', handleSfxToggle));
 
@@ -788,6 +868,7 @@
         this.hudFullscreenBtn,
         this.mobileMenuFullscreenBtn,
         this.mobilePauseFullscreenBtn,
+        this.settingsFullscreenBtn,
       ].filter(Boolean);
       if (fsButtons.length > 0) {
         const fsSupported = Boolean(
@@ -838,6 +919,17 @@
       if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         this._toggleFullscreen();
+        return;
+      }
+
+      if (
+        this.settingsOverlayEl &&
+        !this.settingsOverlayEl.classList.contains('hidden')
+      ) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          this._closeSettings();
+        }
         return;
       }
 
@@ -983,17 +1075,13 @@
     _selectMode(modeId) {
       if (!MODES[modeId]) return;
       this.selectedMode = modeId;
-      this.menuTabButtons.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this._selectMenuTab(btn.dataset.menuTab);
-        });
-      });
 
       this.modeButtons.forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.mode === modeId);
       });
-      this.modeDescEl.textContent = MODES[modeId].description;
-      this.practiceSectionEl.classList.toggle('hidden', modeId !== 'practice');
+      if (this.modeDescEl) {
+        this.modeDescEl.textContent = MODES[modeId].description;
+      }
 
       // Full Game has no "NO DEFENSE" option
       const hideNoDef = modeId === 'full';
@@ -1008,36 +1096,105 @@
       this._syncResumeBox();
     }
 
+    _setMenuView(viewId) {
+      if (!this.menuViews || !this.menuViews[viewId]) return;
+      this._menuView = viewId;
+      Object.entries(this.menuViews).forEach(([id, el]) => {
+        if (el) el.classList.toggle('hidden', id !== viewId);
+      });
+      if (viewId === 'quickplay') {
+        this._syncResumeBox();
+        this._updatePlayOptionsSummary();
+      } else if (viewId === 'home') {
+        this._renderContinueStrip();
+      }
+    }
+
+    _openSettings() {
+      if (this.settingsOverlayEl) {
+        this.settingsOverlayEl.classList.remove('hidden');
+      }
+    }
+
+    _closeSettings() {
+      if (this.settingsOverlayEl) {
+        this.settingsOverlayEl.classList.add('hidden');
+      }
+    }
+
+    _openUnifiedOnlineHub() {
+      const items = this._onlineActiveItems || [];
+      const hasUrgentLeague = items.some((i) => i.kind === 'online_league' && i.urgent);
+      const hasUrgentMatch = items.some((i) => i.kind === 'online_match' && i.urgent);
+      const hasAnyLeague = items.some((i) => i.kind === 'online_league');
+      const hasAnyMatch = items.some((i) => i.kind === 'online_match');
+
+      if ((hasUrgentLeague && !hasUrgentMatch) || (hasAnyLeague && !hasAnyMatch)) {
+        const seasonUi = global.QBSeasonUI || global.qbSeasonUI;
+        if (seasonUi && typeof seasonUi.openOnlineLeagues === 'function') {
+          seasonUi.openOnlineLeagues();
+          return;
+        }
+      }
+      if (global.QBOnlineMatch) {
+        if (!global.qbOnlineMatch) {
+          global.qbOnlineMatch = new global.QBOnlineMatch.OnlineMatchController();
+        }
+        global.qbOnlineMatch.open(null);
+      }
+    }
+
     _syncResumeBox() {
       if (!this.resumeFullBoxEl || !global.QBFullGame) return;
       const saved = global.QBFullGame.FullGameStorage.load();
       const show = Boolean(saved) && this.selectedMode === 'full';
       this.resumeFullBoxEl.classList.toggle('hidden', !show);
+      if (this.startGameBtn) {
+        this.startGameBtn.classList.toggle('hidden', show);
+      }
       if (show && this.resumeFullSummaryEl) {
         this.resumeFullSummaryEl.textContent =
           global.QBFullGame.FullGameStorage.formatSummary(saved);
       }
     }
 
-    _selectDifficulty(diffId) {
+    _loadPref(key, validMap, fallback) {
+      try {
+        const val = global.localStorage.getItem(key);
+        return val && validMap && validMap[val] ? val : fallback;
+      } catch (_e) {
+        return fallback;
+      }
+    }
+
+    _savePref(key, value) {
+      try {
+        global.localStorage.setItem(key, String(value));
+      } catch (_e) {
+        // Ignore storage errors
+      }
+    }
+
+    _selectPracticeDifficulty(diffId, persist = true) {
       if (!DIFFICULTIES[diffId]) return;
+      this.selectedPracticeDifficulty = diffId;
+      if (persist) this._savePref('qbGame.practiceDifficulty', diffId);
+      this.practiceDiffButtons.forEach((b) =>
+        b.classList.toggle('active', b.dataset.practiceDiff === diffId)
+      );
+    }
+
+    _selectDifficulty(diffId, persist = true) {
+      if (!DIFFICULTIES[diffId]) return;
+      if (this.selectedMode === 'full' && diffId === 'no_defense') {
+        diffId = 'easy';
+      }
       this.selectedDifficulty = diffId;
+      if (persist) this._savePref('qbGame.difficulty', diffId);
       this.diffButtons.forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.difficulty === diffId);
       });
       this.diffDescEl.textContent = DIFFICULTIES[diffId].description;
-    }
-
-    _selectMenuTab(tabId) {
-      if (!this.menuTabPanels || !this.menuTabPanels[tabId]) return;
-      this.menuTabButtons.forEach((btn) => {
-        const active = btn.dataset.menuTab === tabId;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-selected', active ? 'true' : 'false');
-      });
-      Object.entries(this.menuTabPanels).forEach(([id, panel]) => {
-        if (panel) panel.classList.toggle('hidden', id !== tabId);
-      });
     }
 
     _updatePlayOptionsSummary() {
@@ -1046,30 +1203,25 @@
       if (this.callOwnPlays) {
         active.push('CALL OWN PLAYS');
       }
-      if (this.selectedWeather !== 'off' && WEATHER.MODES[this.selectedWeather]) {
-        active.push(`WEATHER: ${WEATHER.MODES[this.selectedWeather].label}`);
-      }
       if (this.selectedRouteLines !== 'always' && ROUTE_LINES[this.selectedRouteLines]) {
         active.push(`LINES: ${ROUTE_LINES[this.selectedRouteLines].label}`);
       }
       if (this.selectedCoverageColors !== 'on') {
         active.push('COVERAGE COLORS: OFF');
       }
-      if (this.selectedSuperDef !== 'off' && SUPER_DEFENDERS.MODES[this.selectedSuperDef]) {
-        active.push(SUPER_DEFENDERS.MODES[this.selectedSuperDef].label);
-      }
       if (active.length === 0) {
         this.playOptionsSummaryEl.classList.add('hidden');
         this.playOptionsSummaryEl.textContent = '';
       } else {
-        this.playOptionsSummaryEl.textContent = `ACTIVE OPTIONS: ${active.join('  •  ')}`;
+        this.playOptionsSummaryEl.textContent = `⚙️ SETTINGS: ${active.join('  •  ')}`;
         this.playOptionsSummaryEl.classList.remove('hidden');
       }
     }
 
-    _selectWeather(weatherId) {
+    _selectWeather(weatherId, persist = true) {
       if (!WEATHER.MODES[weatherId]) return;
       this.selectedWeather = weatherId;
+      if (persist) this._savePref('qbGame.weather', weatherId);
       this.weatherButtons.forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.weather === weatherId);
       });
@@ -1077,9 +1229,10 @@
       this._updatePlayOptionsSummary();
     }
 
-    _selectRouteLines(modeId) {
+    _selectRouteLines(modeId, persist = true) {
       if (!ROUTE_LINES[modeId]) return;
       this.selectedRouteLines = modeId;
+      if (persist) this._savePref('qbGame.routeLines', modeId);
       this.routeLinesButtons.forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.routelines === modeId);
       });
@@ -1087,9 +1240,10 @@
       this._updatePlayOptionsSummary();
     }
 
-    _selectCoverageColors(modeId) {
+    _selectCoverageColors(modeId, persist = true) {
       if (!COVERAGE_COLORS[modeId]) return;
       this.selectedCoverageColors = modeId;
+      if (persist) this._savePref('qbGame.coverageColors', modeId);
       this.coverageColorsButtons.forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.coveragecolors === modeId);
       });
@@ -1099,9 +1253,10 @@
       this._updatePlayOptionsSummary();
     }
 
-    _selectSuperDef(modeId) {
+    _selectSuperDef(modeId, persist = true) {
       if (!SUPER_DEFENDERS.MODES[modeId]) return;
       this.selectedSuperDef = modeId;
+      if (persist) this._savePref('qbGame.superDef', modeId);
       this.superDefButtons.forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.superdef === modeId);
       });
@@ -1696,13 +1851,39 @@
       cam.y = minCamY <= maxCamY ? clamp(cam.y, minCamY, maxCamY) : (FIELD.VIEW_MIN_Y + effectiveViewMaxY) / 2;
     }
 
+    _syncAudioStadiumContext() {
+      if (!this.audio || typeof this.audio.setStadiumContext !== 'function') return;
+      const sc = this.state.seasonContext;
+      if (sc) {
+        this.audio.setStadiumContext({
+          isUserHome: sc.isUserHome !== false,
+          isNeutralSite: Boolean(sc.isNeutralSite || sc.isSuperbOwl),
+        });
+      } else {
+        this.audio.setStadiumContext({ isUserHome: true, isNeutralSite: false });
+      }
+    }
+
+    _announceCurrentDown() {
+      if (!this.audio || typeof this.audio.announceDown !== 'function') return;
+      if (this.state.mode !== 'full' && this.state.mode !== 'drill') return;
+      const isTwoPt = Boolean(this.state.full && this.state.full.isTwoPtAttempt);
+      this.audio.announceDown(this.state.down, this.state.yardsToGo, this.state.yardLine, {
+        isTwoPt,
+      });
+    }
+
     _showMenu() {
+      if (this.audio && typeof this.audio.stopAnnouncer === 'function') {
+        this.audio.stopAnnouncer();
+      }
       const abortedSeason = this.state.seasonContext;
       if (abortedSeason && this.state.mode === 'full' && this.state.full && this.state.phase !== 'GAME_OVER') {
         this._saveFullGame();
       }
       this.state.seasonContext = null;
       this.state.seasonTheme = null;
+      this._syncAudioStadiumContext();
       this.state.phase = 'MENU';
       this.state.paused = false;
       this._resetCamera(true);
@@ -1739,7 +1920,9 @@
         clearTimeout(this._cpuDriveTimer);
         this._cpuDriveTimer = null;
       }
+      if (this.settingsOverlayEl) this.settingsOverlayEl.classList.add('hidden');
       this.menuOverlayEl.classList.remove('hidden');
+      this._setMenuView('home');
       this.hudMenuBtn.classList.add('hidden');
       this.hudAudibleBtn.classList.add('hidden');
       if (this.hudFgBtn) this.hudFgBtn.classList.add('hidden');
@@ -1752,54 +1935,308 @@
       this.hudTurnEl.textContent = '1ST & 10';
       this.hudScoreEl.textContent = 'SCORE: 0';
       this._syncResumeBox();
-      this._refreshActiveOnlineLeagueCard();
+      this._refreshHomeHub();
       this.renderer.resize();
       if (abortedSeason && typeof abortedSeason.onAbort === 'function') {
         abortedSeason.onAbort();
       }
     }
 
-    async _refreshActiveOnlineLeagueCard() {
-      if (!this.activeOnlineLeagueBoxEl || !global.QBSupabase || typeof global.QBSupabase.getActiveOnlineLeagueSummary !== 'function') {
+    _collectActiveGames() {
+      const items = [];
+      const leagueLib = global.QBSeasonLeague;
+      const seasonEng = global.QBSeasonEngine;
+
+      // 1. Saved Quick Play Full Game
+      let savedFull = null;
+      if (global.QBFullGame && global.QBFullGame.FullGameStorage) {
+        savedFull = global.QBFullGame.FullGameStorage.load();
+        if (savedFull) {
+          let savedAt = 0;
+          try {
+            const raw = global.localStorage.getItem(FULL_GAME.SAVE_STORAGE_KEY);
+            if (raw) savedAt = JSON.parse(raw).savedAt || 0;
+          } catch (_e) {
+            // ignore
+          }
+          const qLabel = savedFull.quarter <= 4 ? `Q${savedFull.quarter || 1}` : 'OT';
+          const s = Math.max(0, Math.ceil(savedFull.clockSec ?? FULL_GAME.QUARTER_DURATION));
+          const clk = `${Math.floor(s / 60)}:${s % 60 < 10 ? '0' : ''}${s % 60}`;
+          items.push({
+            kind: 'full_game',
+            id: 'full_game',
+            priority: 1, // mid-game save
+            urgent: false,
+            updatedAt: savedAt,
+            iconText: '🏈',
+            title: 'Quick Play — Full Game',
+            subtitle: `${qLabel} ${clk} • YOU ${savedFull.playerScore || 0} – ${savedFull.cpuScore || 0} CPU`,
+            cta: 'RESUME',
+            badge: `SAVED • ${qLabel}`,
+          });
+        }
+      }
+
+      // 2. Solo Season Active Slots
+      const seasonItems = [];
+      if (seasonEng && seasonEng.SeasonStorage && leagueLib) {
+        const slots = seasonEng.SeasonStorage.loadAll();
+        for (const slotId of seasonEng.SLOT_IDS || []) {
+          const slot = slots && slots[slotId];
+          if (!slot) continue;
+          if (slot.activeSeason) {
+            const act = slot.activeSeason;
+            const team = leagueLib.getTeam(act.userTeamId);
+            const rows = seasonEng.computeStandings(act.schedule);
+            const r = rows && rows[act.userTeamId];
+            const rec = r ? (r.t > 0 ? `${r.w}-${r.l}-${r.t}` : `${r.w}-${r.l}`) : '0-0';
+            const stage =
+              act.phase === 'playoffs'
+                ? 'Playoffs'
+                : `Week ${act.currentWeek || 1}`;
+            const hasMidGame = Boolean(act.inProgressGame);
+            const item = {
+              kind: 'solo_season',
+              id: slotId,
+              priority: hasMidGame ? 1 : 2,
+              urgent: false,
+              updatedAt: act.updatedAt || act.savedAt || 0,
+              teamId: team ? team.id : 'chi',
+              title: team ? team.fullName : 'Solo Season',
+              subtitle: `${stage} • ${rec}${hasMidGame ? ' • Mid-Game Save' : ''}`,
+              cta: hasMidGame ? 'RESUME' : 'OPEN',
+              shortBadge: act.phase === 'playoffs' ? `PLAYOFFS • ${rec}` : `WK ${act.currentWeek || 1} • ${rec}`,
+            };
+            items.push(item);
+            seasonItems.push(item);
+          } else if (slot.offseason) {
+            const off = slot.offseason;
+            const team = leagueLib.getTeam(off.userTeamId);
+            const item = {
+              kind: 'solo_season',
+              id: slotId,
+              priority: 2,
+              urgent: false,
+              updatedAt: 0,
+              teamId: team ? team.id : 'chi',
+              title: team ? team.fullName : 'Solo Season',
+              subtitle: `Offseason Ready • Season ${off.nextSeasonNumber} Draft`,
+              cta: 'DRAFT',
+              shortBadge: `OFFSEASON S${off.nextSeasonNumber}`,
+            };
+            items.push(item);
+            seasonItems.push(item);
+          }
+        }
+      }
+
+      // 3. Online Active Items (1v1 Matches + Shared Leagues)
+      const onlineItems = this._onlineActiveItems || [];
+      for (const oi of onlineItems) {
+        items.push({
+          kind: oi.kind,
+          id: oi.id,
+          priority: oi.urgent ? 0 : 2,
+          urgent: Boolean(oi.urgent),
+          urgentLabel: oi.urgentLabel || null,
+          updatedAt: oi.updatedAt || 0,
+          teamId: oi.teamId || 'chi',
+          title: oi.title,
+          subtitle: oi.subtitle,
+          cta: oi.urgent ? 'PLAY' : 'OPEN',
+        });
+      }
+
+      // Priority sort: 0 (Urgent Online) -> 1 (Mid-Game Save) -> 2 (Active Campaign), then newest first
+      items.sort((a, b) => {
+        if (a.priority !== b.priority) return a.priority - b.priority;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
+
+      return { items, savedFull, seasonItems, onlineItems };
+    }
+
+    _launchContinueItem(item) {
+      if (!item) return;
+      if (item.kind === 'full_game') {
+        this._resumeSavedFullGame();
+      } else if (item.kind === 'solo_season') {
+        const seasonUi = global.QBSeasonUI || global.qbSeasonUI;
+        if (seasonUi && typeof seasonUi.openSlotDirect === 'function') {
+          seasonUi.openSlotDirect(item.id);
+        } else if (seasonUi) {
+          seasonUi.open();
+        }
+      } else if (item.kind === 'online_league') {
+        const seasonUi = global.QBSeasonUI || global.qbSeasonUI;
+        if (seasonUi && typeof seasonUi.openOnlineLeagueById === 'function') {
+          seasonUi.openOnlineLeagueById(item.id);
+        } else if (seasonUi) {
+          seasonUi.open();
+        }
+      } else if (item.kind === 'online_match') {
+        if (global.QBOnlineMatch) {
+          if (!global.qbOnlineMatch) {
+            global.qbOnlineMatch = new global.QBOnlineMatch.OnlineMatchController();
+          }
+          if (typeof global.qbOnlineMatch.openMatchDirect === 'function') {
+            global.qbOnlineMatch.openMatchDirect(item.id);
+          } else {
+            global.qbOnlineMatch.open(null);
+          }
+        }
+      }
+    }
+
+    _renderContinueStrip() {
+      const { items, savedFull, seasonItems, onlineItems } = this._collectActiveGames();
+      const leagueLib = global.QBSeasonLeague;
+
+      // Update Mode Card Corner Badges
+      if (this.badgeQuickplayEl) {
+        if (savedFull) {
+          const qLabel = savedFull.quarter <= 4 ? `Q${savedFull.quarter || 1}` : 'OT';
+          this.badgeQuickplayEl.textContent = `SAVED • ${qLabel}`;
+          this.badgeQuickplayEl.classList.remove('hidden', 'urgent');
+        } else {
+          this.badgeQuickplayEl.classList.add('hidden');
+        }
+      }
+
+      if (this.badgeSeasonEl) {
+        if (seasonItems.length === 1) {
+          this.badgeSeasonEl.textContent = seasonItems[0].shortBadge;
+          this.badgeSeasonEl.classList.remove('hidden', 'urgent');
+        } else if (seasonItems.length > 1) {
+          this.badgeSeasonEl.textContent = `${seasonItems.length} ACTIVE`;
+          this.badgeSeasonEl.classList.remove('hidden', 'urgent');
+        } else {
+          this.badgeSeasonEl.classList.add('hidden');
+        }
+      }
+
+      if (this.badgeOnlineEl) {
+        const urgentCount = onlineItems.filter((i) => i.urgent).length;
+        if (urgentCount > 0) {
+          this.badgeOnlineEl.textContent = `${urgentCount} YOUR TURN`;
+          this.badgeOnlineEl.classList.remove('hidden');
+          this.badgeOnlineEl.classList.add('urgent');
+        } else if (onlineItems.length > 0) {
+          this.badgeOnlineEl.textContent = `${onlineItems.length} ACTIVE`;
+          this.badgeOnlineEl.classList.remove('hidden', 'urgent');
+        } else {
+          this.badgeOnlineEl.classList.add('hidden');
+        }
+      }
+
+      // Render Smart Continue Strip (1 primary + expandable overflow)
+      if (!this.continueStripEl || !this.continuePrimaryEl || !this.continueOverflowEl) return;
+      if (items.length === 0) {
+        this.continueStripEl.classList.add('hidden');
+        this._continueExpanded = false;
+        return;
+      }
+
+      const primary = items[0];
+      const rest = items.slice(1);
+      if (rest.length === 0) this._continueExpanded = false;
+
+      this.continueStripEl.classList.toggle('is-urgent', Boolean(primary.urgent));
+      if (this.continueKickerEl) {
+        this.continueKickerEl.textContent = primary.urgent
+          ? `🟢 ${primary.urgentLabel || 'YOUR TURN'}`
+          : 'CONTINUE PLAYING';
+      }
+
+      if (this.continueMoreBtn) {
+        if (rest.length > 0) {
+          this.continueMoreBtn.textContent = this._continueExpanded
+            ? `HIDE (${rest.length}) ▴`
+            : `+${rest.length} MORE ▾`;
+          this.continueMoreBtn.setAttribute('aria-expanded', this._continueExpanded ? 'true' : 'false');
+          this.continueMoreBtn.classList.remove('hidden');
+        } else {
+          this.continueMoreBtn.classList.add('hidden');
+        }
+      }
+
+      const renderLogo = (it, size) => {
+        if (it.teamId && leagueLib) {
+          return leagueLib.getTeamLogoSvg(it.teamId, size);
+        }
+        return `<span class="continue-emoji">${it.iconText || '🏈'}</span>`;
+      };
+
+      const escape = (str) =>
+        String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+
+      this.continuePrimaryEl.innerHTML = `
+        <div class="continue-row-left">
+          <div class="continue-logo">${renderLogo(primary, 38)}</div>
+          <div class="continue-meta">
+            <div class="continue-title">${escape(primary.title)}</div>
+            <div class="continue-sub">${escape(primary.subtitle)}</div>
+          </div>
+        </div>
+        <button type="button" class="primary-btn continue-cta" data-continue-idx="0">${escape(primary.cta || 'RESUME')}</button>
+      `;
+
+      if (rest.length > 0 && this._continueExpanded) {
+        this.continueOverflowEl.innerHTML = rest
+          .map(
+            (it, idx) => `
+            <div class="continue-overflow-row ${it.urgent ? 'is-urgent' : ''}">
+              <div class="continue-row-left">
+                <div class="continue-logo-sm">${renderLogo(it, 28)}</div>
+                <div class="continue-meta">
+                  <div class="continue-title-sm">${escape(it.title)}${
+              it.urgent ? ` <span class="continue-pill-urgent">${escape(it.urgentLabel || 'YOUR TURN')}</span>` : ''
+            }</div>
+                  <div class="continue-sub-sm">${escape(it.subtitle)}</div>
+                </div>
+              </div>
+              <button type="button" class="hud-btn continue-cta-sm" data-continue-idx="${idx + 1}">${escape(it.cta || 'OPEN')}</button>
+            </div>
+          `
+          )
+          .join('');
+        this.continueOverflowEl.classList.remove('hidden');
+      } else {
+        this.continueOverflowEl.innerHTML = '';
+        this.continueOverflowEl.classList.add('hidden');
+      }
+
+      this.continueStripEl.querySelectorAll('[data-continue-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.continueIdx);
+          if (Number.isFinite(idx) && items[idx]) {
+            this._launchContinueItem(items[idx]);
+          }
+        });
+      });
+
+      this.continueStripEl.classList.remove('hidden');
+    }
+
+    async _refreshHomeHub() {
+      // Immediate synchronous render from local saves + cached online items (zero layout shift)
+      this._renderContinueStrip();
+
+      // Silent background refresh from Supabase
+      if (!global.QBSupabase || typeof global.QBSupabase.getOnlineActiveItems !== 'function') {
         return;
       }
       try {
-        const info = await global.QBSupabase.getActiveOnlineLeagueSummary();
-        if (!info) {
-          this._activeOnlineLeagueId = null;
-          this.activeOnlineLeagueBoxEl.classList.add('hidden');
-          return;
+        const fresh = await global.QBSupabase.getOnlineActiveItems();
+        if (Array.isArray(fresh)) {
+          this._onlineActiveItems = fresh;
+          this._renderContinueStrip();
         }
-        this._activeOnlineLeagueId = info.leagueId;
-        const leagueLib = global.QBSeasonLeague;
-        const team = leagueLib ? leagueLib.getTeam(info.teamId) : null;
-        if (this.activeOnlineLeagueLogoEl && leagueLib && team) {
-          this.activeOnlineLeagueLogoEl.innerHTML = leagueLib.getTeamLogoSvg(team.id, 42);
-        }
-        if (this.activeOnlineLeagueKickerEl) {
-          this.activeOnlineLeagueKickerEl.textContent = info.isMyDraftPick
-            ? '🟢 YOUR DRAFT PICK IS ON THE CLOCK!'
-            : `ACTIVE ONLINE LEAGUE • CODE ${info.code}`;
-        }
-        if (this.activeOnlineLeagueTitleEl) {
-          this.activeOnlineLeagueTitleEl.textContent = info.name;
-        }
-        if (this.activeOnlineLeagueSubEl) {
-          const stage =
-            info.status === 'lobby'
-              ? 'LOBBY (WAITING TO START)'
-              : info.status === 'draft'
-              ? 'ASYNC SNAKE DRAFT'
-              : info.status === 'complete'
-              ? 'SEASON COMPLETE'
-              : `WEEK ${info.currentWeek} OF 16`;
-          const teamLabel = team ? team.fullName : info.teamId.toUpperCase();
-          this.activeOnlineLeagueSubEl.textContent = `${teamLabel} • ${stage}`;
-        }
-        this.activeOnlineLeagueBoxEl.classList.toggle('is-urgent', Boolean(info.isMyDraftPick));
-        this.activeOnlineLeagueBoxEl.classList.remove('hidden');
       } catch (_e) {
-        // Ignore network/offline errors silently on main menu
+        // Ignore offline/network errors silently on main menu
       }
     }
 
@@ -1869,6 +2306,12 @@
 
     _resumeGame() {
       this.state.paused = false;
+      if (this.pauseControlsPanelEl) {
+        this.pauseControlsPanelEl.classList.add('hidden');
+      }
+      if (this.pauseControlsBtn) {
+        this.pauseControlsBtn.textContent = '🎮 CONTROLS';
+      }
       if (this.pauseOverlayEl) {
         this.pauseOverlayEl.classList.add('hidden');
       }
@@ -1983,6 +2426,7 @@
         this.state.seasonContext = null;
         this.state.seasonTheme = null;
       }
+      this._syncAudioStadiumContext();
       this.qb.x = DEFAULT_QB.x;
       this.qb.y = DEFAULT_QB.y;
       this.state.turn = 1;
@@ -2959,7 +3403,7 @@
       return { playSpec, isBlitz, blitzType: isBlitz ? blitzType : null, sackTimer, readDelay, receivers, defenders, laserRobot, rb };
     }
 
-    _applyTurnPlay(playData) {
+    _applyTurnPlay(playData, shouldAnnounce = false) {
       this.state.phase = 'PRE_SNAP';
       if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
       this._resetCamera(false);
@@ -2994,6 +3438,9 @@
       this.state.laserRobot = playData.laserRobot || null;
       this.state.laserFx = null;
       this._updateHUD();
+      if (shouldAnnounce) {
+        this._announceCurrentDown();
+      }
     }
 
     _setupTurn(
@@ -3016,7 +3463,7 @@
         depthCategory,
         forcedPlayId
       );
-      this._applyTurnPlay(playData);
+      this._applyTurnPlay(playData, !isAudible);
     }
 
     _startHurryUp(adv) {
@@ -3275,7 +3722,7 @@
 
         this.state.pendingDrillAdvance = null;
         this.state.turn += 1;
-        this._applyTurnPlay(hu.nextPlay);
+        this._applyTurnPlay(hu.nextPlay, true);
         if (this.state.mode === 'full') this._saveFullGame();
       }
     }
@@ -3303,7 +3750,7 @@
         this.hudTurnEl.textContent = `PRACTICE #${this.state.turn}`;
       }
 
-      this.hudModeEl.textContent = `${diffLabel}  •  ${this.state.playName}`;
+      this.hudModeEl.textContent = '';
       if (this.state.mode === 'full' && this.state.full) {
         this.hudScoreEl.textContent = `YOU ${this.state.full.playerScore} – ${this.state.full.cpuScore} CPU`;
       } else {
@@ -3317,7 +3764,7 @@
       const audibleDisabled =
         this.state.phase !== 'PRE_SNAP' || this.state.audiblesRemaining <= 0;
 
-      this.hudAudibleBtn.textContent = audibleLabel;
+      this.hudAudibleBtn.textContent = `${audibleLabel} [A]`;
       this.hudAudibleBtn.disabled = audibleDisabled;
       if (this.mobileAudibleBtn) {
         this.mobileAudibleBtn.textContent = audibleLabel;
@@ -3369,10 +3816,17 @@
         : showScramble
         ? 'SCRAMBLE'
         : 'HANDOFF';
+      const hudRunBtnLabel = showJukeTiming
+        ? 'JUKE! [SPACE]'
+        : showRunTiming
+        ? 'HIT HOLE! [SPACE]'
+        : showScramble
+        ? 'SCRAMBLE [H]'
+        : 'HANDOFF [H]';
       const runBtnDisabled = !showRunBtn;
       if (this.hudRunBtn) {
         this.hudRunBtn.classList.toggle('hidden', !showRunBtn);
-        this.hudRunBtn.textContent = runBtnLabel;
+        this.hudRunBtn.textContent = hudRunBtnLabel;
         this.hudRunBtn.disabled = runBtnDisabled;
       }
       if (this.mobileRunBtn) {
@@ -5290,30 +5744,56 @@
       });
 
       // Audio & visual juice
+      const isTurnoverOnDowns =
+        result.endsDrillGame === 'TURNOVER ON DOWNS' ||
+        (this.state.mode === 'full' &&
+          this.state.full &&
+          this.state.full.pendingAdvance &&
+          this.state.full.pendingAdvance.type === 'turnover');
+      const isFirstDown =
+        Array.isArray(result.callouts) && result.callouts.includes('FIRST DOWN!');
+      const gainedYds = result.breakdown ? result.breakdown.yards : 0;
+
       if (result.type === 'COMPLETE' || result.type === 'RUN') {
         if (result.isTouchdown) {
           this.audio.playTouchdown();
+          this.audio.playCrowdForPlayerEvent('good', 'big');
           this._triggerFx({ flashColor: 'rgba(34, 197, 94, 0.30)' });
         } else if (result.type === 'RUN' && result.breakdown && result.breakdown.yards <= 0) {
           this.audio.playNegative(false);
+          this.audio.playCrowdForPlayerEvent('bad', isTurnoverOnDowns ? 'medium' : 'small');
           this._triggerFx({ shake: 5, flashColor: 'rgba(239, 68, 68, 0.18)' });
         } else {
           this.audio.playComplete(result.points);
+          if (isTurnoverOnDowns) {
+            this.audio.playCrowdForPlayerEvent('bad', 'medium');
+          } else if (isFirstDown || gainedYds >= 20) {
+            this.audio.playCrowdForPlayerEvent('good', 'medium');
+          }
         }
       } else if (result.type === 'INTERCEPTION' || result.type === 'FUMBLE') {
         this.audio.playNegative(true);
+        this.audio.playCrowdForPlayerEvent('bad', 'big');
         this._triggerFx({ shake: 9, flashColor: 'rgba(239, 68, 68, 0.32)' });
       } else if (result.type === 'SACK') {
         this.audio.playNegative(false);
+        this.audio.playCrowdForPlayerEvent('bad', isTurnoverOnDowns ? 'medium' : 'small');
         this._triggerFx({ shake: 8, flashColor: 'rgba(239, 68, 68, 0.22)' });
       } else if (result.type === 'LASER_DESTROYED') {
         this.audio.playLaserExplosion();
+        this.audio.playCrowdForPlayerEvent('bad', 'big');
         this._triggerFx({ shake: 12, flashColor: 'rgba(255, 77, 46, 0.36)' });
       } else if (result.type === 'KNOCKDOWN') {
         this.audio.playIncomplete();
+        if (isTurnoverOnDowns) {
+          this.audio.playCrowdForPlayerEvent('bad', 'medium');
+        }
         this._triggerFx({ shake: 4 });
       } else {
         this.audio.playIncomplete();
+        if (isTurnoverOnDowns) {
+          this.audio.playCrowdForPlayerEvent('bad', 'medium');
+        }
       }
 
       this._updateHUD();
@@ -6783,6 +7263,7 @@
     }
 
     _restoreFullGameFromSnapshot(snap) {
+      this._syncAudioStadiumContext();
       this.menuOverlayEl.classList.add('hidden');
       this.endOverlayEl.classList.add('hidden');
       if (this.pauseOverlayEl) this.pauseOverlayEl.classList.add('hidden');
@@ -8320,6 +8801,11 @@
         const play = sim.plays[index];
         this._activeCpuSim.lastPlay = play;
         this._renderCpuPlayItem(play);
+        if (play.isScoring) {
+          this.audio.playCrowdForOpponentEvent('good', 'medium');
+        } else if (play.isTurnover) {
+          this.audio.playCrowdForOpponentEvent('bad', 'medium');
+        }
         this._activeCpuSim.index += 1;
 
         const f = this.state.full;

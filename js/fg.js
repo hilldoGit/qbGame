@@ -793,11 +793,21 @@
           if (this.audio && typeof this.audio.playFgMiss === 'function') {
             this.audio.playFgMiss();
           }
+          if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
+            this.audio.playCrowdForPlayerEvent('bad', 'small');
+          }
           this._setStatus(`TOUCHBACK! (${PUNT_TOUCHBACK_PENALTY} PTS)`, 'error');
           this._setSubstatus(`${f.puntYards}-YD PUNT INTO THE END ZONE`);
         } else {
           if (this.audio && typeof this.audio.playFgGood === 'function') {
             this.audio.playFgGood(false);
+          }
+          if (
+            f.cpuStartYard <= 15 &&
+            this.audio &&
+            typeof this.audio.playCrowdForPlayerEvent === 'function'
+          ) {
+            this.audio.playCrowdForPlayerEvent('good', 'medium');
           }
           this._setStatus(`${f.puntYards}-YARD PUNT (+${pts} PTS)`, 'success');
           this._setSubstatus(`DOWNED AT OPP ${f.cpuStartYard}!`);
@@ -835,6 +845,13 @@
           this.flashTimer = 0.45;
           if (this.audio && typeof this.audio.playFgGood === 'function') {
             this.audio.playFgGood(false);
+          }
+          if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
+            if (isTb) {
+              this.audio.playCrowdForPlayerEvent('bad', 'small');
+            } else if (f.cpuStartYard <= 15) {
+              this.audio.playCrowdForPlayerEvent('good', 'medium');
+            }
           }
           const spotStr = isTb
             ? 'TOUCHBACK — CPU AT OWN 20'
@@ -875,6 +892,10 @@
           if (this.audio && typeof this.audio.playFgGood === 'function') {
             this.audio.playFgGood(false);
           }
+          if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
+            const cheerLevel = isPat ? 'small' : this.kickYards >= 50 ? 'big' : 'medium';
+            this.audio.playCrowdForPlayerEvent('good', cheerLevel);
+          }
           const title = isPat
             ? f.isDoink
               ? 'DOINK... EXTRA POINT IS GOOD! (+1)'
@@ -887,6 +908,9 @@
         } else {
           if (this.audio && typeof this.audio.playFgMiss === 'function') {
             this.audio.playFgMiss();
+          }
+          if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
+            this.audio.playCrowdForPlayerEvent('bad', 'medium');
           }
           let missTitle = isPat ? 'EXTRA POINT NO GOOD!' : 'FIELD GOAL NO GOOD!';
           if (f.isDoink && f.doinkType === 'crossbar') missTitle = 'DOINK OFF THE CROSSBAR!';
@@ -926,6 +950,12 @@
         if (this.audio && typeof this.audio.playFgGood === 'function') {
           this.audio.playFgGood(isMaxRecord);
         }
+        if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
+          this.audio.playCrowdForPlayerEvent(
+            'good',
+            isMaxRecord || this.kickYards >= 50 ? 'big' : 'medium'
+          );
+        }
 
         if (isMaxRecord) {
           this.phase = 'VICTORY';
@@ -957,6 +987,9 @@
 
         if (this.audio && typeof this.audio.playFgMiss === 'function') {
           this.audio.playFgMiss();
+        }
+        if (this.audio && typeof this.audio.playCrowdForPlayerEvent === 'function') {
+          this.audio.playCrowdForPlayerEvent('bad', 'medium');
         }
 
         let missTitle = 'NO GOOD!';

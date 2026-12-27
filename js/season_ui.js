@@ -53,8 +53,7 @@
             rootEl: this.rootEl,
             overlayEl: this.overlayEl,
             onBackToSolo: () => {
-              this.view = 'slots';
-              this.render();
+              this.closeToMainMenu();
             },
           })
         : null;
@@ -75,6 +74,39 @@
       this.overlayEl.classList.remove('hidden');
       this.confirmDeleteSlot = null;
       this.view = 'slots';
+      this.render();
+    }
+
+    openOnlineLeagues() {
+      if (!this.overlayEl || !this.rootEl || !this.onlineController) return;
+      const menuEl = document.getElementById('menu-overlay');
+      if (menuEl) menuEl.classList.add('hidden');
+      this.overlayEl.classList.remove('hidden');
+      this.onlineController.open();
+    }
+
+    openSlotDirect(slotId) {
+      if (!this.overlayEl || !this.rootEl) return;
+      const all = this.Engine.SeasonStorage.loadAll();
+      const data = all && all[slotId];
+      if (!data) {
+        this.open();
+        return;
+      }
+      const menuEl = document.getElementById('menu-overlay');
+      if (menuEl) menuEl.classList.add('hidden');
+      this.overlayEl.classList.remove('hidden');
+      this.confirmDeleteSlot = null;
+      this.activeSlotId = slotId;
+      this.slotData = data;
+      if (data.activeSeason) {
+        this.hubTab = 'matchup';
+        this.view = 'hub';
+      } else if (data.offseason) {
+        this.view = 'offseason_retirements';
+      } else {
+        this.view = 'slots';
+      }
       this.render();
     }
 
@@ -99,6 +131,9 @@
       if (this.overlayEl) this.overlayEl.classList.add('hidden');
       const menuEl = document.getElementById('menu-overlay');
       if (menuEl) menuEl.classList.remove('hidden');
+      if (global.qbGame && typeof global.qbGame._refreshHomeHub === 'function') {
+        global.qbGame._refreshHomeHub();
+      }
     }
 
     _stopDraftTimer() {
@@ -219,18 +254,6 @@
           <button class="hud-btn" data-action="back-main">MAIN MENU</button>
         </div>
         <p class="season-intro">16 original Midwest teams • Optional 8-round snake draft • 16-week schedule • 12-team playoffs &amp; the Superb Owl in Santa Fe.</p>
-        ${
-          this.onlineController
-            ? `
-          <div class="online-entry-card">
-            <div class="online-entry-info">
-              <div class="online-entry-title">🌐 ONLINE SHARED LEAGUES <span class="season-pill gold">BETA</span></div>
-              <div class="online-entry-sub">Play a 16-week Midwest League season with friends via invite code — shared standings, schedule &amp; async H2H!</div>
-            </div>
-            <button class="season-btn primary" data-action="open-online">OPEN ONLINE LEAGUES</button>
-          </div>`
-            : ''
-        }
         <div class="season-slot-list">${cardsHtml}</div>
       `;
 
@@ -1586,6 +1609,8 @@
         quarterDuration: season.quarterLengthMin * 60,
         isPlayoff: season.phase === 'playoffs',
         isSuperbOwl: Boolean(game.isSuperbOwl),
+        isUserHome,
+        isNeutralSite: Boolean(game.isSuperbOwl),
         difficulty: season.difficulty,
         weather: game.weather,
         userOffMod,

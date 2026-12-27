@@ -120,6 +120,155 @@
     };
   }
 
+  const ONLINE_ACTIVE_CACHE_KEY = 'qbGame.onlineActiveCache.v1';
+
+  function getCachedOnlineActiveItems() {
+    try {
+      const raw = global.localStorage.getItem(ONLINE_ACTIVE_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : null;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function _saveCachedOnlineActiveItems(items) {
+    try {
+      global.localStorage.setItem(ONLINE_ACTIVE_CACHE_KEY, JSON.stringify(items || []));
+    } catch (_e) {
+      // Ignore storage errors
+    }
+  }
+
+  function _loadHiddenMatchIds() {
+    try {
+      const raw = global.localStorage.getItem('qbGame.hiddenMatches');
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch (_e) {
+      return new Set();
+    }
+  }
+
+  /**
+   * Fetches all active online items (1v1 matches + shared leagues) for the current
+   * browser session without creating a new anonymous session, and caches them locally
+   * so the Main Menu Continue Strip can render immediately without layout shift.
+   */
+  async function getOnlineActiveItems() {
+    const client = getClient();
+    if (!client) return [];
+    const { data: sessionData } = await client.auth.getSession();
+    const userId =
+      sessionData && sessionData.session && sessionData.session.user
+        ? sessionData.session.user.id
+        : null;
+    if (!userId) {
+      _saveCachedOnlineActiveItems([]);
+      return [];
+    }
+
+    const items = [];
+    const hiddenMatches = _loadHiddenMatchIds();
+
+    // 1. Active / Waiting Online 1v1 Matches
+    try {
+      const { data: matches } = await client
+        .from('online_matches')
+        .select('id, code, status, home_user_id, away_user_id, home_name, away_name, home_team_id, away_team_id, game_state, updated_at')
+        .or(`home_user_id.eq.${userId},away_user_id.eq.${userId}`)
+        .in('status', ['active', 'waiting'])
+        .order('updated_at', { ascending: false })
+        .limit(12);
+
+      for (const m of matches || []) {
+        if (hiddenMatches.has(m.id)) continue;
+        const role =
+          m.home_user_id === userId ? 'home' : m.away_user_id === userId ? 'away' : 'watcher';
+        const gs = m.game_state || {};
+        const isMyTurn = m.status === 'active' && gs.possession === role;
+        const oppName = role === 'home' ? m.away_name || 'Waiting for P2' : m.home_name || 'Host';
+        const myTeamId = role === 'home' ? m.home_team_id : m.away_team_id || m.home_team_id;
+        const score = `${gs.homeScore || 0}–${gs.awayScore || 0}`;
+        const q = gs.quarter || 1;
+        const s = Math.max(0, Math.ceil(gs.clockSec || 0));
+        const clk = `${Math.floor(s / 60)}:${s % 60 < 10 ? '0' : ''}${s % 60}`;
+        items.push({
+          kind: 'online_match',
+          id: m.id,
+          code: m.code,
+          teamId: myTeamId || 'chi',
+          title: `1v1 vs ${oppName}`,
+          subtitle:
+            m.status === 'waiting'
+              ? `Code ${m.code} • Waiting for opponent`
+              : `Q${q} ${clk} • Score ${score} • Code ${m.code}`,
+          urgent: isMyTurn,
+          urgentLabel: isMyTurn ? 'YOUR DRIVE' : null,
+          updatedAt: Date.parse(m.updated_at || '') || 0,
+        });
+      }
+    } catch (_e) {
+      // Ignore transient match query errors
+    }
+
+    // 2. Active Online Shared Leagues
+    try {
+      const { data: mems } = await client
+        .from('league_members')
+        .select('league_id, team_id, display_name, is_commissioner')
+        .eq('user_id', userId);
+
+      if (mems && mems.length > 0) {
+        const ids = mems.map((m) => m.league_id);
+        const { data: leagues } = await client
+          .from('leagues')
+          .select('id, code, name, status, current_week, league_state, updated_at')
+          .in('id', ids)
+          .neq('status', 'complete')
+          .order('updated_at', { ascending: false });
+
+        const memByLeague = {};
+        for (const m of mems) memByLeague[m.league_id] = m;
+
+        for (const lg of leagues || []) {
+          const mem = memByLeague[lg.id];
+          let isMyDraftPick = false;
+          if (lg.status === 'draft' && lg.league_state && lg.league_state.draft) {
+            const d = lg.league_state.draft;
+            const slot = !d.completed && d.pickOrder ? d.pickOrder[d.currentPickIdx] : null;
+            isMyDraftPick = Boolean(slot && mem && slot.teamId === mem.team_id);
+          }
+          const stage =
+            lg.status === 'lobby'
+              ? 'Lobby (Waiting to start)'
+              : lg.status === 'draft'
+              ? isMyDraftPick
+                ? 'Your draft pick is on the clock!'
+                : 'Async Snake Draft'
+              : `Week ${lg.current_week || 1} of 16`;
+          items.push({
+            kind: 'online_league',
+            id: lg.id,
+            code: lg.code,
+            teamId: mem ? mem.team_id : 'chi',
+            title: lg.name,
+            subtitle: `${stage} • Code ${lg.code}`,
+            urgent: isMyDraftPick,
+            urgentLabel: isMyDraftPick ? 'YOUR PICK' : null,
+            updatedAt: Date.parse(lg.updated_at || '') || 0,
+          });
+        }
+      }
+    } catch (_e) {
+      // Ignore transient league query errors
+    }
+
+    _saveCachedOnlineActiveItems(items);
+    return items;
+  }
+
   global.QBSupabase = {
     URL: SUPABASE_URL,
     PUBLISHABLE_KEY: SUPABASE_PUBLISHABLE_KEY,
@@ -127,5 +276,7 @@
     ensureSession,
     renameOnlineUser,
     getActiveOnlineLeagueSummary,
+    getCachedOnlineActiveItems,
+    getOnlineActiveItems,
   };
 })(window);

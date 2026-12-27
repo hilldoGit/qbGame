@@ -294,6 +294,36 @@
       if (this.overlayEl) this.overlayEl.classList.add('hidden');
       const menuEl = document.getElementById('menu-overlay');
       if (menuEl) menuEl.classList.remove('hidden');
+      if (global.qbGame && typeof global.qbGame._refreshHomeHub === 'function') {
+        global.qbGame._refreshHomeHub();
+      }
+    }
+
+    async openMatchDirect(matchId) {
+      this._stopTimers();
+      this.onReturnCallback = null;
+      if (this.overlayEl) this.overlayEl.classList.remove('hidden');
+      const menuEl = document.getElementById('menu-overlay');
+      if (menuEl) menuEl.classList.add('hidden');
+
+      this.view = 'room';
+      this.activeMatch = null;
+      this.errorMsg = null;
+      this.statusMsg = null;
+      this.loading = true;
+      this.render();
+
+      try {
+        const session = await this.Supa.ensureSession();
+        this.userId = session && session.user ? session.user.id : null;
+        if (!this.userId) throw new Error('Could not start anonymous session.');
+        await this._openMatchById(matchId);
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+        this.loading = false;
+        this.view = 'home';
+        this.render();
+      }
     }
 
     async open(onReturnCallback = null) {
@@ -1070,6 +1100,8 @@
         quarterDuration: qDur,
         isPlayoff: false,
         isSuperbOwl: false,
+        isUserHome: isHome,
+        isNeutralSite: false,
         difficulty: settings.difficulty || 'easy',
         weather: settings.weather || { mode: 'off', mph: 0 },
         userOffMod,
@@ -1542,14 +1574,18 @@
       this.rootEl.innerHTML = `
         <div class="season-topbar">
           <div>
-            <div class="season-kicker">ASYNC SAME-GAME MULTIPLAYER</div>
-            <h2 class="season-heading">ONLINE 1v1 MATCHES</h2>
+            <div class="season-kicker">ONLINE MULTIPLAYER HUB</div>
+            <h2 class="season-heading">ONLINE</h2>
           </div>
           <div class="online-top-actions">
             <button class="online-profile-pill" data-om-action="toggle-profile-edit" title="Rename online user">👤 ${escapeHtml(curName)} ✎</button>
             <button class="hud-btn" data-om-action="refresh-home">REFRESH</button>
             <button class="hud-btn" data-om-action="back-menu">MAIN MENU</button>
           </div>
+        </div>
+        <div class="online-hub-switcher" role="tablist" aria-label="Online Mode">
+          <button type="button" class="online-hub-tab active" role="tab" aria-selected="true">⚡ 1V1 MATCHES</button>
+          <button type="button" class="online-hub-tab" data-om-action="switch-leagues" role="tab" aria-selected="false">🌐 SHARED LEAGUES</button>
         </div>
         ${profileEditorHtml}
         ${this._bannerHtml()}
@@ -1577,7 +1613,13 @@
         btn.addEventListener('click', () => {
           const act = btn.dataset.omAction;
           if (act === 'back-menu') this.closeToMenu();
-          else if (act === 'refresh-home') this.open(this.onReturnCallback);
+          else if (act === 'switch-leagues') {
+            this._stopTimers();
+            const seasonUi = global.QBSeasonUI || global.qbSeasonUI;
+            if (seasonUi && typeof seasonUi.openOnlineLeagues === 'function') {
+              seasonUi.openOnlineLeagues();
+            }
+          } else if (act === 'refresh-home') this.open(this.onReturnCallback);
           else if (act === 'toggle-profile-edit') {
             this.editingProfile = !this.editingProfile;
             this.render();
