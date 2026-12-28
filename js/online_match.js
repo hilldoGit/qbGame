@@ -402,7 +402,12 @@
 
         const qMin = (league.settings && league.settings.quarterLengthMin) || 10;
         const qDur = qMin * 60;
-        const rosters = (league.league_state && league.league_state.rosters) || {};
+        const baseRosters = (league.league_state && league.league_state.rosters) || {};
+        const hcps = (league.league_state && league.league_state.handicaps) || {};
+        const rosters =
+          this.Engine && typeof this.Engine.applyLeagueHandicaps === 'function'
+            ? this.Engine.applyLeagueHandicaps(baseRosters, hcps)
+            : baseRosters;
         const initState = {
           quarter: 1,
           quarterDuration: qDur,
@@ -1125,6 +1130,80 @@
           // Sync linked Online League H2H game back to league_games (both live and final!)
           if (m.league_game_id) {
             if (isFinal) {
+              const isPassAtt = (t) =>
+                t === 'COMPLETE' ||
+                t === 'INCOMPLETE' ||
+                t === 'INTERCEPTION' ||
+                t === 'KNOCKDOWN' ||
+                t === 'LASER_DESTROYED';
+              const buildSideBox = (myTurns, mySt, oppTurns, oppSt, oppPts) => {
+                const turns = Array.isArray(myTurns) ? myTurns : [];
+                const oTurns = Array.isArray(oppTurns) ? oppTurns : [];
+                const st = mySt && typeof mySt === 'object' ? mySt : {};
+                const oSt = oppSt && typeof oppSt === 'object' ? oppSt : {};
+                const passAttempts = turns.filter((t) => isPassAtt(t.type));
+                const completions = passAttempts.filter((t) => t.type === 'COMPLETE');
+                const ints = turns.filter((t) => t.type === 'INTERCEPTION').length;
+                const fumbles = turns.filter((t) => t.type === 'FUMBLE');
+                const qbFumbles = fumbles.filter((t) => t.isScramble).length;
+                const rbFumbles = fumbles.length - qbFumbles;
+
+                const oppInts = oTurns.filter((t) => t.type === 'INTERCEPTION').length;
+                const oppFumbles = oTurns.filter((t) => t.type === 'FUMBLE').length;
+                const oppSacks = oTurns.filter((t) => t.type === 'SACK').length;
+                const oppRushYds =
+                  oSt.playerRushYards != null
+                    ? oSt.playerRushYards
+                    : (oSt.playerQbRushYards || 0) + (oSt.playerRbYards || 0);
+                const oppTotalYds = (oSt.playerPassYards || 0) + oppRushYds;
+
+                return {
+                  qbComp: completions.length,
+                  qbAtt: passAttempts.length,
+                  qbPassYards: st.playerPassYards || 0,
+                  qbPassTds: st.playerPassTds || 0,
+                  qbInts: ints,
+                  qbRushAtt: st.playerQbRushAtt || 0,
+                  qbRushYards: st.playerQbRushYards || 0,
+                  qbRushTds: st.playerQbRushTds || 0,
+                  qbFumbles,
+                  rbAtt: st.playerRbAtt || 0,
+                  rbYards: st.playerRbYards || 0,
+                  rbTds: st.playerRbTds || 0,
+                  rbFumbles,
+                  recCatches: completions.length,
+                  recYards: st.playerPassYards || 0,
+                  recYac: st.playerRecYac || 0,
+                  recTds: st.playerPassTds || 0,
+                  recFumbles: 0,
+                  defTurnovers: oppInts + oppFumbles,
+                  defYardsAllowed: oppTotalYds,
+                  defPointsAllowed: oppPts || 0,
+                  defSacks: oppSacks,
+                  fgMade: st.playerFgMade || 0,
+                  fgAtt: st.playerFgAtt || 0,
+                  patMade: st.playerPatMade || 0,
+                  patAtt: st.playerPatAtt || 0,
+                  punts: st.playerPunts || 0,
+                  puntYards: st.playerPuntYards || 0,
+                };
+              };
+
+              const homeBox = buildSideBox(
+                nextGs.homeTurnScores,
+                nextGs.homeStats,
+                nextGs.awayTurnScores,
+                nextGs.awayStats,
+                awayScore
+              );
+              const awayBox = buildSideBox(
+                nextGs.awayTurnScores,
+                nextGs.awayStats,
+                nextGs.homeTurnScores,
+                nextGs.homeStats,
+                homeScore
+              );
+
               await client
                 .from('league_games')
                 .update({
@@ -1133,6 +1212,10 @@
                   status: 'final',
                   home_submitted_by: m.home_user_id,
                   away_submitted_by: m.away_user_id,
+                  box_score: {
+                    home: homeBox,
+                    away: awayBox,
+                  },
                 })
                 .eq('id', m.league_game_id);
             } else {

@@ -9003,6 +9003,8 @@
         const possMsg =
           nextPossession && nextPossession.team === 'cpu'
             ? `${nextPossession.reason || `CPU takes over at ${formatYardLine(nextPossession.startYard)}`}.`
+            : nextPossession && nextPossession.team === 'player'
+            ? `${nextPossession.reason || `You take over 1st & 10 at ${formatYardLine(nextPossession.startYard)}`}.`
             : nextPossession && nextPossession.team === 'safety_punt'
             ? 'You must free-kick punt from OWN 20 after the safety.'
             : `You keep possession at ${formatYardLine(this.state.yardLine)}.`;
@@ -9018,6 +9020,8 @@
                 this._hideDecisionModal();
                 if (nextPossession && nextPossession.team === 'cpu') {
                   this._startCpuDrive(nextPossession.startYard);
+                } else if (nextPossession && nextPossession.team === 'player') {
+                  this._startPlayerFullDrive(nextPossession.startYard);
                 } else if (nextPossession && nextPossession.team === 'safety_punt') {
                   this._triggerFullPunt(20);
                 } else {
@@ -9651,7 +9655,15 @@
       }
 
       if (sim.halfEnded || sim.gameEnded || f.clockSec <= 0) {
-        this._handleFullQuarterExpired();
+        if (!sim.halfEnded && !sim.gameEnded && (f.quarter === 1 || f.quarter === 3)) {
+          this._handleFullQuarterExpired({
+            team: 'player',
+            startYard: sim.playerStartYard,
+            reason: `You take over 1st & 10 at ${formatYardLine(sim.playerStartYard)}`,
+          });
+        } else {
+          this._handleFullQuarterExpired();
+        }
         return;
       }
 

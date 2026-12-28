@@ -857,7 +857,7 @@
       const isUserHome = game.home_team_id === myMem.team_id;
       const oppId = isUserHome ? game.away_team_id : game.home_team_id;
       const homeTeam = this.League.getTeam(game.home_team_id);
-      const rosters = (lg.league_state && lg.league_state.rosters) || {};
+      const rosters = this._getEffectiveRosters(lg);
       const settings = lg.settings || {};
 
       const userOffMod =
@@ -1178,7 +1178,7 @@
 
       try {
         const client = this.Supa.getClient();
-        const rosters = (lg.league_state && lg.league_state.rosters) || {};
+        const rosters = this._getEffectiveRosters(lg);
         const qMin = (lg.settings && lg.settings.quarterLengthMin) || 10;
         const wkGames = this.games.filter(
           (g) => g.week === lg.current_week && g.status !== 'final'
@@ -1932,6 +1932,7 @@
         { id: 'schedule', label: 'SCHEDULE' },
         { id: 'standings', label: 'STANDINGS' },
         { id: 'stats', label: 'STATS' },
+        { id: 'handicaps', label: 'HANDICAPS' },
       ]
         .map(
           (t) =>
@@ -1946,6 +1947,8 @@
         tabBody = this._renderHubStandings(lg, standings);
       } else if (this.hubTab === 'stats') {
         tabBody = this._renderHubStats(lg, myMem);
+      } else if (this.hubTab === 'handicaps') {
+        tabBody = this._renderHubHandicaps(lg, myMem, isCommish);
       } else {
         tabBody = this._renderHubSchedule(lg);
       }
@@ -2010,9 +2013,164 @@
             this._openLookIn(btn.dataset.gameId);
           } else if (act === 'advance-week') {
             this._handleAdvanceWeek();
+          } else if (act === 'hcp-inc') {
+            this._adjustTeamHandicap(btn.dataset.teamId, 1);
+          } else if (act === 'hcp-dec') {
+            this._adjustTeamHandicap(btn.dataset.teamId, -1);
+          } else if (act === 'hcp-reset-all') {
+            this._resetAllHandicaps();
           }
         });
       });
+    }
+
+    _getHandicaps(lg) {
+      return (lg && lg.league_state && lg.league_state.handicaps) || {};
+    }
+
+    _getEffectiveRosters(lg) {
+      const base = (lg && lg.league_state && lg.league_state.rosters) || {};
+      const hcps = this._getHandicaps(lg);
+      if (this.Engine && typeof this.Engine.applyLeagueHandicaps === 'function') {
+        return this.Engine.applyLeagueHandicaps(base, hcps);
+      }
+      return base;
+    }
+
+    _formatHandicapPill(hcp) {
+      const val = Math.round(Number(hcp) || 0);
+      if (val === 0) return '';
+      const cls = val > 0 ? 'pos' : 'neg';
+      return `<span class="handicap-pill ${cls}">HCP ${val > 0 ? `+${val}` : val}</span>`;
+    }
+
+    async _adjustTeamHandicap(teamId, delta) {
+      const lg = this.activeLeague;
+      if (!lg || lg.commissioner_id !== this.userId || !teamId) return;
+
+      const curState = lg.league_state && typeof lg.league_state === 'object' ? lg.league_state : {};
+      const curHcps = { ...(curState.handicaps || {}) };
+      const prev = Math.round(Number(curHcps[teamId]) || 0);
+      const next = Math.max(-5, Math.min(5, prev + delta));
+      if (next === prev) return;
+      if (next === 0) {
+        delete curHcps[teamId];
+      } else {
+        curHcps[teamId] = next;
+      }
+
+      const nextLeagueState = { ...curState, handicaps: curHcps };
+      lg.league_state = nextLeagueState;
+      this.errorMsg = null;
+      this.statusMsg = null;
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const { error } = await client
+          .from('leagues')
+          .update({ league_state: nextLeagueState })
+          .eq('id', lg.id);
+        if (error) throw error;
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+        this.render();
+      }
+    }
+
+    async _resetAllHandicaps() {
+      const lg = this.activeLeague;
+      if (!lg || lg.commissioner_id !== this.userId) return;
+
+      const curState = lg.league_state && typeof lg.league_state === 'object' ? lg.league_state : {};
+      const nextLeagueState = { ...curState, handicaps: {} };
+      lg.league_state = nextLeagueState;
+      this.errorMsg = null;
+      this.statusMsg = 'All team handicaps reset to 0.';
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const { error } = await client
+          .from('leagues')
+          .update({ league_state: nextLeagueState })
+          .eq('id', lg.id);
+        if (error) throw error;
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+        this.render();
+      }
+    }
+
+    _renderHubHandicaps(lg, myMem, isCommish) {
+      const baseRosters = (lg.league_state && lg.league_state.rosters) || {};
+      const hcps = this._getHandicaps(lg);
+      const effRosters = this._getEffectiveRosters(lg);
+      const anyActive = Object.values(hcps).some((v) => Math.round(Number(v) || 0) !== 0);
+
+      // Sort human-controlled teams first, then alphabetical by city/name
+      const teams = this.League.TEAMS.slice().sort((a, b) => {
+        const aOwn = this._memberByTeam(a.id) ? 1 : 0;
+        const bOwn = this._memberByTeam(b.id) ? 1 : 0;
+        if (bOwn !== aOwn) return bOwn - aOwn;
+        return a.fullName.localeCompare(b.fullName);
+      });
+
+      const rowsHtml = teams
+        .map((t) => {
+          const owner = this._memberByTeam(t.id);
+          const isMe = myMem && t.id === myMem.team_id;
+          const hcp = Math.round(Number(hcps[t.id]) || 0);
+          const baseOvr = baseRosters[t.id] ? this.Engine.computeTeamOverall(baseRosters[t.id]) : 75;
+          const effOvr = effRosters[t.id] ? this.Engine.computeTeamOverall(effRosters[t.id]) : baseOvr;
+          const hcpLabel = hcp > 0 ? `+${hcp}` : String(hcp);
+          const hcpCls = hcp > 0 ? 'pos' : hcp < 0 ? 'neg' : 'zero';
+          const ovrText = hcp !== 0 ? `${baseOvr} → <strong>${effOvr}</strong>` : `<strong>${baseOvr}</strong>`;
+
+          const ctrlHtml = isCommish
+            ? `
+              <div class="handicap-ctrl-group">
+                <button type="button" class="hud-btn handicap-ctrl-btn" data-ol-action="hcp-dec" data-team-id="${t.id}" ${hcp <= -5 ? 'disabled' : ''}>−</button>
+                <span class="handicap-pill ${hcpCls}">${hcpLabel}</span>
+                <button type="button" class="hud-btn handicap-ctrl-btn" data-ol-action="hcp-inc" data-team-id="${t.id}" ${hcp >= 5 ? 'disabled' : ''}>+</button>
+              </div>
+            `
+            : `<span class="handicap-pill ${hcpCls}">${hcpLabel}</span>`;
+
+          return `
+            <div class="handicap-row ${isMe ? 'is-me' : ''}">
+              <div class="handicap-team">
+                ${this.League.getTeamLogoSvg(t.id, 28)}
+                <div>
+                  <div class="handicap-team-name">${escapeHtml(t.fullName)}</div>
+                  <div class="handicap-team-sub">${owner ? escapeHtml(owner.display_name) : 'CPU'} • OVR ${ovrText}</div>
+                </div>
+              </div>
+              <div class="handicap-right">${ctrlHtml}</div>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="handicap-panel">
+          <div class="handicap-header">
+            <div>
+              <div class="menu-label">LEAGUE HANDICAPS (-5 TO +5)</div>
+              <div class="handicap-desc">
+                Each <strong>+1</strong> boosts every position on a team by +1 rank (~+2.5 OVR); <strong>−1</strong> lowers every position by 1 rank.
+                ${isCommish ? 'Changes apply immediately to upcoming games.' : 'Visible to all players • Only the Commissioner can adjust.'}
+              </div>
+            </div>
+            ${
+              isCommish && anyActive
+                ? `<button type="button" class="hud-btn" data-ol-action="hcp-reset-all">RESET ALL</button>`
+                : ''
+            }
+          </div>
+          <div class="handicap-list">${rowsHtml}</div>
+        </div>
+      `;
     }
 
     _renderHubMatchup(lg, myMem, isCommish, standings) {
@@ -2031,11 +2189,14 @@
         const alreadySubmitted = isUserHome
           ? Boolean(myGame.home_submitted_by)
           : Boolean(myGame.away_submitted_by);
-        const rosters = (lg.league_state && lg.league_state.rosters) || {};
+        const hcps = this._getHandicaps(lg);
+        const rosters = this._getEffectiveRosters(lg);
         const awayRoster = rosters[awayTeam.id] || null;
         const homeRoster = rosters[homeTeam.id] || null;
         const homeOvr = homeRoster ? this.Engine.computeTeamOverall(homeRoster) : 75;
         const awayOvr = awayRoster ? this.Engine.computeTeamOverall(awayRoster) : 75;
+        const awayHcpPill = this._formatHandicapPill(hcps[awayTeam.id]);
+        const homeHcpPill = this._formatHandicapPill(hcps[homeTeam.id]);
         const weather = myGame.weather || { mode: 'off', mph: 0 };
         const weatherLabel =
           weather.label ||
@@ -2111,13 +2272,13 @@
               <div class="h2h-side ${awayTeam.id === myMem.team_id ? 'is-user' : ''}">
                 ${this.League.getTeamLogoSvg(awayTeam.id, 62)}
                 <div class="h2h-team-name">${escapeHtml(awayTeam.fullName)}</div>
-                <div class="h2h-team-sub">AWAY • ${formatRecord(standings[awayTeam.id])} • OVR ${awayOvr} • ${awayOwner ? escapeHtml(awayOwner.display_name) : 'CPU'}</div>
+                <div class="h2h-team-sub">AWAY • ${formatRecord(standings[awayTeam.id])} • OVR ${awayOvr} ${awayHcpPill} • ${awayOwner ? escapeHtml(awayOwner.display_name) : 'CPU'}</div>
               </div>
               <div class="h2h-vs">AT</div>
               <div class="h2h-side ${homeTeam.id === myMem.team_id ? 'is-user' : ''}">
                 ${this.League.getTeamLogoSvg(homeTeam.id, 62)}
                 <div class="h2h-team-name">${escapeHtml(homeTeam.fullName)}</div>
-                <div class="h2h-team-sub">HOME • ${formatRecord(standings[homeTeam.id])} • OVR ${homeOvr} • ${homeOwner ? escapeHtml(homeOwner.display_name) : 'CPU'}</div>
+                <div class="h2h-team-sub">HOME • ${formatRecord(standings[homeTeam.id])} • OVR ${homeOvr} ${homeHcpPill} • ${homeOwner ? escapeHtml(homeOwner.display_name) : 'CPU'}</div>
               </div>
             </div>
 

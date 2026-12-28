@@ -55,6 +55,35 @@
     return 'D';
   }
 
+  function applyTeamHandicap(roster, handicap = 0) {
+    if (!roster || typeof roster !== 'object') return roster;
+    const hcp = Math.max(-5, Math.min(5, Math.round(Number(handicap) || 0)));
+    if (hcp === 0) return roster;
+    const out = {};
+    for (const p of POSITIONS) {
+      const entry = roster[p.id];
+      if (!entry) continue;
+      const baseRank = Number(entry.rank) || 8.5;
+      const adjRank = clamp(Math.round(baseRank - hcp), 1, 16);
+      out[p.id] = {
+        ...entry,
+        rank: adjRank,
+        grade: rankToGrade(adjRank),
+      };
+    }
+    return out;
+  }
+
+  function applyLeagueHandicaps(rosters, handicaps = {}) {
+    if (!rosters || typeof rosters !== 'object') return {};
+    const hMap = handicaps && typeof handicaps === 'object' ? handicaps : {};
+    const out = {};
+    for (const teamId of Object.keys(rosters)) {
+      out[teamId] = applyTeamHandicap(rosters[teamId], hMap[teamId] || 0);
+    }
+    return out;
+  }
+
   function computeTeamOverall(roster) {
     if (!roster) return 75;
     let sum = 0;
@@ -1177,6 +1206,8 @@
     avgRankToDraftGrade,
     computeTeamOverall,
     computeSideOverall,
+    applyTeamHandicap,
+    applyLeagueHandicaps,
     createDraftState,
     getAllowedPositionsForPick,
     makeDraftPick,
