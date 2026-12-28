@@ -1975,6 +1975,7 @@
       this.rootEl.querySelectorAll('[data-ol-tab]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.hubTab = btn.dataset.olTab;
+          this.selectedBoxScoreGameId = null;
           this.render();
         });
       });
@@ -1982,6 +1983,7 @@
       this.rootEl.querySelectorAll('[data-ol-week]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.scheduleWeek = Number(btn.dataset.olWeek) || 1;
+          this.selectedBoxScoreGameId = null;
           this.render();
         });
       });
@@ -2019,6 +2021,12 @@
             this._adjustTeamHandicap(btn.dataset.teamId, -1);
           } else if (act === 'hcp-reset-all') {
             this._resetAllHandicaps();
+          } else if (act === 'view-boxscore') {
+            this.selectedBoxScoreGameId = btn.dataset.gameId || null;
+            this.render();
+          } else if (act === 'close-boxscore') {
+            this.selectedBoxScoreGameId = null;
+            this.render();
           }
         });
       });
@@ -2671,7 +2679,113 @@
       return `<div class="online-standings-grid">${confHtml}</div>`;
     }
 
+    _renderGameBoxScore(lg, g) {
+      const away = this.League.getTeam(g.away_team_id);
+      const home = this.League.getTeam(g.home_team_id);
+      const awayOwner = this._memberByTeam(away.id);
+      const homeOwner = this._memberByTeam(home.id);
+      const aBox = (g.box_score && g.box_score.away) || null;
+      const hBox = (g.box_score && g.box_score.home) || null;
+      const hasStats =
+        (aBox && Object.keys(aBox).length > 0) || (hBox && Object.keys(hBox).length > 0);
+
+      const val = (box, key) => (box && Number.isFinite(Number(box[key])) ? Number(box[key]) : 0);
+      const fmtCompAtt = (box) => {
+        const c = val(box, 'qbComp');
+        const a = val(box, 'qbAtt');
+        const pct = a > 0 ? Math.round((c / a) * 100) : 0;
+        return `${c}/${a} (${pct}%)`;
+      };
+      const fmtKick = (box, mKey, aKey) => `${val(box, mKey)}/${val(box, aKey)}`;
+      const fmtPunt = (box) => {
+        const n = val(box, 'punts');
+        if (n <= 0) return '0';
+        const avg = (val(box, 'puntYards') / n).toFixed(1);
+        return `${n} (${avg} avg)`;
+      };
+
+      const aTotalYds =
+        val(aBox, 'qbPassYards') + val(aBox, 'rbYards') + val(aBox, 'qbRushYards');
+      const hTotalYds =
+        val(hBox, 'qbPassYards') + val(hBox, 'rbYards') + val(hBox, 'qbRushYards');
+      const aTurnovers = val(aBox, 'qbInts') + val(aBox, 'qbFumbles') + val(aBox, 'rbFumbles');
+      const hTurnovers = val(hBox, 'qbInts') + val(hBox, 'qbFumbles') + val(hBox, 'rbFumbles');
+
+      const rows = [
+        ['TOTAL YARDS', aTotalYds, hTotalYds],
+        ['PASS COMP / ATT', fmtCompAtt(aBox), fmtCompAtt(hBox)],
+        ['PASS YARDS', val(aBox, 'qbPassYards'), val(hBox, 'qbPassYards')],
+        ['PASS TDS / INTS', `${val(aBox, 'qbPassTds')} / ${val(aBox, 'qbInts')}`, `${val(hBox, 'qbPassTds')} / ${val(hBox, 'qbInts')}`],
+        ['RB RUSH (ATT / YDS / TD)', `${val(aBox, 'rbAtt')} / ${val(aBox, 'rbYards')} / ${val(aBox, 'rbTds')}`, `${val(hBox, 'rbAtt')} / ${val(hBox, 'rbYards')} / ${val(hBox, 'rbTds')}`],
+        ['QB RUSH (ATT / YDS / TD)', `${val(aBox, 'qbRushAtt')} / ${val(aBox, 'qbRushYards')} / ${val(aBox, 'qbRushTds')}`, `${val(hBox, 'qbRushAtt')} / ${val(hBox, 'qbRushYards')} / ${val(hBox, 'qbRushTds')}`],
+        ['YARDS AFTER CATCH', val(aBox, 'recYac'), val(hBox, 'recYac')],
+        ['TURNOVERS LOST', aTurnovers, hTurnovers],
+        ['DEF SACKS', val(aBox, 'defSacks'), val(hBox, 'defSacks')],
+        ['FIELD GOALS', fmtKick(aBox, 'fgMade', 'fgAtt'), fmtKick(hBox, 'fgMade', 'fgAtt')],
+        ['EXTRA POINTS', fmtKick(aBox, 'patMade', 'patAtt'), fmtKick(hBox, 'patMade', 'patAtt')],
+        ['PUNTS', fmtPunt(aBox), fmtPunt(hBox)],
+      ];
+
+      const tableHtml = hasStats
+        ? `
+          <div class="online-boxscore-table">
+            ${rows
+              .map(
+                ([label, av, hv]) => `
+                  <div class="online-boxscore-row">
+                    <span class="online-boxscore-val left">${av}</span>
+                    <span class="online-boxscore-lbl">${label}</span>
+                    <span class="online-boxscore-val right">${hv}</span>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        `
+        : `<div class="season-slot-empty">Detailed box score wasn't recorded for this older H2H game. All newly completed games save full stats.</div>`;
+
+      const awayWon = (g.away_score ?? 0) > (g.home_score ?? 0);
+      const homeWon = (g.home_score ?? 0) > (g.away_score ?? 0);
+
+      return `
+        <div class="online-boxscore-card">
+          <div class="online-boxscore-top">
+            <span class="menu-label">WEEK ${g.week} BOX SCORE ${g.is_h2h ? '• H2H' : ''}</span>
+            <button type="button" class="hud-btn" data-ol-action="close-boxscore">← BACK TO WEEK ${g.week}</button>
+          </div>
+          <div class="online-boxscore-header">
+            <div class="online-boxscore-team ${awayWon ? 'winner' : ''}">
+              ${this.League.getTeamLogoSvg(away.id, 38)}
+              <div>
+                <div class="online-boxscore-tname">${escapeHtml(away.fullName)}</div>
+                <div class="online-boxscore-owner">${awayOwner ? escapeHtml(awayOwner.display_name) : 'CPU'} • AWAY</div>
+              </div>
+              <div class="online-boxscore-score">${g.away_score ?? 0}</div>
+            </div>
+            <div class="online-boxscore-vs">FINAL</div>
+            <div class="online-boxscore-team right ${homeWon ? 'winner' : ''}">
+              <div class="online-boxscore-score">${g.home_score ?? 0}</div>
+              <div>
+                <div class="online-boxscore-tname">${escapeHtml(home.fullName)}</div>
+                <div class="online-boxscore-owner">${homeOwner ? escapeHtml(homeOwner.display_name) : 'CPU'} • HOME</div>
+              </div>
+              ${this.League.getTeamLogoSvg(home.id, 38)}
+            </div>
+          </div>
+          ${tableHtml}
+        </div>
+      `;
+    }
+
     _renderHubSchedule(lg) {
+      if (this.selectedBoxScoreGameId) {
+        const selected = this.games.find((x) => String(x.id) === String(this.selectedBoxScoreGameId));
+        if (selected) {
+          return this._renderGameBoxScore(lg, selected);
+        }
+        this.selectedBoxScoreGameId = null;
+      }
+
       const wk = this.scheduleWeek || lg.current_week || 1;
       const weekBtns = Array.from({ length: 16 }, (_, i) => {
         const w = i + 1;
@@ -2685,16 +2799,19 @@
           const home = this.League.getTeam(g.home_team_id);
           const awayOwner = this._memberByTeam(away.id);
           const homeOwner = this._memberByTeam(home.id);
-          const scoreTxt =
-            g.status === 'final'
-              ? `${g.away_score} – ${g.home_score}`
-              : g.status === 'in_progress'
-              ? g.away_score != null && g.home_score != null
-                ? `LIVE ${g.away_score} – ${g.home_score}`
-                : 'IN PROGRESS'
-              : 'SCHEDULED';
+          const isFinal = g.status === 'final';
+          const scoreTxt = isFinal
+            ? `${g.away_score} – ${g.home_score}`
+            : g.status === 'in_progress'
+            ? g.away_score != null && g.home_score != null
+              ? `LIVE ${g.away_score} – ${g.home_score}`
+              : 'IN PROGRESS'
+            : 'SCHEDULED';
+          const clickAttrs = isFinal
+            ? `data-ol-action="view-boxscore" data-game-id="${g.id}" role="button" tabindex="0"`
+            : '';
           return `
-            <div class="online-sched-card ${g.is_h2h ? 'h2h' : ''}">
+            <div class="online-sched-card ${g.is_h2h ? 'h2h' : ''} ${isFinal ? 'clickable' : ''}" ${clickAttrs}>
               <div class="online-sched-team">
                 ${this.League.getTeamLogoSvg(away.id, 24)}
                 <span>${away.abbr}${awayOwner ? ` (${escapeHtml(awayOwner.display_name)})` : ''}</span>
@@ -2702,6 +2819,7 @@
               <div class="online-sched-mid">
                 <span class="online-sched-score">${scoreTxt}</span>
                 ${g.is_h2h ? '<span class="online-h2h-tag">H2H</span>' : ''}
+                ${isFinal ? '<span class="online-sched-stats-hint">STATS ▸</span>' : ''}
               </div>
               <div class="online-sched-team right">
                 <span>${home.abbr}${homeOwner ? ` (${escapeHtml(homeOwner.display_name)})` : ''}</span>

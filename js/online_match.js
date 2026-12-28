@@ -965,6 +965,9 @@
         midfieldAbbr: homeTeam.abbr,
       };
 
+      let pendingSyncPromise = Promise.resolve();
+      let possessionEnding = false;
+
       const syncPlayToSupabase = (lastPlay, liveSnap) => {
         playNum += 1;
         const offenseName = isHome ? m.home_name : m.away_name;
@@ -1031,16 +1034,25 @@
           [myRunHistKey]: latestRunHist,
         };
 
+        // On a punt, possession hands off immediately in the same tick; skip the mid-drive
+        // write so it can never race and overwrite possession back to this side on 4th down.
+        if (possessionEnding || lastPlay.type === 'PUNT') {
+          return;
+        }
+
         const client = this.Supa.getClient();
-        client
-          .from('online_matches')
-          .update({
-            game_state: nextGs,
-            last_play: enrichedLastPlay,
-            drive_summary: currentDriveLog,
+        pendingSyncPromise = pendingSyncPromise
+          .then(async () => {
+            if (possessionEnding) return;
+            await client
+              .from('online_matches')
+              .update({
+                game_state: nextGs,
+                last_play: enrichedLastPlay,
+                drive_summary: currentDriveLog,
+              })
+              .eq('id', m.id);
           })
-          .eq('id', m.id)
-          .then(() => {})
           .catch(() => {});
 
         // Keep linked Online League game row synced live for Look-In & League Progress
@@ -1073,6 +1085,7 @@
       };
 
       const finishPossession = async ({ nextStartYard, snapshot, forceFinal = false }) => {
+        possessionEnding = true;
         if (this.overlayEl) this.overlayEl.classList.remove('hidden');
         const menuEl = document.getElementById('menu-overlay');
         if (menuEl) menuEl.classList.add('hidden');
@@ -1083,6 +1096,8 @@
         this.render();
 
         try {
+          // Wait for any in-flight mid-drive play sync to finish BEFORE writing the possession change
+          await pendingSyncPromise;
           const nextPoss = isHome ? 'away' : 'home';
           const homeScore = isHome ? snapshot.playerScore : snapshot.cpuScore;
           const awayScore = isHome ? snapshot.cpuScore : snapshot.playerScore;

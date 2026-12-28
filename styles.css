@@ -5947,3 +5947,150 @@ button.play-options-summary:hover {
   color: rgba(255, 255, 255, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
+
+/* =========================================================================
+   Online League Clickable Schedule & Game Box Score
+   ========================================================================= */
+.online-sched-card.clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.online-sched-card.clickable:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.online-sched-stats-hint {
+  display: block;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #38bdf8;
+  margin-top: 2px;
+}
+
+.online-boxscore-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.online-boxscore-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.online-boxscore-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.online-boxscore-team {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.online-boxscore-team.right {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.online-boxscore-tname {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.online-boxscore-owner {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.online-boxscore-score {
+  font-size: 24px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.72);
+  margin-left: auto;
+}
+
+.online-boxscore-team.right .online-boxscore-score {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.online-boxscore-team.winner .online-boxscore-score {
+  color: #4ade80;
+}
+
+.online-boxscore-vs {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: center;
+}
+
+.online-boxscore-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.online-boxscore-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 12px;
+}
+
+.online-boxscore-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.6);
+  text-align: center;
+}
+
+.online-boxscore-val {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.online-boxscore-val.left {
+  text-align: left;
+}
+
+.online-boxscore-val.right {
+  text-align: right;
+}
+
+@media (max-width: 560px) {
+  .online-boxscore-header {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .online-boxscore-team.right {
+    flex-direction: row-reverse;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .online-boxscore-team.right .online-boxscore-score {
+    margin-left: auto;
+    margin-right: 0;
+  }
+}
