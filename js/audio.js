@@ -21,6 +21,8 @@
       this._ambientHiFilter = null;
       this._ambientLfo = null;
       this._ambientLevel = 0;
+      this._stopGen = 0;
+      this._activeCrowdSources = new Set();
       try {
         this.muted = global.localStorage.getItem('qbGame.sfxMuted') === 'true';
         this.announcerMuted = global.localStorage.getItem('qbGame.announcerMuted') === 'true';
@@ -170,11 +172,50 @@
       return this.ctx;
     }
 
+    _trackCrowdSource(node) {
+      if (!node) return;
+      this._activeCrowdSources.add(node);
+      const prevOnEnded = node.onended;
+      node.onended = () => {
+        this._activeCrowdSources.delete(node);
+        if (typeof prevOnEnded === 'function') prevOnEnded();
+      };
+    }
+
+    stopCrowdEffects() {
+      this.stopAmbientCrowd(true);
+      if (this._activeCrowdSources && this._activeCrowdSources.size > 0) {
+        const sources = Array.from(this._activeCrowdSources);
+        this._activeCrowdSources.clear();
+        for (const src of sources) {
+          try { src.stop(); } catch (_e) {}
+          try { src.disconnect(); } catch (_e) {}
+        }
+      }
+      if (this._crowdBus) {
+        const oldBus = this._crowdBus;
+        this._crowdBus = null;
+        try {
+          if (this.ctx) {
+            const now = this.ctx.currentTime;
+            oldBus.gain.cancelScheduledValues(now);
+            oldBus.gain.setValueAtTime(0.0001, now);
+          }
+          oldBus.disconnect();
+        } catch (_e) {}
+      }
+    }
+
+    stopAll() {
+      this._stopGen += 1;
+      this.stopAnnouncer();
+      this.stopCrowdEffects();
+    }
+
     toggleMute() {
       this.muted = !this.muted;
       if (this.muted) {
-        this.stopAnnouncer();
-        this.stopAmbientCrowd();
+        this.stopAll();
       }
       try {
         global.localStorage.setItem('qbGame.sfxMuted', this.muted ? 'true' : 'false');
@@ -207,7 +248,7 @@
     setCrowdMuted(muted) {
       this.crowdMuted = Boolean(muted);
       if (this.crowdMuted) {
-        this.stopAmbientCrowd();
+        this.stopCrowdEffects();
       }
       try {
         global.localStorage.setItem('qbGame.crowdMuted', this.crowdMuted ? 'true' : 'false');
@@ -1033,6 +1074,7 @@
 
       src.connect(gain);
       gain.connect(crowdBus);
+      this._trackCrowdSource(src);
       src.start(now, offset, clipDur + 0.05);
       return true;
     }
@@ -1074,6 +1116,7 @@
       lowBp.frequency.exponentialRampToValueAtTime(360, now + cfg.holdTo);
       lowSrc.connect(lowBp);
       lowBp.connect(master);
+      this._trackCrowdSource(lowSrc);
       lowSrc.start(now);
       lowSrc.stop(now + cfg.dur + 0.03);
 
@@ -1087,6 +1130,7 @@
       midBp.frequency.exponentialRampToValueAtTime(1250, now + cfg.peakAt + 0.3);
       midSrc.connect(midBp);
       midBp.connect(master);
+      this._trackCrowdSource(midSrc);
       midSrc.start(now);
       midSrc.stop(now + cfg.dur + 0.03);
 
@@ -1142,6 +1186,7 @@
       nBp.frequency.exponentialRampToValueAtTime(240, now + cfg.dur);
       nSrc.connect(nBp);
       nBp.connect(noiseMaster);
+      this._trackCrowdSource(nSrc);
       nSrc.start(now);
       nSrc.stop(now + cfg.dur + 0.03);
     }
@@ -1209,7 +1254,7 @@
       }
     }
 
-    stopAmbientCrowd() {
+    stopAmbientCrowd(immediate = false) {
       this._ambientLevel = 0;
       if (!this._ambientNode) return;
       const src = this._ambientNode;
@@ -1220,16 +1265,28 @@
       this._ambientHiFilter = null;
       this._ambientLfo = null;
       try {
-        if (this.ctx && gain) {
+        if (lfo) {
+          try { lfo.disconnect(); } catch (_e) {}
+          try { lfo.stop(); } catch (_e) {}
+        }
+        if (this.ctx && gain && !immediate) {
           const now = this.ctx.currentTime;
-          gain.gain.setTargetAtTime(0.0001, now, 0.08);
+          gain.gain.cancelScheduledValues(now);
+          gain.gain.setTargetAtTime(0.0001, now, 0.05);
           setTimeout(() => {
             try { src.stop(); } catch (_e) {}
-            try { if (lfo) lfo.stop(); } catch (_e) {}
-          }, 260);
+            try { src.disconnect(); } catch (_e) {}
+            try { gain.disconnect(); } catch (_e) {}
+          }, 180);
         } else {
-          src.stop();
-          if (lfo) lfo.stop();
+          if (this.ctx && gain) {
+            const now = this.ctx.currentTime;
+            gain.gain.cancelScheduledValues(now);
+            gain.gain.setValueAtTime(0.0001, now);
+            try { gain.disconnect(); } catch (_e) {}
+          }
+          try { src.stop(); } catch (_e) {}
+          try { src.disconnect(); } catch (_e) {}
         }
       } catch (_e) {
         // Already stopped
@@ -1262,6 +1319,7 @@
         og.gain.setValueAtTime(g, startTime);
         osc.connect(og);
         og.connect(lp);
+        this._trackCrowdSource(osc);
         osc.start(startTime);
         osc.stop(startTime + duration + 0.03);
       });
@@ -1447,8 +1505,9 @@
       const ctx = this._ensureContext();
       if (!ctx) return;
 
+      const gen = this._stopGen;
       const playClip = (buf) => {
-        if (!buf || this.muted || this.announcerMuted) return;
+        if (!buf || this.muted || this.announcerMuted || gen !== this._stopGen) return;
         const c = this._ensureContext();
         if (!c) return;
         this._playPaBuffer(c, buf, emphatic);
@@ -1487,8 +1546,9 @@
       const suffix = emphatic ? 'home' : 'neutral';
       const clipName = `${eventType}_${suffix}`;
 
+      const gen = this._stopGen;
       const playClip = (buf) => {
-        if (!buf || this.muted || this.announcerMuted) return;
+        if (!buf || this.muted || this.announcerMuted || gen !== this._stopGen) return;
         const c = this._ensureContext();
         if (!c) return;
         this._playPaBuffer(c, buf, emphatic);
@@ -1535,8 +1595,9 @@
 
       this._playPaCue(emphatic, isTwoPt ? 4 : d);
 
+      const gen = this._stopGen;
       const playClip = (buf) => {
-        if (!buf || this.muted || this.announcerMuted) return;
+        if (!buf || this.muted || this.announcerMuted || gen !== this._stopGen) return;
         const c = this._ensureContext();
         if (!c) return;
         this._playPaBuffer(c, buf, emphatic);

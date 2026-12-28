@@ -111,13 +111,13 @@
       fgAccuracyBonus: 0.01,
     },
     hard: {
-      runMean: 4.85,
-      passCompProb: 0.69,
-      passMean: 9.5,
-      explosiveChance: 0.13,
-      turnoverChance: 0.016,
-      sackChance: 0.045,
-      fgAccuracyBonus: 0.04,
+      runMean: 4.45,
+      passCompProb: 0.655,
+      passMean: 8.75,
+      explosiveChance: 0.105,
+      turnoverChance: 0.021,
+      sackChance: 0.054,
+      fgAccuracyBonus: 0.02,
     },
   };
 

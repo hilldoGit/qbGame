@@ -1192,6 +1192,9 @@
     }
 
     _openSettings() {
+      if (this.audio && typeof this.audio.stopAll === 'function') {
+        this.audio.stopAll();
+      }
       if (this.settingsOverlayEl) {
         this.settingsOverlayEl.classList.remove('hidden');
       }
@@ -2041,11 +2044,15 @@
     }
 
     _showMenu() {
-      if (this.audio && typeof this.audio.stopAnnouncer === 'function') {
-        this.audio.stopAnnouncer();
-      }
-      if (this.audio && typeof this.audio.stopAmbientCrowd === 'function') {
-        this.audio.stopAmbientCrowd();
+      if (this.audio && typeof this.audio.stopAll === 'function') {
+        this.audio.stopAll();
+      } else {
+        if (this.audio && typeof this.audio.stopAnnouncer === 'function') {
+          this.audio.stopAnnouncer();
+        }
+        if (this.audio && typeof this.audio.stopAmbientCrowd === 'function') {
+          this.audio.stopAmbientCrowd();
+        }
       }
       const abortedSeason = this.state.seasonContext;
       if (abortedSeason && this.state.mode === 'full' && this.state.full && this.state.phase !== 'GAME_OVER') {
@@ -2460,11 +2467,15 @@
     _pauseGame() {
       if (this.state.phase === 'MENU' || this.state.phase === 'GAME_OVER') return;
       this.state.paused = true;
-      if (this.audio && typeof this.audio.stopAnnouncer === 'function') {
-        this.audio.stopAnnouncer();
-      }
-      if (this.audio && typeof this.audio.stopAmbientCrowd === 'function') {
-        this.audio.stopAmbientCrowd();
+      if (this.audio && typeof this.audio.stopAll === 'function') {
+        this.audio.stopAll();
+      } else {
+        if (this.audio && typeof this.audio.stopAnnouncer === 'function') {
+          this.audio.stopAnnouncer();
+        }
+        if (this.audio && typeof this.audio.stopAmbientCrowd === 'function') {
+          this.audio.stopAmbientCrowd();
+        }
       }
       this.state.throwCharge = null;
       this._renderPauseStats();
@@ -9137,6 +9148,9 @@
         const onlineCtx = this.state.seasonContext;
         if (onlineCtx && typeof onlineCtx.onPossessionEnd === 'function') {
           this._onlineHandoffInFlight = true;
+          if (this.audio && typeof this.audio.stopAll === 'function') {
+            this.audio.stopAll();
+          }
           const handoffSnap = this._buildFullGameSnapshot();
           this.state.seasonContext = null;
           this.state.seasonTheme = null;
@@ -9794,6 +9808,9 @@
           puntYards: 130,
         };
 
+        if (this.audio && typeof this.audio.stopAll === 'function') {
+          this.audio.stopAll();
+        }
         this.state.seasonContext = null;
         this.state.seasonTheme = null;
         this.state.phase = 'MENU';
