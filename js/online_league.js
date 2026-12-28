@@ -869,13 +869,23 @@
           ? this.Engine.computeMatchupModifiers(rosters[oppId], rosters[myMem.team_id])
           : null;
 
-      const theme = {
-        primary: homeTeam.primary,
-        secondary: homeTeam.secondary,
-        accent: homeTeam.accent,
-        endZoneLabel: homeTeam.name.toUpperCase(),
-        midfieldAbbr: homeTeam.abbr,
-      };
+      const isPlayoffGame = lg.status === 'playoffs' || game.week > 16;
+      const isSuperbOwl = isPlayoffGame && game.week === 20;
+      const theme = isSuperbOwl
+        ? {
+            primary: this.League.SUPERB_OWL_SITE.primary,
+            secondary: this.League.SUPERB_OWL_SITE.secondary,
+            accent: this.League.SUPERB_OWL_SITE.accent,
+            endZoneLabel: 'SUPERB OWL • SANTA FE',
+            midfieldAbbr: 'OWL',
+          }
+        : {
+            primary: homeTeam.primary,
+            secondary: homeTeam.secondary,
+            accent: homeTeam.accent,
+            endZoneLabel: homeTeam.name.toUpperCase(),
+            midfieldAbbr: homeTeam.abbr,
+          };
 
       this.overlayEl.classList.add('hidden');
 
@@ -912,10 +922,10 @@
 
       const ctx = {
         quarterDuration: (settings.quarterLengthMin || 10) * 60,
-        isPlayoff: false,
-        isSuperbOwl: false,
+        isPlayoff: isPlayoffGame,
+        isSuperbOwl,
         isUserHome,
-        isNeutralSite: false,
+        isNeutralSite: isSuperbOwl,
         difficulty: settings.difficulty || 'easy',
         weather: game.weather || { mode: 'off', mph: 0 },
         userOffMod,
@@ -1184,11 +1194,12 @@
           (g) => g.week === lg.current_week && g.status !== 'final'
         );
 
+        const isPlayoffRound = lg.status === 'playoffs' || lg.current_week > 16;
         for (const g of wkGames) {
           const sim = this.Engine.simulateCpuGame(g.home_team_id, g.away_team_id, rosters, {
             quarterLengthMin: qMin,
             weather: g.weather,
-            isPlayoff: false,
+            isPlayoff: isPlayoffRound,
           });
           // Preserve any half-submitted H2H score if commissioner forces advance
           const homeScore = g.home_submitted_by && g.home_score != null ? g.home_score : sim.homeScore;
@@ -1206,21 +1217,112 @@
             })
             .eq('id', g.id);
           if (error) throw error;
+          g.home_score = homeScore;
+          g.away_score = awayScore;
+          g.status = 'final';
         }
 
-        const isLastWeek = lg.current_week >= 16;
-        const { error: lgErr } = await client
-          .from('leagues')
-          .update({
-            current_week: isLastWeek ? 16 : lg.current_week + 1,
-            status: isLastWeek ? 'complete' : 'regular_season',
-          })
-          .eq('id', lg.id);
-        if (lgErr) throw lgErr;
+        const humanTeamIds = new Set(this.members.map((m) => m.team_id));
+        const insertPlayoffRoundGames = async (poGames, weekNum) => {
+          if (!poGames || poGames.length === 0) return;
+          const rows = poGames.map((pg) => ({
+            league_id: lg.id,
+            week: weekNum,
+            home_team_id: pg.home,
+            away_team_id: pg.away,
+            is_h2h: humanTeamIds.has(pg.home) && humanTeamIds.has(pg.away),
+            status: 'scheduled',
+            weather: pg.weather || { mode: 'off', mph: 0 },
+            box_score: {},
+          }));
+          const { error: insErr } = await client.from('league_games').insert(rows);
+          if (insErr) throw insErr;
+        };
 
-        this.statusMsg = isLastWeek
-          ? 'Regular season complete!'
-          : `Advanced to Week ${lg.current_week + 1}!`;
+        const curState = lg.league_state && typeof lg.league_state === 'object' ? lg.league_state : {};
+
+        if (!isPlayoffRound && lg.current_week < 16) {
+          const { error: lgErr } = await client
+            .from('leagues')
+            .update({
+              current_week: lg.current_week + 1,
+              status: 'regular_season',
+            })
+            .eq('id', lg.id);
+          if (lgErr) throw lgErr;
+          this.statusMsg = `Advanced to Week ${lg.current_week + 1}!`;
+        } else if (!isPlayoffRound && lg.current_week >= 16) {
+          // Regular season complete -> create 12-team playoffs & Week 17 Wild Card games!
+          const regSchedule = buildScheduleFromGames(this.games);
+          const po = this.Engine.createPlayoffs(regSchedule);
+          await insertPlayoffRoundGames(po.rounds[1], 17);
+          const nextState = { ...curState, playoffs: po };
+          const { error: lgErr } = await client
+            .from('leagues')
+            .update({
+              current_week: 17,
+              status: 'playoffs',
+              league_state: nextState,
+            })
+            .eq('id', lg.id);
+          if (lgErr) throw lgErr;
+          this.statusMsg = 'Playoffs have begun! Wild Card Round is live!';
+        } else {
+          // Advance playoff round (Weeks 17..20)
+          const po = curState.playoffs ? JSON.parse(JSON.stringify(curState.playoffs)) : null;
+          if (!po) {
+            const { error: lgErr } = await client
+              .from('leagues')
+              .update({ status: 'complete' })
+              .eq('id', lg.id);
+            if (lgErr) throw lgErr;
+            this.statusMsg = 'Season complete!';
+          } else {
+            const rNum = po.round || Math.max(1, lg.current_week - 16);
+            const roundDbGames = this.games.filter((g) => g.week === 16 + rNum);
+            const rGames = po.rounds[rNum] || [];
+            for (const pg of rGames) {
+              const dbG = roundDbGames.find(
+                (x) => x.home_team_id === pg.home && x.away_team_id === pg.away
+              );
+              if (dbG && dbG.status === 'final') {
+                pg.played = true;
+                pg.homeScore = dbG.home_score ?? 0;
+                pg.awayScore = dbG.away_score ?? 0;
+                const homeWon = pg.homeScore >= pg.awayScore;
+                pg.winner = homeWon ? pg.home : pg.away;
+                pg.winnerSeed = homeWon ? pg.homeSeed : pg.awaySeed;
+              }
+            }
+            this.Engine.advancePlayoffsIfRoundComplete(po);
+            const nextState = { ...curState, playoffs: po };
+            if (po.champion) {
+              const { error: lgErr } = await client
+                .from('leagues')
+                .update({
+                  status: 'complete',
+                  league_state: nextState,
+                })
+                .eq('id', lg.id);
+              if (lgErr) throw lgErr;
+              const champTeam = this.League.getTeam(po.champion);
+              this.statusMsg = `🏆 ${champTeam.fullName} win the Superb Owl!`;
+            } else {
+              const nextWeek = 16 + po.round;
+              await insertPlayoffRoundGames(po.rounds[po.round], nextWeek);
+              const { error: lgErr } = await client
+                .from('leagues')
+                .update({
+                  current_week: nextWeek,
+                  status: 'playoffs',
+                  league_state: nextState,
+                })
+                .eq('id', lg.id);
+              if (lgErr) throw lgErr;
+              this.statusMsg = `Advanced to ${this._playoffRoundName(po.round)}!`;
+            }
+          }
+        }
         await this._openLeague(lg.id);
       } catch (err) {
         this.errorMsg = this._friendlyError(err);
@@ -1925,12 +2027,15 @@
       const stageBadge =
         lg.status === 'complete'
           ? `SEASON ${lg.season_number || 1} COMPLETE`
+          : lg.status === 'playoffs'
+          ? `PLAYOFFS • ${this._playoffRoundName(Math.max(1, (lg.current_week || 17) - 16))}`
           : `SEASON ${lg.season_number || 1} • WEEK ${lg.current_week} OF 16`;
 
       const tabsHtml = [
         { id: 'matchup', label: 'NEXT GAME' },
         { id: 'schedule', label: 'SCHEDULE' },
         { id: 'standings', label: 'STANDINGS' },
+        { id: 'playoffs', label: 'PLAYOFFS' },
         { id: 'stats', label: 'STATS' },
         { id: 'handicaps', label: 'HANDICAPS' },
       ]
@@ -1945,6 +2050,8 @@
         tabBody = this._renderHubMatchup(lg, myMem, isCommish, standings);
       } else if (this.hubTab === 'standings') {
         tabBody = this._renderHubStandings(lg, standings);
+      } else if (this.hubTab === 'playoffs') {
+        tabBody = this._renderHubPlayoffs(lg, myMem);
       } else if (this.hubTab === 'stats') {
         tabBody = this._renderHubStats(lg, myMem);
       } else if (this.hubTab === 'handicaps') {
@@ -2030,6 +2137,153 @@
           }
         });
       });
+    }
+
+    _playoffRoundName(rNum) {
+      if (rNum === 1) return 'WILD CARD';
+      if (rNum === 2) return 'DIVISIONAL';
+      if (rNum === 3) return 'CONF CHAMPS';
+      if (rNum === 4) return 'SUPERB OWL';
+      return 'PLAYOFFS';
+    }
+
+    _renderHubPlayoffs(lg, myMem) {
+      const po = lg.league_state && lg.league_state.playoffs;
+
+      // Active or completed 12-team playoff bracket
+      if (po && po.rounds) {
+        const renderRound = (rNum, title) => {
+          const games = po.rounds[rNum] || [];
+          if (games.length === 0) {
+            return `<div class="po-round-col"><div class="menu-label">${title}</div><div class="po-tbd">TBD</div></div>`;
+          }
+          const roundDbGames = this.games.filter((g) => g.week === 16 + rNum);
+          const cards = games
+            .map((g) => {
+              const h = this.League.getTeam(g.home);
+              const a = this.League.getTeam(g.away);
+              const dbG = roundDbGames.find(
+                (x) => x.home_team_id === g.home && x.away_team_id === g.away
+              );
+              const played = g.played || (dbG && dbG.status === 'final');
+              const aScore = dbG && dbG.away_score != null ? dbG.away_score : g.awayScore;
+              const hScore = dbG && dbG.home_score != null ? dbG.home_score : g.homeScore;
+              const winner =
+                g.winner || (played && aScore != null && hScore != null ? (hScore >= aScore ? h.id : a.id) : null);
+              const isMe = myMem && (g.home === myMem.team_id || g.away === myMem.team_id);
+              return `
+                <div class="po-game-card ${isMe ? 'me' : ''} ${g.isSuperbOwl ? 'owl' : ''}">
+                  <div class="po-team-row ${winner === a.id ? 'win' : ''}">
+                    <span>#${g.awaySeed}</span>${this.League.getTeamLogoSvg(a.id, 20)}<span>${a.abbr}</span><strong>${played ? aScore : '-'}</strong>
+                  </div>
+                  <div class="po-team-row ${winner === h.id ? 'win' : ''}">
+                    <span>#${g.homeSeed}</span>${this.League.getTeamLogoSvg(h.id, 20)}<span>${h.abbr}</span><strong>${played ? hScore : '-'}</strong>
+                  </div>
+                </div>`;
+            })
+            .join('');
+          return `<div class="po-round-col"><div class="menu-label">${title}</div>${cards}</div>`;
+        };
+
+        const champBanner = po.champion
+          ? (() => {
+              const cTeam = this.League.getTeam(po.champion);
+              const cOwner = this._memberByTeam(cTeam.id);
+              return `
+                <div class="online-final-banner" style="margin-bottom:12px;">
+                  🏆 SUPERB OWL CHAMPION: ${escapeHtml(cTeam.fullName)}${cOwner ? ` (${escapeHtml(cOwner.display_name)})` : ''}
+                </div>`;
+            })()
+          : '';
+
+        return `
+          ${champBanner}
+          <div class="po-bracket-grid">
+            ${renderRound(1, 'WILD CARD')}
+            ${renderRound(2, 'DIVISIONAL (RE-SEEDED)')}
+            ${renderRound(3, 'CONF CHAMPS')}
+            ${renderRound(4, 'SUPERB OWL • SANTA FE')}
+          </div>`;
+      }
+
+      // Regular season: unlock live projected playoff picture starting Week 4 (matching Solo Season Mode)
+      if ((lg.current_week || 1) <= 3) {
+        return `
+          <div class="season-bye-card">
+            ${this.League.getSuperbOwlSvg(58)}
+            <h3>ROAD TO THE SUPERB OWL — SANTA FE</h3>
+            <p>The top 6 teams from each conference qualify after Week 16. Division winners (#1 &amp; #2) earn a First-Round Bye. Live playoff rankings &amp; projected matchups unlock starting in <strong>Week 4</strong>!</p>
+          </div>`;
+      }
+
+      const regSchedule = buildScheduleFromGames(this.games);
+      const standings = this.Engine.computeStandings(regSchedule);
+
+      const confCards = this.League.CONFERENCES.map((conf) => {
+        const seeds = this.Engine.getConferenceSeeds(regSchedule, conf.id);
+        const topIds = new Set(seeds.map((s) => s.teamId));
+        const inTheHunt = this.League.TEAMS.filter(
+          (t) => t.conference === conf.id && !topIds.has(t.id)
+        ).sort((a, b) => this.Engine.compareStandingsRows(standings[a.id], standings[b.id]));
+
+        const seedRows = seeds
+          .map((s) => {
+            const t = this.League.getTeam(s.teamId);
+            const owner = this._memberByTeam(t.id);
+            const r = standings[t.id];
+            const isMe = myMem && t.id === myMem.team_id;
+            return `
+              <div class="online-po-seed-row ${isMe ? 'is-me' : ''}">
+                <span class="seed-badge ${s.seed <= 2 ? 'bye' : ''}">#${s.seed}${s.seed <= 2 ? ' BYE' : ''}</span>
+                ${this.League.getTeamLogoSvg(t.id, 22)}
+                <span class="online-po-seed-name">${escapeHtml(t.fullName)}${owner ? ` <span class="online-owner-tag">${escapeHtml(owner.display_name)}</span>` : ''}</span>
+                <strong class="online-po-seed-rec">${formatRecord(r)}</strong>
+              </div>`;
+          })
+          .join('');
+
+        const huntRows = inTheHunt
+          .map((t, idx) => {
+            const owner = this._memberByTeam(t.id);
+            const r = standings[t.id];
+            const isMe = myMem && t.id === myMem.team_id;
+            return `
+              <div class="online-po-seed-row hunt ${isMe ? 'is-me' : ''}">
+                <span class="online-po-hunt-num">#${7 + idx}</span>
+                ${this.League.getTeamLogoSvg(t.id, 20)}
+                <span class="online-po-seed-name">${escapeHtml(t.fullName)}${owner ? ` <span class="online-owner-tag">${escapeHtml(owner.display_name)}</span>` : ''}</span>
+                <strong class="online-po-seed-rec">${formatRecord(r)}</strong>
+              </div>`;
+          })
+          .join('');
+
+        const wcMatchups =
+          seeds.length >= 6
+            ? `
+              <div class="online-po-wc-preview">
+                <div class="menu-label">PROJECTED WILD CARD</div>
+                <div class="online-po-wc-line">#6 ${this.League.getTeam(seeds[5].teamId).abbr} at #3 ${this.League.getTeam(seeds[2].teamId).abbr}</div>
+                <div class="online-po-wc-line">#5 ${this.League.getTeam(seeds[4].teamId).abbr} at #4 ${this.League.getTeam(seeds[3].teamId).abbr}</div>
+              </div>`
+            : '';
+
+        return `
+          <div class="online-po-conf-card">
+            <div class="online-div-title">${escapeHtml(conf.name)} • PLAYOFF PICTURE</div>
+            <div class="online-po-seed-list">${seedRows}</div>
+            ${wcMatchups}
+            <div class="menu-label" style="margin-top:8px;">IN THE HUNT</div>
+            <div class="online-po-seed-list">${huntRows}</div>
+          </div>`;
+      }).join('');
+
+      return `
+        <div class="online-po-picture-header">
+          <div class="menu-label">LIVE PLAYOFF PICTURE • WEEK ${lg.current_week} OF 16</div>
+          <div class="handicap-desc">Top 6 per conference advance after Week 16 (#1 &amp; #2 earn First-Round Byes).</div>
+        </div>
+        <div class="online-po-picture-grid">${confCards}</div>
+      `;
     }
 
     _getHandicaps(lg) {
@@ -2187,7 +2441,28 @@
         (g) => g.home_team_id === myMem.team_id || g.away_team_id === myMem.team_id
       );
 
-      let matchupCard = `<div class="season-slot-empty">Season complete! Check final Standings, Schedule, and Stats.</div>`;
+      let matchupCard = `<div class="season-slot-empty">Season complete! Check final Standings, Playoffs, Schedule, and Stats.</div>`;
+      if (!myGame && lg.status === 'playoffs') {
+        const po = lg.league_state && lg.league_state.playoffs;
+        const rNum = Math.max(1, (lg.current_week || 17) - 16);
+        const hasBye =
+          rNum === 1 &&
+          po &&
+          po.seeds &&
+          ['great_lakes', 'heartland'].some((c) =>
+            (po.seeds[c] || []).slice(0, 2).some((s) => s.teamId === myMem.team_id)
+          );
+        matchupCard = `
+          <div class="season-bye-card">
+            ${this.League.getSuperbOwlSvg(54)}
+            <h3>${hasBye ? 'FIRST-ROUND BYE!' : `${this._playoffRoundName(rNum)} ROUND`}</h3>
+            <p>${
+              hasBye
+                ? 'You clinched a Top-2 seed and earned a Wild Card bye! Check the PLAYOFFS tab to track your upcoming Divisional opponent.'
+                : 'Your team is out of this playoff round. Check the PLAYOFFS tab to follow the bracket!'
+            }</p>
+          </div>`;
+      }
       if (myGame && lg.status !== 'complete') {
         const homeTeam = this.League.getTeam(myGame.home_team_id);
         const awayTeam = this.League.getTeam(myGame.away_team_id);
@@ -2357,12 +2632,20 @@
         })
         .join('');
 
+      const advanceBtnLabel =
+        lg.status === 'playoffs'
+          ? lg.current_week >= 20
+            ? 'FINALIZE SUPERB OWL'
+            : 'ADVANCE PLAYOFF ROUND'
+          : lg.current_week >= 16
+          ? 'START PLAYOFFS (W16 FINAL)'
+          : `ADVANCE TO WEEK ${lg.current_week + 1}`;
       const commishBar =
         isCommish && lg.status !== 'complete'
           ? `
             <div class="online-commish-bar">
-              <span class="online-commish-note">Commissioner: Advance when friends finish Week ${lg.current_week} (sims remaining CPU games).</span>
-              <button class="season-btn primary" data-ol-action="advance-week" ${this.loading ? 'disabled' : ''}>ADVANCE TO WEEK ${lg.current_week >= 16 ? 'FINAL' : lg.current_week + 1}</button>
+              <span class="online-commish-note">Commissioner: Advance when friends finish ${lg.status === 'playoffs' ? this._playoffRoundName(Math.max(1, (lg.current_week || 17) - 16)) : `Week ${lg.current_week}`} (sims remaining CPU games).</span>
+              <button class="season-btn primary" data-ol-action="advance-week" ${this.loading ? 'disabled' : ''}>${advanceBtnLabel}</button>
             </div>
           `
           : '';
@@ -2627,10 +2910,19 @@
       `;
     }
 
-    _renderHubStandings(_lg, precomputedRows = null) {
-      const rows = precomputedRows || this.Engine.computeStandings(buildScheduleFromGames(this.games));
+    _renderHubStandings(lg, precomputedRows = null) {
+      const regSchedule = buildScheduleFromGames(this.games);
+      const rows = precomputedRows || this.Engine.computeStandings(regSchedule);
+      const showSeeds =
+        lg &&
+        (lg.status === 'playoffs' || lg.status === 'complete' || (lg.current_week || 1) > 3);
 
       const confHtml = this.League.CONFERENCES.map((conf) => {
+        const seedMap = {};
+        if (showSeeds) {
+          const seeds = this.Engine.getConferenceSeeds(regSchedule, conf.id);
+          for (const s of seeds) seedMap[s.teamId] = s.seed;
+        }
         const divHtml = conf.divisions
           .map((div) => {
             const teams = this.League.TEAMS.filter(
@@ -2642,12 +2934,17 @@
                 const r = rows[t.id];
                 const owner = this._memberByTeam(t.id);
                 const diff = (r.pf || 0) - (r.pa || 0);
+                const sd = seedMap[t.id];
+                const seedBadge = sd
+                  ? `<span class="seed-badge ${sd <= 2 ? 'bye' : ''}">#${sd}${sd <= 2 ? ' BYE' : ''}</span>`
+                  : '';
                 return `
                   <tr class="${owner ? 'online-human-row' : ''}">
                     <td>
                       <div class="online-stand-team">
                         ${this.League.getTeamLogoSvg(t.id, 22)}
                         <span>${escapeHtml(t.city)} ${escapeHtml(t.name)}</span>
+                        ${seedBadge}
                         ${owner ? `<span class="online-owner-tag">${escapeHtml(owner.display_name)}</span>` : ''}
                       </div>
                     </td>

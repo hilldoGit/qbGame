@@ -6094,3 +6094,91 @@ button.play-options-summary:hover {
     margin-right: 0;
   }
 }
+
+/* =========================================================================
+   Online League Live Playoff Picture (Weeks 4-16)
+   ========================================================================= */
+.online-po-picture-header {
+  margin-bottom: 10px;
+}
+
+.online-po-picture-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.online-po-conf-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.online-po-seed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.online-po-seed-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12px;
+}
+
+.online-po-seed-row.is-me {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.online-po-seed-row.hunt {
+  opacity: 0.72;
+}
+
+.online-po-hunt-num {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.55);
+  min-width: 24px;
+}
+
+.online-po-seed-name {
+  flex: 1;
+  min-width: 0;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.online-po-seed-rec {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.online-po-wc-preview {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.online-po-wc-line {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde047;
+}
+
+@media (max-width: 680px) {
+  .online-po-picture-grid {
+    grid-template-columns: 1fr;
+  }
+}
