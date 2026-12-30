@@ -3,6 +3,13 @@
 
   const CHANGELOG = [
     {
+      version: 'v4.49',
+      date: '2026-12-29',
+      items: [
+        'Added a clickable info button on incomplete passes to view why a pass couldn\'t be caught.',
+      ],
+    },
+    {
       version: 'v4.48',
       date: '2026-12-29',
       items: [
@@ -126,7 +133,7 @@
 
     _getAppVersion() {
       const cfg = global.QBConfig;
-      return cfg && cfg.GAME && cfg.GAME.VERSION ? `v${cfg.GAME.VERSION}` : 'v4.48';
+      return cfg && cfg.GAME && cfg.GAME.VERSION ? `v${cfg.GAME.VERSION}` : 'v4.49';
     }
 
     _captureFormDraft() {

@@ -1870,6 +1870,11 @@
         this.cssHeight - bandH / 2 - 4,
         this.cssHeight * (isCompact ? 0.72 : 0.77)
       );
+      this.lastResultBannerRect = {
+        top: cy - bandH / 2,
+        bottom: cy + bandH / 2,
+        height: bandH,
+      };
       const maxTextW = this.cssWidth - 20;
 
       ctx.save();

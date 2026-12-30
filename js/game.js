@@ -107,6 +107,13 @@
       this.timeoutPopupEl = document.getElementById('timeout-popup');
       this.callTimeoutBtn = document.getElementById('call-timeout-btn');
       this.runClockBtn = document.getElementById('run-clock-btn');
+      this.incompleteInfoWrapEl = document.getElementById('incomplete-info-wrap');
+      this.incompleteInfoBtnEl = document.getElementById('incomplete-info-btn');
+      this.incompleteInfoPopoverEl = document.getElementById('incomplete-info-popover');
+      this.incompleteInfoTitleEl = document.getElementById('incomplete-info-title');
+      this.incompleteInfoSummaryEl = document.getElementById('incomplete-info-summary');
+      this.incompleteInfoRowsEl = document.getElementById('incomplete-info-rows');
+      this.incompleteInfoCloseEl = document.getElementById('incomplete-info-close');
       this.decisionOverlayEl = document.getElementById('decision-overlay');
       this.decisionKickerEl = document.getElementById('decision-kicker');
       this.decisionTitleEl = document.getElementById('decision-title');
@@ -480,6 +487,30 @@
       if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', () => this._syncViewportHeight());
         window.visualViewport.addEventListener('scroll', () => this._syncViewportHeight());
+      }
+
+      if (this.incompleteInfoWrapEl) {
+        this.incompleteInfoWrapEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+      }
+      if (this.incompleteInfoBtnEl) {
+        this.incompleteInfoBtnEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!this.incompleteInfoPopoverEl) return;
+          const willOpen = this.incompleteInfoPopoverEl.classList.contains('hidden');
+          this.incompleteInfoPopoverEl.classList.toggle('hidden', !willOpen);
+          this.incompleteInfoBtnEl.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        });
+      }
+      if (this.incompleteInfoCloseEl) {
+        this.incompleteInfoCloseEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.incompleteInfoPopoverEl) {
+            this.incompleteInfoPopoverEl.classList.add('hidden');
+          }
+          if (this.incompleteInfoBtnEl) {
+            this.incompleteInfoBtnEl.setAttribute('aria-expanded', 'false');
+          }
+        });
       }
 
       this.canvas.addEventListener('contextmenu', (e) => {
@@ -2093,6 +2124,7 @@
       if (this.playCallOverlayEl) this.playCallOverlayEl.classList.add('hidden');
       if (this.cpuDriveOverlayEl) this.cpuDriveOverlayEl.classList.add('hidden');
       if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      this._hideIncompleteInfo();
       if (this.fgMinigame && this.fgMinigame.isActive()) {
         this.fgMinigame.close();
       }
@@ -3585,6 +3617,7 @@
     _applyTurnPlay(playData, shouldAnnounce = false) {
       this.state.phase = 'PRE_SNAP';
       if (this.timeoutPopupEl) this.timeoutPopupEl.classList.add('hidden');
+      this._hideIncompleteInfo();
       this._resetCamera(false);
       this.qb.y = DEFAULT_QB.y;
       if (this.state.mode === 'practice') {
@@ -4151,6 +4184,7 @@
       ) {
         return;
       }
+      this._hideIncompleteInfo();
       if (this.state.mode === 'classic' && this.state.turn >= this.state.totalTurns) {
         this._showEndScreen();
       } else if (this.state.mode === 'full' && this.state.full) {
@@ -5603,6 +5637,18 @@
         loftAmount,
         this.state.wind
       );
+      this.state.passDiagnostics = {
+        throwType: this.state.ball.throwType || 'BULLET',
+        airDistance: Math.hypot(targetX - this.qb.x, targetY - this.qb.y),
+        windMph: this.state.wind ? Math.round(Math.abs(this.state.wind.speedMph || 0)) : 0,
+        closestWrDist: Infinity,
+        closestWrZ: null,
+        closestWrEligible: false,
+        closestWrBallInBounds: false,
+        closestWrInReachDist: Infinity,
+        closestWrInReachZ: null,
+        failedCatchAttempt: null,
+      };
       for (const wr of this.state.receivers) {
         wr.attemptedCatch = false;
         wr.bestApproach = null;
@@ -6046,9 +6092,151 @@
       }
 
       this._updateHUD();
+      if (
+        (result.type === 'INCOMPLETE' || result.type === 'KNOCKDOWN') &&
+        result.incompleteInfo
+      ) {
+        this._showIncompleteInfo(result.incompleteInfo);
+      } else {
+        this._hideIncompleteInfo();
+      }
+    }
+
+    _hideIncompleteInfo() {
+      if (this.incompleteInfoWrapEl) this.incompleteInfoWrapEl.classList.add('hidden');
+      if (this.incompleteInfoPopoverEl) this.incompleteInfoPopoverEl.classList.add('hidden');
+      if (this.incompleteInfoBtnEl) this.incompleteInfoBtnEl.setAttribute('aria-expanded', 'false');
+    }
+
+    _positionIncompleteInfo() {
+      if (!this.incompleteInfoWrapEl) return;
+      const rect = this.renderer && this.renderer.lastResultBannerRect;
+      if (rect && Number.isFinite(rect.top)) {
+        this.incompleteInfoWrapEl.style.top = `${Math.max(8, Math.round(rect.top + 8))}px`;
+      } else {
+        this.incompleteInfoWrapEl.style.top = '64%';
+      }
+    }
+
+    _showIncompleteInfo(info) {
+      if (!this.incompleteInfoWrapEl || !info) return;
+      if (this.incompleteInfoTitleEl) {
+        this.incompleteInfoTitleEl.textContent = info.title || 'INCOMPLETE PASS DETAILS';
+      }
+      if (this.incompleteInfoSummaryEl) {
+        this.incompleteInfoSummaryEl.textContent = info.summary || '';
+      }
+      if (this.incompleteInfoRowsEl) {
+        this.incompleteInfoRowsEl.innerHTML = '';
+        for (const row of info.rows || []) {
+          const rowEl = document.createElement('div');
+          rowEl.className = 'incomplete-info-row';
+          const kEl = document.createElement('span');
+          kEl.className = 'incomplete-info-k';
+          kEl.textContent = row.label;
+          const vEl = document.createElement('span');
+          vEl.className = `incomplete-info-v${row.tone ? ` ${row.tone}` : ''}`;
+          vEl.textContent = row.value;
+          rowEl.appendChild(kEl);
+          rowEl.appendChild(vEl);
+          this.incompleteInfoRowsEl.appendChild(rowEl);
+        }
+      }
+      if (this.incompleteInfoPopoverEl) {
+        this.incompleteInfoPopoverEl.classList.add('hidden');
+      }
+      if (this.incompleteInfoBtnEl) {
+        this.incompleteInfoBtnEl.setAttribute('aria-expanded', 'false');
+      }
+      this.incompleteInfoWrapEl.classList.remove('hidden');
+      requestAnimationFrame(() => this._positionIncompleteInfo());
+    }
+
+    _buildNoCatchIncompleteInfo(ball) {
+      const diag = this.state.passDiagnostics || {};
+      const throwTag = diag.throwType || (ball && ball.throwType) || 'BULLET';
+      const airDistStr = Number.isFinite(diag.airDistance)
+        ? `${diag.airDistance.toFixed(1)} yds`
+        : '--';
+      const windStr = diag.windMph > 0 ? `${diag.windMph} mph` : 'Calm';
+
+      if (diag.failedCatchAttempt) {
+        const a = diag.failedCatchAttempt;
+        return {
+          title: 'INCOMPLETE — CATCH ROLL MISSED',
+          summary: a.inOnTargetZone
+            ? `Uncontested drop on an on-target throw (${(a.finalProb * 100).toFixed(1)}% catch chance, rolled ${(a.roll * 100).toFixed(1)}%).`
+            : `Off-target catch attempt missed (${(a.finalProb * 100).toFixed(1)}% catch chance, rolled ${(a.roll * 100).toFixed(1)}%).`,
+          rows: [
+            { label: 'Throw', value: `${throwTag} • ${airDistStr} • Wind: ${windStr}` },
+            { label: 'Catch Zone', value: a.inOnTargetZone ? 'On-Target (Green)' : 'Outer Halo (Off-Target)', tone: a.inOnTargetZone ? 'ok' : 'warn' },
+            { label: 'Ball-to-WR Dist', value: `${a.dist.toFixed(2)} yds (Green ≤ ${CATCH.ON_TARGET_RADIUS}, Max ${CATCH.OUTER_RADIUS})`, tone: a.dist <= CATCH.ON_TARGET_RADIUS ? 'ok' : 'warn' },
+            { label: 'Ball Height (Z)', value: `${a.z.toFixed(1)} ft (Green ${CATCH.ON_TARGET_Z_MIN}–${CATCH.ON_TARGET_Z_MAX}, Max ${CATCH.OUTER_Z_MIN}–${CATCH.OUTER_Z_MAX})`, tone: a.z >= CATCH.ON_TARGET_Z_MIN && a.z <= CATCH.ON_TARGET_Z_MAX ? 'ok' : 'warn' },
+            { label: 'WR Catch Rating', value: `${Math.round(a.wrCatch * 100)}%` },
+            { label: 'Catch Chance / Roll', value: `${(a.finalProb * 100).toFixed(1)}% (rolled ${(a.roll * 100).toFixed(1)}%)`, tone: 'warn' },
+          ],
+        };
+      }
+
+      const oob = ball && ball.isOutOfPlayBounds();
+      const hasInReach = Number.isFinite(diag.closestWrInReachDist) && diag.closestWrInReachZ !== null;
+      let summary = 'No receiver entered the catch window before the ball hit the turf.';
+      let cause = 'Out of Reach';
+
+      if (hasInReach && diag.closestWrInReachZ > CATCH.OUTER_Z_MAX) {
+        cause = 'Overthrown (Too High)';
+        summary = `Ball passed within ${diag.closestWrInReachDist.toFixed(2)} yds of WR, but at ${diag.closestWrInReachZ.toFixed(1)} ft (above ${CATCH.OUTER_Z_MAX.toFixed(1)} ft max catch height).`;
+      } else if (hasInReach && diag.closestWrInReachZ < CATCH.OUTER_Z_MIN) {
+        cause = 'Underthrown (Too Low)';
+        summary = `Ball passed within ${diag.closestWrInReachDist.toFixed(2)} yds of WR, but at ${diag.closestWrInReachZ.toFixed(1)} ft (below ${CATCH.OUTER_Z_MIN.toFixed(1)} ft min catch height).`;
+      } else if (hasInReach && (!diag.closestWrEligible || !diag.closestWrBallInBounds)) {
+        cause = 'Out of Bounds';
+        summary = 'Ball or receiver was out of bounds when passing within reach.';
+      } else if (oob) {
+        cause = 'Thrown Out of Bounds';
+        summary = Number.isFinite(diag.closestWrDist)
+          ? `Ball flew out of bounds (closest WR was ${diag.closestWrDist.toFixed(2)} yds away; max halo ${CATCH.OUTER_RADIUS} yds).`
+          : 'Ball flew out of bounds.';
+      } else if (Number.isFinite(diag.closestWrDist)) {
+        summary = `Closest WR was ${diag.closestWrDist.toFixed(2)} yds away at closest point (max catch halo is ${CATCH.OUTER_RADIUS} yds).`;
+      }
+
+      const rows = [
+        { label: 'Cause', value: cause, tone: 'warn' },
+        { label: 'Throw', value: `${throwTag} • ${airDistStr} • Wind: ${windStr}` },
+      ];
+      if (Number.isFinite(diag.closestWrDist)) {
+        rows.push({
+          label: 'Closest WR Dist',
+          value: `${diag.closestWrDist.toFixed(2)} yds (Max halo ${CATCH.OUTER_RADIUS} yds)`,
+          tone: diag.closestWrDist <= CATCH.OUTER_RADIUS ? 'ok' : 'warn',
+        });
+      }
+      if (diag.closestWrZ !== null) {
+        rows.push({
+          label: 'Ball Height @ Closest',
+          value: `${diag.closestWrZ.toFixed(1)} ft (Catch window ${CATCH.OUTER_Z_MIN}–${CATCH.OUTER_Z_MAX} ft)`,
+          tone:
+            diag.closestWrZ >= CATCH.OUTER_Z_MIN && diag.closestWrZ <= CATCH.OUTER_Z_MAX
+              ? 'ok'
+              : 'warn',
+        });
+      }
+      if (ball) {
+        rows.push({
+          label: 'Landing Spot',
+          value: `X: ${ball.x.toFixed(1)} / ${FIELD.WIDTH.toFixed(1)} yds • Depth: ${ball.y.toFixed(1)} yds`,
+        });
+      }
+      return {
+        title: 'INCOMPLETE — NO CATCH WINDOW',
+        summary,
+        rows,
+      };
     }
 
     _showEndScreen() {
+      this._hideIncompleteInfo();
       this.state.phase = 'GAME_OVER';
       if (this.audio && typeof this.audio.stopAmbientCrowd === 'function') {
         this.audio.stopAmbientCrowd();
@@ -6807,6 +6995,7 @@
             label: 'INCOMPLETE',
             points: 0,
             impactPoint: { x: ball.x, y: ball.y },
+            incompleteInfo: this._buildNoCatchIncompleteInfo(ball),
           });
           return;
         }
@@ -6918,6 +7107,19 @@
         const eligible = wr.isEligible(playableTopY) && ballInPlayableField;
         const dist = Math.hypot(ball.x - wr.x, ball.y - wr.y);
         const z = ball.z;
+        if (this.state.passDiagnostics) {
+          const pd = this.state.passDiagnostics;
+          if (dist < pd.closestWrDist) {
+            pd.closestWrDist = dist;
+            pd.closestWrZ = z;
+            pd.closestWrEligible = wr.isEligible(playableTopY);
+            pd.closestWrBallInBounds = ballInPlayableField;
+          }
+          if (dist <= CATCH.OUTER_RADIUS && dist < pd.closestWrInReachDist) {
+            pd.closestWrInReachDist = dist;
+            pd.closestWrInReachZ = z;
+          }
+        }
         const inOuterHalo =
           eligible &&
           dist <= CATCH.OUTER_RADIUS &&
@@ -7036,13 +7238,27 @@
       }
 
       const knockdownProb = clamp(0.45 + 0.45 * quality, 0, 0.92);
-      if (Math.random() < knockdownProb) {
+      const knockdownRoll = Math.random();
+      if (knockdownRoll < knockdownProb) {
+        const pd = this.state.passDiagnostics || {};
         this._resolveTurn({
           type: 'KNOCKDOWN',
           label: 'PASS KNOCKED DOWN!',
           points: 0,
           defenderId: def.id,
           impactPoint: { x: sample.ballX, y: sample.ballY },
+          incompleteInfo: {
+            title: 'PASS KNOCKED DOWN BY DEFENDER',
+            summary: `Defender beat receiver to the ball (Def score ${defScore} vs WR ${wrScore}) and triggered a knockdown (${Math.round(knockdownProb * 100)}% chance, rolled ${(knockdownRoll * 100).toFixed(1)}%).`,
+            rows: [
+              { label: 'Throw', value: `${pd.throwType || 'BULLET'}${Number.isFinite(pd.airDistance) ? ` • ${pd.airDistance.toFixed(1)} yds` : ''}` },
+              { label: 'Def vs WR Score', value: `${defScore} vs ${wrScore} (out of ${SCORING.MAX_ACCURACY_POINTS})`, tone: 'warn' },
+              { label: 'Def-to-Ball Dist', value: `${sample.dist.toFixed(2)} yds (Halo ≤ ${CATCH.OUTER_RADIUS} yds)` },
+              { label: 'Ball Height (Z)', value: `${sample.z.toFixed(1)} ft (Window ${CATCH.OUTER_Z_MIN}–${CATCH.OUTER_Z_MAX} ft)` },
+              { label: 'INT / PBU Odds', value: `INT ${Math.round(intProb * 100)}% (missed) → PBU ${Math.round(knockdownProb * 100)}%`, tone: 'warn' },
+              { label: 'PBU Roll', value: `${(knockdownRoll * 100).toFixed(1)}% (needed < ${Math.round(knockdownProb * 100)}%)`, tone: 'warn' },
+            ],
+          },
         });
         return true;
       }
@@ -7081,12 +7297,24 @@
           ? DEFENSE.ADJUST_OVERLAP_STOPPED_SCORE
           : DEFENSE.ADJUST_OVERLAP_MOVING_SCORE;
         if (catchScore <= requiredScore) {
+          const pd = this.state.passDiagnostics || {};
           this._resolveTurn({
             type: 'KNOCKDOWN',
             label: 'PASS KNOCKED DOWN!',
             points: 0,
             defenderId: overlapDef ? overlapDef.id : null,
             impactPoint: { x: ballX, y: ballY },
+            incompleteInfo: {
+              title: 'KNOCKDOWN — TIGHT OVERLAP COVERAGE',
+              summary: `Defender overlapped receiver (${bothStopped ? 'stopped' : 'moving'}); accuracy score ${catchScore} did not exceed required > ${requiredScore}.`,
+              rows: [
+                { label: 'Throw', value: `${pd.throwType || 'BULLET'}${Number.isFinite(pd.airDistance) ? ` • ${pd.airDistance.toFixed(1)} yds` : ''}` },
+                { label: 'Accuracy Score', value: `${catchScore} / ${SCORING.MAX_ACCURACY_POINTS} (needed > ${requiredScore})`, tone: 'warn' },
+                { label: 'Ball-to-WR Dist', value: `${dist.toFixed(2)} yds (Green ≤ ${CATCH.ON_TARGET_RADIUS} yds)` },
+                { label: 'Ball Height (Z)', value: `${z.toFixed(1)} ft (Ideal ${CATCH.IDEAL_Z.toFixed(1)} ft)` },
+                { label: 'Nearest Defender', value: Number.isFinite(minDefDist) ? `${minDefDist.toFixed(2)} yds (${bothStopped ? 'Stopped' : 'Moving'})` : 'Overlapping', tone: 'warn' },
+              ],
+            },
           });
           return true;
         }
@@ -7114,7 +7342,9 @@
         probability = clamp(Math.pow(1 - combinedErr, 2.2) * 0.65 * wr.catch, 0, 1);
       }
 
+      const baseProb = probability;
       let contested = false;
+      let contestPenalty = 0;
       if (maxDefScore > 0 || minDefDist < DEFENSE.CONTEST_PROXIMITY_YDS) {
         contested = true;
         const scoreCloseness =
@@ -7124,11 +7354,12 @@
           0,
           1
         );
-        const penalty = Math.max(scoreCloseness * 0.58, proxFactor * 0.35);
-        probability = clamp(probability * (1 - penalty), 0.04, 1);
+        contestPenalty = Math.max(scoreCloseness * 0.58, proxFactor * 0.35);
+        probability = clamp(probability * (1 - contestPenalty), 0.04, 1);
       }
 
-      if (Math.random() <= probability) {
+      const catchRoll = Math.random();
+      if (catchRoll <= probability) {
         const playableTopY = this._getPlayableTopY();
         const yardsToGoal = GAME.DRILL_GOAL_LINE_YARD - this.state.yardLine;
         const alreadyTd =
@@ -7172,14 +7403,40 @@
       }
 
       if (contested) {
+        const pd = this.state.passDiagnostics || {};
         this._resolveTurn({
           type: 'KNOCKDOWN',
           label: 'PASS BROKEN UP - INCOMPLETE',
           points: 0,
           defenderId: nearestDef ? nearestDef.id : null,
           impactPoint: { x: ballX, y: ballY },
+          incompleteInfo: {
+            title: 'PASS BROKEN UP — CONTESTED CATCH',
+            summary: `Contested catch roll failed (${(probability * 100).toFixed(1)}% final chance after -${Math.round(contestPenalty * 100)}% defender penalty; rolled ${(catchRoll * 100).toFixed(1)}%).`,
+            rows: [
+              { label: 'Throw', value: `${pd.throwType || 'BULLET'}${Number.isFinite(pd.airDistance) ? ` • ${pd.airDistance.toFixed(1)} yds` : ''}` },
+              { label: 'Catch Zone', value: inOnTargetZone ? 'On-Target (Green)' : 'Outer Halo (Off-Target)', tone: inOnTargetZone ? 'ok' : 'warn' },
+              { label: 'Ball-to-WR Dist', value: `${dist.toFixed(2)} yds (Green ≤ ${CATCH.ON_TARGET_RADIUS}, Max ${CATCH.OUTER_RADIUS})`, tone: dist <= CATCH.ON_TARGET_RADIUS ? 'ok' : 'warn' },
+              { label: 'Ball Height (Z)', value: `${z.toFixed(1)} ft (Green ${CATCH.ON_TARGET_Z_MIN}–${CATCH.ON_TARGET_Z_MAX} ft)`, tone: z >= CATCH.ON_TARGET_Z_MIN && z <= CATCH.ON_TARGET_Z_MAX ? 'ok' : 'warn' },
+              { label: 'Base Catch Prob', value: `${(baseProb * 100).toFixed(1)}% (WR catch ${Math.round(wr.catch * 100)}%)` },
+              { label: 'Defender Contest', value: `-${Math.round(contestPenalty * 100)}% (Def ${minDefDist.toFixed(2)} yds • Score ${maxDefScore} vs ${catchScore})`, tone: 'warn' },
+              { label: 'Final Prob / Roll', value: `${(probability * 100).toFixed(1)}% (rolled ${(catchRoll * 100).toFixed(1)}%)`, tone: 'warn' },
+            ],
+          },
         });
         return true;
+      }
+
+      if (this.state.passDiagnostics) {
+        this.state.passDiagnostics.failedCatchAttempt = {
+          inOnTargetZone,
+          dist,
+          z,
+          wrCatch: wr.catch,
+          baseProb,
+          finalProb: probability,
+          roll: catchRoll,
+        };
       }
 
       return false;
