@@ -3,6 +3,13 @@
 
   const CHANGELOG = [
     {
+      version: 'v4.51',
+      date: '2026-12-30',
+      items: [
+        'Added a dedicated favicon (favicon.ico, SVG, and multi-size PNG/touch icons) for crisp browser tab and Chrome shortcut icons.',
+      ],
+    },
+    {
       version: 'v4.50',
       date: '2026-12-29',
       items: [
