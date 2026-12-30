@@ -251,7 +251,7 @@
             <div class="season-kicker">MIDWEST FOOTBALL LEAGUE</div>
             <h2 class="season-heading">SEASON MODE</h2>
           </div>
-          <button class="hud-btn" data-action="back-main">MAIN MENU</button>
+          <button class="hud-btn menu-back-btn" data-action="back-main">← HOME</button>
         </div>
         <p class="season-intro">16 original Midwest teams • Optional 8-round snake draft • 16-week schedule • 12-team playoffs &amp; the Superb Owl in Santa Fe.</p>
         <div class="season-slot-list">${cardsHtml}</div>
@@ -344,7 +344,7 @@
             <div class="season-kicker">NEW SEASON • STEP 1 OF 2</div>
             <h2 class="season-heading">CHOOSE YOUR FRANCHISE</h2>
           </div>
-          <button class="hud-btn" data-action="back-slots">BACK</button>
+          <button class="hud-btn menu-back-btn" data-action="back-slots">← BACK</button>
         </div>
 
         <div class="season-setup-scroll">
@@ -397,7 +397,7 @@
             <div class="season-kicker">NEW SEASON • STEP 2 OF 2</div>
             <h2 class="season-heading">SEASON SETTINGS</h2>
           </div>
-          <button class="hud-btn" data-action="back-franchise">← TEAM</button>
+          <button class="hud-btn menu-back-btn" data-action="back-franchise">← TEAM</button>
         </div>
 
         <div class="season-setup-scroll">
@@ -541,7 +541,7 @@
             <div class="season-kicker">SEASON ${off.nextSeasonNumber} OFFSEASON</div>
             <h2 class="season-heading">PLAYER GROUP RETIREMENTS</h2>
           </div>
-          <button class="hud-btn" data-action="back-slots">SAVE &amp; EXIT</button>
+          <button class="hud-btn menu-back-btn" data-action="back-slots">← SAVE &amp; EXIT</button>
         </div>
 
         <div class="season-setup-scroll">
@@ -784,7 +784,7 @@
           </div>
           <div class="season-top-actions">
             <button class="season-btn" data-action="auto-draft">AUTO-DRAFT REST</button>
-            <button class="hud-btn" data-action="cancel-draft">${isOff ? 'BACK' : 'CANCEL'}</button>
+            <button class="hud-btn menu-back-btn" data-action="cancel-draft">${isOff ? '← BACK' : '← CANCEL'}</button>
           </div>
         </div>
 
@@ -1070,7 +1070,7 @@
             </div>
           </div>
           <div class="season-top-actions">
-            <button class="hud-btn" data-action="save-exit">SAVE &amp; EXIT</button>
+            <button class="hud-btn menu-back-btn" data-action="save-exit">← SAVE &amp; EXIT</button>
           </div>
         </div>
 
@@ -2052,6 +2052,13 @@
         : '';
 
       this.rootEl.innerHTML = `
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">SUPERB OWL • SANTA FE, NM</div>
+            <h2 class="season-heading">SEASON COMPLETE</h2>
+          </div>
+          <button type="button" class="hud-btn menu-back-btn" data-action="back-main">← HOME</button>
+        </div>
         <div class="season-end-hero">
           ${this.League.getSuperbOwlSvg(88)}
           <div class="season-kicker">SUPERB OWL • SANTA FE, NM</div>
@@ -2064,7 +2071,6 @@
           <div class="season-slot-actions center">
             <button type="button" class="season-btn primary" data-action="enter-offseason">ENTER OFFSEASON (RETIREMENTS &amp; DRAFT) →</button>
             <button type="button" class="season-btn" data-action="back-slots">SAVE SLOTS</button>
-            <button type="button" class="hud-btn" data-action="back-main">MAIN MENU</button>
           </div>
         </div>
       `;

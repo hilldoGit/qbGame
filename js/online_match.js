@@ -1760,7 +1760,7 @@
           <div class="online-top-actions">
             <button class="online-profile-pill" data-om-action="toggle-profile-edit" title="Rename online user">👤 ${escapeHtml(curName)} ✎</button>
             <button class="hud-btn" data-om-action="refresh-home">REFRESH</button>
-            <button class="hud-btn" data-om-action="back-menu">MAIN MENU</button>
+            <button class="hud-btn menu-back-btn" data-om-action="back-menu">← HOME</button>
           </div>
         </div>
         <div class="online-hub-switcher" role="tablist" aria-label="Online Mode">
@@ -1861,7 +1861,7 @@
             <div class="season-kicker">ASYNC 1v1 MATCH</div>
             <h2 class="season-heading">CREATE ONLINE MATCH</h2>
           </div>
-          <button class="hud-btn" data-om-action="back-home">← BACK</button>
+          <button class="hud-btn menu-back-btn" data-om-action="back-home">← BACK</button>
         </div>
         ${this._bannerHtml()}
         <div class="online-form-grid">
@@ -1960,7 +1960,7 @@
             <div class="season-kicker">ASYNC 1v1 MATCH</div>
             <h2 class="season-heading">JOIN OR WATCH BY CODE</h2>
           </div>
-          <button class="hud-btn" data-om-action="back-home">← BACK</button>
+          <button class="hud-btn menu-back-btn" data-om-action="back-home">← BACK</button>
         </div>
         ${this._bannerHtml()}
         <div class="online-join-row">
@@ -2043,7 +2043,7 @@
         this.rootEl.innerHTML = `
           <div class="season-topbar">
             <h2 class="season-heading">ONLINE MATCH ROOM</h2>
-            <button class="hud-btn" data-om-action="back-home">← BACK</button>
+            <button class="hud-btn menu-back-btn" data-om-action="back-home">← BACK</button>
           </div>
           ${this._bannerHtml()}
         `;
@@ -2265,14 +2265,17 @@
           : '';
 
       this.rootEl.innerHTML = `
-        <div class="online-scorebug">
-          <div class="online-scorebug-top">
-            <span class="online-scorebug-meta">CODE ${escapeHtml(m.code)} • ${role === 'watcher' ? '👁 WATCHING' : 'ASYNC 1v1'}</span>
-            <div class="online-top-actions">
-              <button class="hud-btn" data-om-action="refresh-room">REFRESH</button>
-              <button class="hud-btn" data-om-action="back-list">← BACK</button>
-            </div>
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">CODE ${escapeHtml(m.code)} • ${role === 'watcher' ? '👁 WATCHING' : 'ASYNC 1v1'}</div>
+            <h2 class="season-heading">${homeT.abbr} vs ${awayT.abbr}</h2>
           </div>
+          <div class="online-top-actions">
+            <button class="hud-btn" data-om-action="refresh-room">REFRESH</button>
+            <button class="hud-btn menu-back-btn" data-om-action="back-list">← BACK</button>
+          </div>
+        </div>
+        <div class="online-scorebug">
           <div class="online-scorebug-main">
             <div class="online-sb-side compact ${gs.possession === 'home' ? 'has-ball' : ''}">
               ${this.League.getTeamLogoSvg(homeT.id, 30)}

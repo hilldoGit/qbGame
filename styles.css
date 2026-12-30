@@ -2321,12 +2321,18 @@ body {
 .season-topbar,
 .season-hub-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.season-topbar > div:first-child,
+.season-hub-id {
+  min-width: 0;
 }
 
 .season-hub-header {
@@ -2375,7 +2381,10 @@ body {
 .season-top-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap-reverse;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .season-btn {
@@ -4059,8 +4068,16 @@ body {
 
 .online-top-actions {
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.season-topbar .online-top-actions,
+.season-hub-header .online-top-actions {
+  flex-wrap: wrap-reverse;
+  flex-shrink: 0;
 }
 
 .online-action-bar {
@@ -5279,6 +5296,7 @@ body {
 
 .menu-back-btn {
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* Smart Continue Strip */

@@ -1459,7 +1459,7 @@
           <div class="online-top-actions">
             <button class="online-profile-pill" data-ol-action="toggle-profile-edit" title="Rename online user">👤 ${escapeHtml(curName)} ✎</button>
             <button class="hud-btn" data-ol-action="refresh-home">REFRESH</button>
-            <button class="hud-btn" data-ol-action="back-solo">MAIN MENU</button>
+            <button class="hud-btn menu-back-btn" data-ol-action="back-solo">← HOME</button>
           </div>
         </div>
         <div class="online-hub-switcher" role="tablist" aria-label="Online Mode">
@@ -1547,7 +1547,7 @@
             <div class="season-kicker">ONLINE LEAGUE</div>
             <h2 class="season-heading">CREATE SHARED LEAGUE</h2>
           </div>
-          <button class="hud-btn" data-ol-action="back-home">← BACK</button>
+          <button class="hud-btn menu-back-btn" data-ol-action="back-home">← BACK</button>
         </div>
         ${this._bannerHtml()}
         <div class="online-form-grid">
@@ -1645,7 +1645,7 @@
             <div class="season-kicker">ONLINE LEAGUE</div>
             <h2 class="season-heading">JOIN WITH CODE</h2>
           </div>
-          <button class="hud-btn" data-ol-action="back-home">← BACK</button>
+          <button class="hud-btn menu-back-btn" data-ol-action="back-home">← BACK</button>
         </div>
         ${this._bannerHtml()}
         <div class="online-join-row">
@@ -1720,7 +1720,7 @@
           </div>
           <div class="online-top-actions">
             <button class="hud-btn" data-ol-action="refresh-lobby">REFRESH</button>
-            <button class="hud-btn" data-ol-action="back-home">← LEAGUES</button>
+            <button class="hud-btn menu-back-btn" data-ol-action="back-home">← LEAGUES</button>
           </div>
         </div>
         ${this._bannerHtml()}
@@ -1834,7 +1834,7 @@
             </div>
             <div class="online-top-actions">
               <button class="hud-btn" data-ol-action="refresh-draft">REFRESH</button>
-              <button class="hud-btn" data-ol-action="back-home">← LEAGUES</button>
+              <button class="hud-btn menu-back-btn" data-ol-action="back-home">← LEAGUES</button>
             </div>
           </div>
           ${this._bannerHtml()}
@@ -1956,7 +1956,7 @@
           </div>
           <div class="online-top-actions">
             <button class="hud-btn" data-ol-action="refresh-draft">REFRESH</button>
-            <button class="hud-btn" data-ol-action="back-home">← LEAGUES</button>
+            <button class="hud-btn menu-back-btn" data-ol-action="back-home">← LEAGUES</button>
           </div>
         </div>
         ${this._bannerHtml()}
@@ -2071,7 +2071,7 @@
           </div>
           <div class="online-top-actions">
             <button class="hud-btn" data-ol-action="refresh-hub">REFRESH</button>
-            <button class="hud-btn" data-ol-action="back-home">← LEAGUES</button>
+            <button class="hud-btn menu-back-btn" data-ol-action="back-home">← LEAGUES</button>
           </div>
         </div>
         ${this._bannerHtml()}
@@ -2717,14 +2717,17 @@
           : `<div class="season-slot-empty">Waiting for the next play to sync... (auto-refreshing every 5s)</div>`;
 
       this.rootEl.innerHTML = `
-        <div class="online-scorebug">
-          <div class="online-scorebug-top">
-            <span class="online-scorebug-meta">👁 LEAGUE LOOK-IN • WEEK ${g.week} • ${g.status === 'final' ? 'FINAL' : '🔴 LIVE'}</span>
-            <div class="online-top-actions">
-              <button class="hud-btn" data-ol-action="refresh-lookin">REFRESH</button>
-              <button class="hud-btn" data-ol-action="close-lookin">← BACK TO LEAGUE</button>
-            </div>
+        <div class="season-topbar">
+          <div>
+            <div class="season-kicker">👁 LEAGUE LOOK-IN • WEEK ${g.week} • ${g.status === 'final' ? 'FINAL' : '🔴 LIVE'}</div>
+            <h2 class="season-heading">${awayT.abbr} @ ${homeT.abbr}</h2>
           </div>
+          <div class="online-top-actions">
+            <button class="hud-btn" data-ol-action="refresh-lookin">REFRESH</button>
+            <button class="hud-btn menu-back-btn" data-ol-action="close-lookin">← LEAGUE</button>
+          </div>
+        </div>
+        <div class="online-scorebug">
           <div class="online-scorebug-main">
             <div class="online-sb-side compact ${live && live.offenseTeamId === awayT.id ? 'has-ball' : ''}">
               ${this.League.getTeamLogoSvg(awayT.id, 30)}
@@ -3048,7 +3051,7 @@
         <div class="online-boxscore-card">
           <div class="online-boxscore-top">
             <span class="menu-label">WEEK ${g.week} BOX SCORE ${g.is_h2h ? '• H2H' : ''}</span>
-            <button type="button" class="hud-btn" data-ol-action="close-boxscore">← BACK TO WEEK ${g.week}</button>
+            <button type="button" class="hud-btn menu-back-btn" data-ol-action="close-boxscore">← BACK TO WEEK ${g.week}</button>
           </div>
           <div class="online-boxscore-header">
             <div class="online-boxscore-team ${awayWon ? 'winner' : ''}">
