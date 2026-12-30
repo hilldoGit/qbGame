@@ -3,6 +3,13 @@
 
   const CHANGELOG = [
     {
+      version: 'v4.52',
+      date: '2026-12-30',
+      items: [
+        'Added automatic foreground update checks and a Refresh prompt for installed mobile/desktop PWAs without affecting offline play.',
+      ],
+    },
+    {
       version: 'v4.51',
       date: '2026-12-30',
       items: [
