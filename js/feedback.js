@@ -3,6 +3,13 @@
 
   const CHANGELOG = [
     {
+      version: 'v4.53',
+      date: '2026-12-30',
+      items: [
+        'Added privacy-friendly Umami Cloud usage analytics wrapper with core gameplay event tracking.',
+      ],
+    },
+    {
       version: 'v4.52',
       date: '2026-12-30',
       items: [
@@ -228,6 +235,9 @@
           contactEmail: email,
           appVersion: this._getAppVersion(),
         });
+        if (global.QBAnalytics) {
+          global.QBAnalytics.track('feedback_submit', { kind });
+        }
         this.drafts[kind] = { title: '', description: '', name: d.name, email: d.email };
         this.banner = {
           tone: 'success',

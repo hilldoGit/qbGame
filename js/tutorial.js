@@ -162,6 +162,11 @@
       const menuEl = document.getElementById('menu-overlay');
       if (menuEl) menuEl.classList.add('hidden');
       this.overlayEl.classList.remove('hidden');
+      if (global.QBAnalytics) {
+        global.QBAnalytics.track('tutorial_open', {
+          lesson: (LESSONS[this.index] && LESSONS[this.index].id) || 'passing',
+        });
+      }
       this.render();
     }
 

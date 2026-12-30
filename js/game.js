@@ -904,11 +904,13 @@
 
       if (this.openOnlineBtn) {
         this.openOnlineBtn.addEventListener('click', () => {
+          if (global.QBAnalytics) global.QBAnalytics.track('online_hub_open');
           this._openUnifiedOnlineHub();
         });
       }
       if (this.openCheerBtn && this.cheerMinigame) {
         this.openCheerBtn.addEventListener('click', () => {
+          if (global.QBAnalytics) global.QBAnalytics.track('minigame_open', { minigame: 'cheer' });
           this.menuOverlayEl.classList.add('hidden');
           this.cheerMinigame.open();
         });
@@ -916,6 +918,7 @@
 
       if (this.openFgBtn && this.fgMinigame) {
         this.openFgBtn.addEventListener('click', () => {
+          if (global.QBAnalytics) global.QBAnalytics.track('minigame_open', { minigame: 'fg' });
           this.menuOverlayEl.classList.add('hidden');
           this.fgMinigame.open();
         });
@@ -923,6 +926,7 @@
 
       if (this.openPuntBtn && this.fgMinigame) {
         this.openPuntBtn.addEventListener('click', () => {
+          if (global.QBAnalytics) global.QBAnalytics.track('minigame_open', { minigame: 'punt' });
           this.menuOverlayEl.classList.add('hidden');
           this.fgMinigame.openPuntChallenge();
         });
@@ -2674,6 +2678,15 @@
       if (!this._startingSeasonGame) {
         this.state.seasonContext = null;
         this.state.seasonTheme = null;
+      }
+      if (global.QBAnalytics) {
+        const isSeason = Boolean(this._startingSeasonGame && this.state.seasonContext);
+        global.QBAnalytics.track('mode_start', {
+          mode: isSeason ? 'season' : this.state.mode,
+          difficulty: this.state.difficulty,
+          weather: this.state.weatherMode,
+          is_season: isSeason,
+        });
       }
       this._syncAudioStadiumContext();
       this.qb.x = DEFAULT_QB.x;
@@ -6341,6 +6354,18 @@
       else if (pctOfMax >= 0.50) grade = 'B';
       else if (pctOfMax >= 0.35) grade = 'C';
 
+      if (global.QBAnalytics) {
+        global.QBAnalytics.track('game_complete', {
+          mode: this.state.mode,
+          difficulty: this.state.difficulty,
+          weather: this.state.weatherMode,
+          score: Math.round(this.state.score || 0),
+          plays: playsCount,
+          touchdowns: this.state.touchdowns || 0,
+          grade,
+        });
+      }
+
       const stats = [
         { label: 'COMP', value: `${completions.length}/${passAttempts.length} (${compPct}%)` },
         { label: 'PASS AVG', value: avgYds },
@@ -7650,6 +7675,9 @@
 
     startOnlineDrive(onlineCtx, snap) {
       if (!onlineCtx || !snap) return;
+      if (global.QBAnalytics) {
+        global.QBAnalytics.track('mode_start', { mode: 'online_1v1' });
+      }
       this.state.isOnlineMatchSession = true;
       this._onlineHandoffInFlight = false;
       this.state.seasonContext = onlineCtx;
@@ -10029,6 +10057,20 @@
 
     _showFullEndScreen() {
       const f = this.state.full;
+      if (global.QBAnalytics && f) {
+        const isSeason = Boolean(this.state.seasonContext);
+        const result =
+          f.playerScore > f.cpuScore ? 'win' : f.playerScore < f.cpuScore ? 'loss' : 'tie';
+        global.QBAnalytics.track('game_complete', {
+          mode: isSeason ? 'season' : 'full',
+          difficulty: this.state.difficulty,
+          weather: this.state.weatherMode,
+          player_score: f.playerScore,
+          cpu_score: f.cpuScore,
+          result,
+          is_season: isSeason,
+        });
+      }
       if (this.state.seasonContext && typeof this.state.seasonContext.onComplete === 'function') {
         const ctx = this.state.seasonContext;
         const passAttempts = this.state.turnScores.filter((t) => isPassAttemptType(t.type));
