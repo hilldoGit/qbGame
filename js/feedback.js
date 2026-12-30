@@ -3,6 +3,13 @@
 
   const CHANGELOG = [
     {
+      version: 'v4.54',
+      date: '2026-12-30',
+      items: [
+        'Fixed the "New version available" PWA banner appearing on fresh loads that are already running the latest version.',
+      ],
+    },
+    {
       version: 'v4.53',
       date: '2026-12-30',
       items: [

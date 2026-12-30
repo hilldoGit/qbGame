@@ -1,33 +1,34 @@
-const CACHE_NAME = 'qb-game-v4.53';
+const APP_VERSION = '4.54';
+const CACHE_NAME = `qb-game-v${APP_VERSION}`;
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './styles.css?v=4.53',
-  './js/config.js?v=4.53',
-  './js/analytics.js?v=4.53',
-  './js/playbook.js?v=4.53',
-  './js/audio.js?v=4.53',
-  './js/entities.js?v=4.53',
-  './js/renderer.js?v=4.53',
-  './js/cheer.js?v=4.53',
-  './js/fg.js?v=4.53',
-  './js/fullgame.js?v=4.53',
-  './js/supabase_client.js?v=4.53',
-  './js/season_league.js?v=4.53',
-  './js/season_engine.js?v=4.53',
-  './js/online_match.js?v=4.53',
-  './js/online_league.js?v=4.53',
-  './js/season_ui.js?v=4.53',
-  './js/tutorial.js?v=4.53',
-  './js/feedback.js?v=4.53',
-  './js/game.js?v=4.53',
-  './manifest.webmanifest?v=4.53',
-  './favicon.ico?v=4.53',
-  './icons/favicon.svg?v=4.53',
-  './icons/favicon-16.png?v=4.53',
-  './icons/favicon-32.png?v=4.53',
-  './icons/favicon-48.png?v=4.53',
-  './icons/apple-touch-icon.png?v=4.53',
+  './styles.css?v=4.54',
+  './js/config.js?v=4.54',
+  './js/analytics.js?v=4.54',
+  './js/playbook.js?v=4.54',
+  './js/audio.js?v=4.54',
+  './js/entities.js?v=4.54',
+  './js/renderer.js?v=4.54',
+  './js/cheer.js?v=4.54',
+  './js/fg.js?v=4.54',
+  './js/fullgame.js?v=4.54',
+  './js/supabase_client.js?v=4.54',
+  './js/season_league.js?v=4.54',
+  './js/season_engine.js?v=4.54',
+  './js/online_match.js?v=4.54',
+  './js/online_league.js?v=4.54',
+  './js/season_ui.js?v=4.54',
+  './js/tutorial.js?v=4.54',
+  './js/feedback.js?v=4.54',
+  './js/game.js?v=4.54',
+  './manifest.webmanifest?v=4.54',
+  './favicon.ico?v=4.54',
+  './icons/favicon.svg?v=4.54',
+  './icons/favicon-16.png?v=4.54',
+  './icons/favicon-32.png?v=4.54',
+  './icons/favicon-48.png?v=4.54',
+  './icons/apple-touch-icon.png?v=4.54',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './audio/hike.wav',
@@ -86,6 +87,12 @@ self.addEventListener('activate', (event) => {
       )
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'GET_VERSION' && event.ports && event.ports[0]) {
+    event.ports[0].postMessage({ version: APP_VERSION });
+  }
 });
 
 // Network-first strategy: always get latest deploys when online, fall back to cache offline
