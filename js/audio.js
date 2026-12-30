@@ -1293,24 +1293,25 @@
       }
     }
 
-    _playOrganNote(ctx, dest, startTime, duration, freq, volume = 0.065) {
+    _playOrganNote(ctx, dest, startTime, duration, freq, volume = 0.16) {
       const noteGain = ctx.createGain();
       noteGain.gain.setValueAtTime(0.001, startTime);
-      noteGain.gain.linearRampToValueAtTime(volume, startTime + 0.018);
-      noteGain.gain.setValueAtTime(volume * 0.88, startTime + Math.max(0.03, duration * 0.72));
+      noteGain.gain.linearRampToValueAtTime(volume, startTime + 0.016);
+      noteGain.gain.setValueAtTime(volume * 0.9, startTime + Math.max(0.03, duration * 0.74));
       noteGain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
 
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(2100, startTime);
+      lp.frequency.setValueAtTime(3400, startTime);
       lp.connect(noteGain);
       noteGain.connect(dest);
 
-      // Hammond/stadium organ drawbar harmonics (1x, 2x, 3x)
+      // Hammond/stadium organ drawbar harmonics (1x, 2x, 3x, 4x)
       [
-        { mult: 1, type: 'triangle', g: 0.65 },
-        { mult: 2, type: 'sine', g: 0.35 },
-        { mult: 3, type: 'sine', g: 0.16 },
+        { mult: 1, type: 'triangle', g: 0.62 },
+        { mult: 2, type: 'sawtooth', g: 0.24 },
+        { mult: 3, type: 'sine', g: 0.22 },
+        { mult: 4, type: 'sine', g: 0.12 },
       ].forEach(({ mult, type, g }) => {
         const osc = ctx.createOscillator();
         const og = ctx.createGain();
@@ -1329,21 +1330,22 @@
       if (this.muted || this.crowdMuted) return;
       const ctx = this._ensureContext();
       if (!ctx) return;
-      const crowdBus = this._getCrowdBus(ctx);
       const now = ctx.currentTime;
 
-      // Subtle stadium slapback bus for organ
+      // Route organ directly to destination (bypassing PA crowd-ducking bus) so
+      // fanfares remain crisp and audible alongside stadium announcements.
+      // Oscillators are still tracked via _trackCrowdSource() for instant mute/stopAll.
       const organOut = ctx.createGain();
       organOut.gain.setValueAtTime(0.95, now);
-      organOut.connect(crowdBus);
+      organOut.connect(ctx.destination);
 
       const delay = ctx.createDelay(0.25);
       delay.delayTime.setValueAtTime(0.085, now);
       const wet = ctx.createGain();
-      wet.gain.setValueAtTime(0.22, now);
+      wet.gain.setValueAtTime(0.24, now);
       organOut.connect(delay);
       delay.connect(wet);
-      wet.connect(crowdBus);
+      wet.connect(ctx.destination);
 
       if (kind === 'charge') {
         // Classic 6-note stadium "CHARGE!" fanfare: G4-C5-E5-G5 ... E5-G5!
@@ -1355,19 +1357,25 @@
           { f: 659.25, t: 0.74, d: 0.14 },
           { f: 783.99, t: 0.9, d: 0.48 },
         ];
-        seq.forEach((n) => this._playOrganNote(ctx, organOut, now + n.t, n.d, n.f, 0.07));
+        seq.forEach((n) => this._playOrganNote(ctx, organOut, now + n.t, n.d, n.f, 0.18));
       } else if (kind === 'third_down') {
         // Punchy stadium hype chord sting
         [293.66, 349.23, 440.0].forEach((f) =>
-          this._playOrganNote(ctx, organOut, now, 0.22, f, 0.045)
+          this._playOrganNote(ctx, organOut, now, 0.22, f, 0.12)
         );
         [329.63, 392.0, 493.88].forEach((f) =>
-          this._playOrganNote(ctx, organOut, now + 0.22, 0.36, f, 0.055)
+          this._playOrganNote(ctx, organOut, now + 0.22, 0.38, f, 0.14)
         );
       } else if (kind === 'td_fanfare') {
-        // Celebratory bright C-major stadium organ cadence
-        [261.63, 329.63, 392.0, 523.25].forEach((f) =>
-          this._playOrganNote(ctx, organOut, now + 0.05, 0.85, f, 0.045)
+        // Celebratory bright C-major stadium organ arpeggio + chord (offset after TD chime)
+        const base = now + 0.38;
+        [
+          { f: 523.25, t: 0.0, d: 0.14 },
+          { f: 659.25, t: 0.13, d: 0.14 },
+          { f: 783.99, t: 0.26, d: 0.14 },
+        ].forEach((n) => this._playOrganNote(ctx, organOut, base + n.t, n.d, n.f, 0.15));
+        [261.63, 329.63, 392.0, 523.25, 1046.5].forEach((f) =>
+          this._playOrganNote(ctx, organOut, base + 0.40, 0.82, f, 0.10)
         );
       }
     }

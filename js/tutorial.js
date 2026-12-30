@@ -30,27 +30,35 @@
     {
       id: 'rpo',
       kicker: 'LESSON 2 OF 6 • RPO RUNNING GAME',
-      title: 'RB HANDOFF & RUNNING',
+      title: 'RB HANDOFF & FOLLOW-UP JUKE METERS',
       svg: `
         <svg viewBox="0 0 320 110" class="tut-svg" aria-hidden="true">
           <rect width="320" height="110" rx="10" fill="#090d12" stroke="rgba(255,255,255,0.14)"/>
-          <line x1="20" y1="54" x2="300" y2="54" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 4"/>
-          <circle cx="135" cy="84" r="9" fill="#ffffff"/><text x="135" y="87" text-anchor="middle" font-size="8" font-weight="900" fill="#000">QB</text>
-          <circle cx="185" cy="84" r="9" fill="#22c55e" stroke="#fde047" stroke-width="2"/><text x="185" y="87" text-anchor="middle" font-size="8" font-weight="900" fill="#000">RB</text>
-          <path d="M145 84 L173 84" stroke="#fde047" stroke-width="2.5"/>
-          <rect x="44" y="18" width="64" height="24" rx="5" fill="rgba(34,197,94,0.2)" stroke="#22c55e"/>
-          <text x="76" y="34" text-anchor="middle" font-size="9" font-weight="900" fill="#86efac">LEFT GAP</text>
-          <rect x="128" y="18" width="64" height="24" rx="5" fill="rgba(234,179,8,0.18)" stroke="#eab308"/>
-          <text x="160" y="34" text-anchor="middle" font-size="9" font-weight="900" fill="#fde047">MID GAP</text>
-          <rect x="212" y="18" width="64" height="24" rx="5" fill="rgba(239,68,68,0.18)" stroke="#ef4444"/>
-          <text x="244" y="34" text-anchor="middle" font-size="9" font-weight="900" fill="#fca5a5">RIGHT GAP</text>
+          <line x1="20" y1="62" x2="300" y2="62" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <circle cx="52" cy="86" r="9" fill="#ffffff"/><text x="52" y="89" text-anchor="middle" font-size="8" font-weight="900" fill="#000">QB</text>
+          <circle cx="96" cy="86" r="9" fill="#22c55e" stroke="#fde047" stroke-width="2"/><text x="96" y="89" text-anchor="middle" font-size="8" font-weight="900" fill="#000">RB</text>
+          <path d="M62 86 L84 86" stroke="#fde047" stroke-width="2.5"/>
+          <rect x="26" y="16" width="54" height="20" rx="4" fill="rgba(34,197,94,0.2)" stroke="#22c55e"/>
+          <text x="53" y="29" text-anchor="middle" font-size="8" font-weight="900" fill="#86efac">GAP</text>
+          <text x="96" y="29" text-anchor="middle" font-size="11" font-weight="900" fill="#94a3b8">→</text>
+          <g transform="translate(114, 15)">
+            <rect width="182" height="22" rx="4" fill="rgba(239,68,68,0.28)" stroke="rgba(255,255,255,0.35)"/>
+            <rect x="64" y="1" width="54" height="20" fill="rgba(234,179,8,0.45)"/>
+            <rect x="80" y="1" width="22" height="20" fill="#22c55e"/>
+            <rect x="134" y="1" width="26" height="20" fill="rgba(249,115,22,0.75)" stroke="#fb923c" stroke-width="1"/>
+            <line x1="91" y1="-3" x2="91" y2="25" stroke="#ffffff" stroke-width="2.5"/>
+            <text x="91" y="36" text-anchor="middle" font-size="8" font-weight="900" fill="#86efac">GREEN = CHAIN JUKE (UP TO 5×!)</text>
+            <text x="147" y="48" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fdba74">AVOID FUMBLE ZONE</text>
+          </g>
+          <text x="205" y="89" text-anchor="middle" font-size="8.5" font-weight="800" fill="#fde047">NAIL 5TH GREEN → BREAKAWAY CHANCE!</text>
         </svg>`,
       points: [
-        '<strong>1. Trigger the Handoff:</strong> Right after the snap, a <strong>1.05s RPO window</strong> opens. Click/tap the highlighted <strong>RB</strong>, press <strong>H</strong>, or tap the <strong>HANDOFF</strong> button.',
-        '<strong>2. Pick Your Gap:</strong> Choose <strong>Left</strong>, <strong>Middle</strong>, or <strong>Right</strong> before the timer runs out — pick the lane with the fewest defenders!',
-        '<strong>3. Lock the Run Meter:</strong> Tap anywhere or press <strong>Space</strong> when the cursor hits the <strong>Green sweet spot</strong> to break tackles and rip off explosive gains!',
+        '<strong>1. Handoff &amp; Pick a Gap:</strong> Within the <strong>1.05s RPO window</strong> after the snap, click/tap the highlighted <strong>RB</strong> (or press <strong>H</strong>), then pick the <strong>Left</strong>, <strong>Middle</strong>, or <strong>Right</strong> lane.',
+        '<strong>2. Lock the Initial Burst Meter:</strong> Tap/click anywhere (or press <strong>Space</strong>) when the needle hits <strong>Green</strong> for a strong burst and a wider first juke window.',
+        '<strong>3. Chain Follow-Up Juke Meters (Up to 5×):</strong> After 2 yards, shifting-angle <strong>Juke Meters</strong> pop up! Hit <strong>Green</strong> to break tackles and chain the next juke — each gets faster and tighter, and nailing all <strong>5 Greens</strong> unlocks a <strong>breakaway big-run chance</strong>.',
+        '<strong>4. Avoid the Fumble Strip:</strong> Watch out for the highlighted <strong>15% Fumble Danger Zone</strong> on follow-up juke bars — stopping inside it triggers a miss and risks a <strong>forced fumble</strong>!',
       ],
-      controls: 'Handoff: Click RB / H key / HANDOFF btn  •  Lock Meter: Tap / Click / Space',
+      controls: 'Handoff: Click RB / H key / HANDOFF btn  •  Lock Burst & Juke Meters: Tap / Click / Space',
     },
     {
       id: 'scramble',
@@ -68,7 +76,7 @@
         </svg>`,
       points: [
         '<strong>When Receivers Are Covered:</strong> Once the brief 1.05s RB handoff window closes, click or tap directly on your <strong>QB</strong> in the pocket to tuck it and run!',
-        '<strong>Same Gap &amp; Meter Controls:</strong> Pick an open running lane and nail the timing bar to pick up crucial 1st downs.',
+        '<strong>Same Gap &amp; Follow-Up Juke Meters:</strong> Pick an open running lane, lock the burst meter, and chain up to 5 follow-up juke clicks (avoiding the fumble strip) to pick up crucial 1st downs.',
         '<strong>Risk vs. Reward:</strong> Scrambling into a stacked box or blitz carries higher <strong>fumble risk</strong> on a Red miss. In Season Mode, <em>Scrambler</em> &amp; <em>Unicorn</em> QBs gain extra scramble speed!',
       ],
       controls: 'After RPO window closes: Click / Tap directly on your QB',

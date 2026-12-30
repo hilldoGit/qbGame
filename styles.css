@@ -384,7 +384,8 @@ body {
 .superdef-btn,
 .runmode-btn,
 .playcall-mode-btn,
-.announcer-mode-btn {
+.announcer-mode-btn,
+.crowd-mode-btn {
   flex: 1 1 0;
   padding: 11px 8px;
   background: transparent;
@@ -406,7 +407,8 @@ body {
 .superdef-btn:hover,
 .runmode-btn:hover,
 .playcall-mode-btn:hover,
-.announcer-mode-btn:hover {
+.announcer-mode-btn:hover,
+.crowd-mode-btn:hover {
   border-color: rgba(255, 255, 255, 0.65);
   color: #ffffff;
 }
@@ -419,7 +421,8 @@ body {
 .superdef-btn.active,
 .runmode-btn.active,
 .playcall-mode-btn.active,
-.announcer-mode-btn.active {
+.announcer-mode-btn.active,
+.crowd-mode-btn.active {
   background: #ffffff;
   color: #000000;
   border-color: #ffffff;
@@ -6198,5 +6201,175 @@ button.play-options-summary:hover {
 @media (max-width: 680px) {
   .online-po-picture-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================================
+   Main Menu Utility Button & Feedback / Change Log Modal
+   ========================================================================= */
+.menu-utility-row {
+  width: 100%;
+}
+
+.menu-utility-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.menu-utility-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.55);
+  transform: translateY(-1px);
+}
+
+.menu-utility-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menu-utility-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.menu-utility-title {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.menu-utility-sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.feedback-card {
+  width: min(680px, 96vw);
+}
+
+.feedback-tabs {
+  margin-bottom: 14px;
+}
+
+.feedback-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.feedback-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.feedback-char-count {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.feedback-textarea {
+  resize: vertical;
+  min-height: 108px;
+  font-family: inherit;
+  line-height: 1.45;
+}
+
+.feedback-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.feedback-meta-note {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.changelog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.changelog-entry {
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.changelog-entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.changelog-ver {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #7dd3fc;
+}
+
+.changelog-date {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.changelog-items {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+@media (max-width: 520px) {
+  .menu-utility-btn {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .feedback-tabs {
+    flex-direction: column;
+  }
+
+  .feedback-form-footer .season-btn {
+    width: 100%;
   }
 }

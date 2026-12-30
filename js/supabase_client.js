@@ -269,6 +269,38 @@
     return items;
   }
 
+  /**
+   * Submits a bug report or feature request via the hardened `submit_feedback`
+   * Postgres RPC (parameterized SQL, server-side XSS/length validation, and rate limiting).
+   */
+  async function submitFeedback({ kind, title, description, contactName = '', contactEmail = '', appVersion = '' }) {
+    const client = getClient();
+    if (!client) {
+      throw new Error('Unable to connect to feedback server. Please check your internet connection.');
+    }
+    await ensureSession();
+
+    const ua =
+      typeof navigator !== 'undefined' && navigator.userAgent
+        ? String(navigator.userAgent).slice(0, 200)
+        : '';
+
+    const { data, error } = await client.rpc('submit_feedback', {
+      p_kind: String(kind || '').trim().toLowerCase(),
+      p_title: String(title || '').trim(),
+      p_description: String(description || '').trim(),
+      p_contact_name: String(contactName || '').trim() || null,
+      p_contact_email: String(contactEmail || '').trim() || null,
+      p_app_version: String(appVersion || '').trim() || null,
+      p_user_agent: ua || null,
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Submission failed. Please try again.');
+    }
+    return data;
+  }
+
   global.QBSupabase = {
     URL: SUPABASE_URL,
     PUBLISHABLE_KEY: SUPABASE_PUBLISHABLE_KEY,
@@ -278,5 +310,6 @@
     getActiveOnlineLeagueSummary,
     getCachedOnlineActiveItems,
     getOnlineActiveItems,
+    submitFeedback,
   };
 })(window);
