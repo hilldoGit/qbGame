@@ -3,6 +3,14 @@
 
   const CHANGELOG = [
     {
+      version: 'v4.50',
+      date: '2026-12-29',
+      items: [
+        'Added Home menu turn and game-ready indicators for online 1v1 matches and online league weekly/playoff games.',
+        'Fixed ambient crowd audio continuing to play in the background when switching browser tabs on mobile.',
+      ],
+    },
+    {
       version: 'v4.49',
       date: '2026-12-29',
       items: [
@@ -133,7 +141,7 @@
 
     _getAppVersion() {
       const cfg = global.QBConfig;
-      return cfg && cfg.GAME && cfg.GAME.VERSION ? `v${cfg.GAME.VERSION}` : 'v4.49';
+      return cfg && cfg.GAME && cfg.GAME.VERSION ? `v${cfg.GAME.VERSION}` : 'v4.50';
     }
 
     _captureFormDraft() {

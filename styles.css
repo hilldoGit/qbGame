@@ -5359,6 +5359,17 @@ body {
   color: #ffffff;
 }
 
+.continue-more-btn.has-urgent {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.65);
+}
+
+.continue-more-btn.has-urgent:hover {
+  background: rgba(34, 197, 94, 0.32);
+  color: #bbf7d0;
+}
+
 .continue-more-btn.hidden {
   display: none;
 }
@@ -5551,6 +5562,17 @@ body {
 .mode-card-online:hover {
   border-color: rgba(56, 189, 248, 0.88);
   background: linear-gradient(160deg, rgba(56, 189, 248, 0.16), rgba(255, 255, 255, 0.04));
+}
+
+.mode-card-online.has-urgent {
+  border-color: rgba(74, 222, 128, 0.72);
+  background: linear-gradient(160deg, rgba(34, 197, 94, 0.16), rgba(56, 189, 248, 0.06));
+  box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.2) inset;
+}
+
+.mode-card-online.has-urgent:hover {
+  border-color: rgba(74, 222, 128, 0.95);
+  background: linear-gradient(160deg, rgba(34, 197, 94, 0.22), rgba(56, 189, 248, 0.1));
 }
 
 .mode-card-top {

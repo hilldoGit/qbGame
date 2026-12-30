@@ -489,6 +489,17 @@
         window.visualViewport.addEventListener('scroll', () => this._syncViewportHeight());
       }
 
+      document.addEventListener('visibilitychange', () => {
+        if (
+          !document.hidden &&
+          this.state.phase === 'MENU' &&
+          this.menuOverlayEl &&
+          !this.menuOverlayEl.classList.contains('hidden')
+        ) {
+          this._refreshHomeHub();
+        }
+      });
+
       if (this.incompleteInfoWrapEl) {
         this.incompleteInfoWrapEl.addEventListener('pointerdown', (e) => e.stopPropagation());
       }
@@ -2318,9 +2329,25 @@
       }
 
       if (this.badgeOnlineEl) {
-        const urgentCount = onlineItems.filter((i) => i.urgent).length;
-        if (urgentCount > 0) {
-          this.badgeOnlineEl.textContent = `${urgentCount} YOUR TURN`;
+        const urgentOnline = onlineItems.filter((i) => i.urgent);
+        const urgentCount = urgentOnline.length;
+        if (this.openOnlineBtn) {
+          this.openOnlineBtn.classList.toggle('has-urgent', urgentCount > 0);
+        }
+        if (urgentCount === 1) {
+          const lbl = urgentOnline[0].urgentLabel || 'YOUR TURN';
+          this.badgeOnlineEl.textContent = `● ${lbl}`;
+          this.badgeOnlineEl.classList.remove('hidden');
+          this.badgeOnlineEl.classList.add('urgent');
+        } else if (urgentCount > 1) {
+          const allTurns = urgentOnline.every((i) => i.urgentKind === 'turn');
+          const allGames = urgentOnline.every((i) => i.urgentKind === 'league_game');
+          const multiLbl = allTurns
+            ? `${urgentCount} YOUR TURN`
+            : allGames
+            ? `${urgentCount} GAMES READY`
+            : `${urgentCount} READY`;
+          this.badgeOnlineEl.textContent = `● ${multiLbl}`;
           this.badgeOnlineEl.classList.remove('hidden');
           this.badgeOnlineEl.classList.add('urgent');
         } else if (onlineItems.length > 0) {
@@ -2342,22 +2369,33 @@
       const primary = items[0];
       const rest = items.slice(1);
       if (rest.length === 0) this._continueExpanded = false;
+      const totalUrgent = items.filter((i) => i.urgent).length;
+      const hiddenUrgentCount = rest.filter((i) => i.urgent).length;
 
       this.continueStripEl.classList.toggle('is-urgent', Boolean(primary.urgent));
       if (this.continueKickerEl) {
-        this.continueKickerEl.textContent = primary.urgent
-          ? `🟢 ${primary.urgentLabel || 'YOUR TURN'}`
-          : 'CONTINUE PLAYING';
+        if (primary.urgent) {
+          this.continueKickerEl.textContent =
+            totalUrgent > 1
+              ? `🟢 ${primary.urgentLabel || 'YOUR TURN'} • ${totalUrgent} ONLINE READY`
+              : `🟢 ${primary.urgentLabel || 'YOUR TURN'}`;
+        } else {
+          this.continueKickerEl.textContent = 'CONTINUE PLAYING';
+        }
       }
 
       if (this.continueMoreBtn) {
         if (rest.length > 0) {
           this.continueMoreBtn.textContent = this._continueExpanded
             ? `HIDE (${rest.length}) ▴`
+            : hiddenUrgentCount > 0
+            ? `+${rest.length} MORE (${hiddenUrgentCount} READY) ▾`
             : `+${rest.length} MORE ▾`;
+          this.continueMoreBtn.classList.toggle('has-urgent', !this._continueExpanded && hiddenUrgentCount > 0);
           this.continueMoreBtn.setAttribute('aria-expanded', this._continueExpanded ? 'true' : 'false');
           this.continueMoreBtn.classList.remove('hidden');
         } else {
+          this.continueMoreBtn.classList.remove('has-urgent');
           this.continueMoreBtn.classList.add('hidden');
         }
       }

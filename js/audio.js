@@ -21,8 +21,11 @@
       this._ambientHiFilter = null;
       this._ambientLfo = null;
       this._ambientLevel = 0;
+      this._savedAmbientLevel = 0;
       this._stopGen = 0;
       this._activeCrowdSources = new Set();
+      this._pageHidden = typeof document !== 'undefined' ? Boolean(document.hidden) : false;
+      this._suspendedByVisibility = false;
       try {
         this.muted = global.localStorage.getItem('qbGame.sfxMuted') === 'true';
         this.announcerMuted = global.localStorage.getItem('qbGame.announcerMuted') === 'true';
@@ -31,6 +34,72 @@
         this.muted = false;
         this.announcerMuted = false;
         this.crowdMuted = false;
+      }
+      this._bindVisibilityHandlers();
+    }
+
+    _isPageHidden() {
+      return Boolean(
+        this._pageHidden ||
+          (typeof document !== 'undefined' &&
+            (document.hidden || document.visibilityState === 'hidden'))
+      );
+    }
+
+    _bindVisibilityHandlers() {
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden || document.visibilityState === 'hidden') {
+            this._handlePageHidden();
+          } else {
+            this._handlePageVisible();
+          }
+        });
+        document.addEventListener('freeze', () => this._handlePageHidden());
+        document.addEventListener('resume', () => this._handlePageVisible());
+      }
+      if (typeof global.addEventListener === 'function') {
+        global.addEventListener('pagehide', () => this._handlePageHidden());
+        global.addEventListener('pageshow', () => this._handlePageVisible());
+      }
+    }
+
+    _handlePageHidden() {
+      this._pageHidden = true;
+      if (this._ambientLevel > 0.01) {
+        this._savedAmbientLevel = this._ambientLevel;
+      }
+      // Immediately silence the looping ambient crowd bed so mobile tabs never leak audio
+      this.stopAmbientCrowd(true);
+      if (this.ctx && this.ctx.state === 'running') {
+        this._suspendedByVisibility = true;
+        try {
+          this.ctx.suspend().catch(() => {});
+        } catch (_e) {
+          // Ignore suspend errors
+        }
+      }
+    }
+
+    _handlePageVisible() {
+      if (typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden')) {
+        return;
+      }
+      this._pageHidden = false;
+      if (this._suspendedByVisibility) {
+        this._suspendedByVisibility = false;
+        if (this.ctx && this.ctx.state === 'suspended' && !this.muted) {
+          try {
+            this.ctx.resume().catch(() => {});
+          } catch (_e) {
+            // Ignore resume errors
+          }
+        }
+      }
+      const restoreLevel = this._savedAmbientLevel;
+      this._savedAmbientLevel = 0;
+      if (restoreLevel > 0.01 && !this.muted && !this.crowdMuted) {
+        this.updateAmbientTension(restoreLevel);
       }
     }
 
@@ -157,7 +226,7 @@
     }
 
     _ensureContext() {
-      if (this.muted) return null;
+      if (this.muted || this._isPageHidden()) return null;
       if (!this.ctx) {
         const AudioCtx = global.AudioContext || global.webkitAudioContext;
         if (!AudioCtx) return null;
@@ -183,6 +252,7 @@
     }
 
     stopCrowdEffects() {
+      this._savedAmbientLevel = 0;
       this.stopAmbientCrowd(true);
       if (this._activeCrowdSources && this._activeCrowdSources.size > 0) {
         const sources = Array.from(this._activeCrowdSources);
@@ -1193,8 +1263,14 @@
 
     updateAmbientTension(level = 0) {
       const clamped = Math.max(0, Math.min(1, Number(level) || 0));
+      if (this._isPageHidden()) {
+        this._savedAmbientLevel = clamped > 0.01 ? clamped : 0;
+        this.stopAmbientCrowd(true);
+        return;
+      }
       this._ambientLevel = clamped;
       if (this.muted || this.crowdMuted || clamped <= 0.01) {
+        this._savedAmbientLevel = 0;
         this.stopAmbientCrowd();
         return;
       }
