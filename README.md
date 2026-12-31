@@ -38,4 +38,14 @@ Zero dependencies and no build step required:
 - Open `index.html` directly in a browser, **or**
 - Serve the directory with any static file server (e.g., `python -m http.server 8000`).
 
+## Automated Tests (Pre-Push Checklist)
+
+Before committing or pushing changes, run the zero-dependency test suite locally:
+
+```bash
+node tests/run.js
+```
+
+Use `node tests/run.js --verbose` for detailed per-test output. The suite syntax-checks all JS files, verifies `config.js` / `index.html` / `sw.js` version & precache sync, and runs unit tests for the playbook, full-game rules, season engine, and core entities.
+
 See [ROADMAP.md](ROADMAP.md) for completed milestones, architecture notes, and upcoming plans.
