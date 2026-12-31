@@ -402,6 +402,8 @@
 
         const qMin = (league.settings && league.settings.quarterLengthMin) || 10;
         const qDur = qMin * 60;
+        const isPlayoffGame = league.status === 'playoffs' || (game.week || 1) > 16;
+        const isSuperbOwl = isPlayoffGame && game.week === 20;
         const baseRosters = (league.league_state && league.league_state.rosters) || {};
         const hcps = (league.league_state && league.league_state.handicaps) || {};
         const rosters =
@@ -443,6 +445,8 @@
               settings: {
                 difficulty: (league.settings && league.settings.difficulty) || 'easy',
                 quarterLengthMin: qMin,
+                isPlayoff: isPlayoffGame,
+                isSuperbOwl,
                 weather: game.weather || { mode: 'off', mph: 0 },
                 rosters: {
                   [homeMem.team_id]: rosters[homeMem.team_id] || null,
@@ -957,13 +961,23 @@
         stats: gs[myStatsKey] ? { ...gs[myStatsKey] } : {},
       };
 
-      const theme = {
-        primary: homeTeam.primary,
-        secondary: homeTeam.secondary,
-        accent: homeTeam.accent,
-        endZoneLabel: homeTeam.name.toUpperCase(),
-        midfieldAbbr: homeTeam.abbr,
-      };
+      const isPlayoffMatch = Boolean(settings.isPlayoff);
+      const isSuperbOwlMatch = Boolean(settings.isSuperbOwl);
+      const theme = isSuperbOwlMatch
+        ? {
+            primary: this.League.SUPERB_OWL_SITE.primary,
+            secondary: this.League.SUPERB_OWL_SITE.secondary,
+            accent: this.League.SUPERB_OWL_SITE.accent,
+            endZoneLabel: 'SUPERB OWL • SANTA FE',
+            midfieldAbbr: 'OWL',
+          }
+        : {
+            primary: homeTeam.primary,
+            secondary: homeTeam.secondary,
+            accent: homeTeam.accent,
+            endZoneLabel: homeTeam.name.toUpperCase(),
+            midfieldAbbr: homeTeam.abbr,
+          };
 
       let pendingSyncPromise = Promise.resolve();
       let possessionEnding = false;
@@ -1278,10 +1292,10 @@
 
       const onlineCtx = {
         quarterDuration: qDur,
-        isPlayoff: false,
-        isSuperbOwl: false,
+        isPlayoff: isPlayoffMatch,
+        isSuperbOwl: isSuperbOwlMatch,
         isUserHome: isHome,
-        isNeutralSite: false,
+        isNeutralSite: isSuperbOwlMatch,
         difficulty: settings.difficulty || 'easy',
         weather: settings.weather || { mode: 'off', mph: 0 },
         userOffMod,

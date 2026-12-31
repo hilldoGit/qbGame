@@ -358,7 +358,8 @@
 
         this.activeLeague = lg;
         this.members = mems || [];
-        this.games = gms || [];
+        const activeSeasonNum = lg.season_number || 1;
+        this.games = (gms || []).filter((g) => (g.season_number || 1) === activeSeasonNum);
 
         // Hydrate live H2H status & scores from online_matches so League Progress always reflects active matches
         const activeH2hIds = this.games
@@ -667,7 +668,13 @@
         if (!chosenPos) throw new Error('No valid position available for this pick.');
 
         const record = this.Engine.makeDraftPick(draft, chosenPos);
-        if (!record) throw new Error('That position has already been drafted for this team.');
+        if (!record) {
+          throw new Error(
+            draft.isOffseason
+              ? 'That position is not eligible for this pick (you may need to fill a vacant gap first).'
+              : 'That position has already been drafted for this team.'
+          );
+        }
 
         // Auto-pick consecutive CPU teams until the next human player is on the clock
         this._advanceCpuDraftPicks(draft);
@@ -695,6 +702,65 @@
       }
     }
 
+    async _handleStartOffseasonDraft() {
+      const lg = this.activeLeague;
+      const myMem = this._getMyMember();
+      if (!lg || !myMem || lg.commissioner_id !== this.userId) return;
+
+      this.loading = true;
+      this.errorMsg = null;
+      this.statusMsg = 'Initializing 4-round async offseason draft...';
+      this.render();
+
+      try {
+        const client = this.Supa.getClient();
+        const curState = lg.league_state && typeof lg.league_state === 'object' ? lg.league_state : {};
+        let off = curState.offseason;
+        if (!off || !off.retirements || !off.draftOrder) {
+          const baseRosters = curState.rosters || {};
+          const regSchedule = buildScheduleFromGames(this.games);
+          off = {
+            nextSeasonNumber: (lg.season_number || 1) + 1,
+            retirements: this.Engine.rollOffseasonRetirements(baseRosters),
+            draftOrder: this.Engine.computeOffseasonDraftOrder(regSchedule, curState.playoffs || null),
+          };
+        }
+
+        const draft = this.Engine.createOffseasonDraftState(
+          off.retirements.rosters,
+          off.draftOrder,
+          myMem.team_id
+        );
+        this._advanceCpuDraftPicks(draft);
+
+        const nextState = {
+          ...curState,
+          offseason: off,
+          draft,
+        };
+        if (draft.completed) {
+          nextState.rosters = draft.rosters;
+        }
+
+        const { error } = await client
+          .from('leagues')
+          .update({
+            status: 'draft',
+            league_state: nextState,
+          })
+          .eq('id', lg.id);
+        if (error) throw error;
+
+        this.lastDraftReveal = null;
+        await this._openLeague(lg.id);
+      } catch (err) {
+        this.errorMsg = this._friendlyError(err);
+        this.statusMsg = null;
+        this.loading = false;
+        this.render();
+      }
+    }
+
     async _handleStartSeason(useDraftedRosters = false) {
       const lg = this.activeLeague;
       if (!lg || lg.commissioner_id !== this.userId) return;
@@ -708,13 +774,14 @@
       try {
         const client = this.Supa.getClient();
         const allTeamIds = this.League.TEAMS.map((t) => t.id);
+        const curState = lg.league_state && typeof lg.league_state === 'object' ? lg.league_state : {};
+        const curDraft = curState.draft || null;
+        const isOffseasonLaunch = Boolean(useDraftedRosters && curDraft && curDraft.isOffseason);
+        const nextSeasonNumber = isOffseasonLaunch
+          ? (curState.offseason && curState.offseason.nextSeasonNumber) || (lg.season_number || 1) + 1
+          : lg.season_number || 1;
         const draftedRosters =
-          useDraftedRosters &&
-          lg.league_state &&
-          lg.league_state.draft &&
-          lg.league_state.draft.rosters
-            ? lg.league_state.draft.rosters
-            : null;
+          useDraftedRosters && curDraft && curDraft.rosters ? curDraft.rosters : null;
         const rosters = draftedRosters || this.Engine.generateRandomizedRosters(allTeamIds);
         const schedule = this.League.generateSchedule();
         const humanTeams = new Set(this.members.map((m) => m.team_id));
@@ -725,7 +792,7 @@
             const isH2H = humanTeams.has(g.home) && humanTeams.has(g.away);
             gameRows.push({
               league_id: lg.id,
-              season_number: lg.season_number || 1,
+              season_number: nextSeasonNumber,
               week: wk.week,
               home_team_id: g.home,
               away_team_id: g.away,
@@ -740,19 +807,26 @@
         const { error: insErr } = await client.from('league_games').insert(gameRows);
         if (insErr) throw insErr;
 
+        const nextLeagueState = {
+          ...curState,
+          rosters,
+        };
+        delete nextLeagueState.playoffs;
+        delete nextLeagueState.offseason;
+        delete nextLeagueState.draft;
+
         const { error: updErr } = await client
           .from('leagues')
           .update({
             status: 'regular_season',
+            season_number: nextSeasonNumber,
             current_week: 1,
-            league_state: {
-              ...(lg.league_state || {}),
-              rosters,
-            },
+            league_state: nextLeagueState,
           })
           .eq('id', lg.id);
         if (updErr) throw updErr;
 
+        this.hubTab = 'matchup';
         await this._openLeague(lg.id);
       } catch (err) {
         this.errorMsg = this._friendlyError(err);
@@ -1227,6 +1301,7 @@
           if (!poGames || poGames.length === 0) return;
           const rows = poGames.map((pg) => ({
             league_id: lg.id,
+            season_number: lg.season_number || 1,
             week: weekNum,
             home_team_id: pg.home,
             away_team_id: pg.away,
@@ -1297,6 +1372,33 @@
             this.Engine.advancePlayoffsIfRoundComplete(po);
             const nextState = { ...curState, playoffs: po };
             if (po.champion) {
+              const regSchedule = buildScheduleFromGames(this.games);
+              const baseRosters = curState.rosters || {};
+              const retirements = this.Engine.rollOffseasonRetirements(baseRosters);
+              const draftOrder = this.Engine.computeOffseasonDraftOrder(regSchedule, po);
+              const seasonNum = lg.season_number || 1;
+              const owlGame = po.rounds && po.rounds[4] && po.rounds[4][0];
+              const champTeam = this.League.getTeam(po.champion);
+              const champOwner = this._memberByTeam(po.champion);
+              const owlScore = owlGame
+                ? `${this.League.getTeam(owlGame.away).abbr} ${owlGame.awayScore}–${owlGame.homeScore} ${this.League.getTeam(owlGame.home).abbr}`
+                : '';
+              const prevTrophies = Array.isArray(curState.trophyCase) ? curState.trophyCase.slice() : [];
+              if (!prevTrophies.some((t) => t.seasonNumber === seasonNum)) {
+                prevTrophies.push({
+                  seasonNumber: seasonNum,
+                  championTeamId: po.champion,
+                  championOwner: champOwner ? champOwner.display_name : 'CPU',
+                  owlScore,
+                  completedAt: Date.now(),
+                });
+              }
+              nextState.trophyCase = prevTrophies;
+              nextState.offseason = {
+                nextSeasonNumber: seasonNum + 1,
+                retirements,
+                draftOrder,
+              };
               const { error: lgErr } = await client
                 .from('leagues')
                 .update({
@@ -1305,8 +1407,7 @@
                 })
                 .eq('id', lg.id);
               if (lgErr) throw lgErr;
-              const champTeam = this.League.getTeam(po.champion);
-              this.statusMsg = `🏆 ${champTeam.fullName} win the Superb Owl!`;
+              this.statusMsg = `🏆 ${champTeam.fullName} win the Superb Owl! Offseason retirements are ready.`;
             } else {
               const nextWeek = 16 + po.round;
               await insertPlayoffRoundGames(po.rounds[po.round], nextWeek);
@@ -1407,16 +1508,23 @@
               .map(({ league, member }) => {
                 const team = this.League.getTeam(member.team_id);
                 const myPick = isMyDraftPick(league, member);
+                const sNum = league.season_number || 1;
+                const dObj = league.league_state && league.league_state.draft;
+                const isOffDraft = Boolean(dObj && dObj.isOffseason);
                 const stage =
                   league.status === 'lobby'
                     ? 'LOBBY (WAITING TO START)'
                     : league.status === 'draft'
                     ? myPick
                       ? 'YOUR PICK ON THE CLOCK!'
+                      : isOffDraft
+                      ? `S${sNum + 1} OFFSEASON DRAFT IN PROGRESS`
                       : 'ASYNC SNAKE DRAFT IN PROGRESS'
+                    : league.status === 'playoffs'
+                    ? `S${sNum} PLAYOFFS • ${this._playoffRoundName(Math.max(1, (league.current_week || 17) - 16))}`
                     : league.status === 'complete'
-                    ? 'SEASON COMPLETE'
-                    : `WEEK ${league.current_week} OF 16`;
+                    ? `SEASON ${sNum} COMPLETE • OFFSEASON`
+                    : `S${sNum} • WEEK ${league.current_week} OF 16`;
                 return `
                   <div class="season-slot-card ${myPick ? 'online-my-turn-card' : ''}">
                     <div class="season-slot-head">
@@ -1783,6 +1891,13 @@
         return;
       }
       const isCommish = lg.commissioner_id === this.userId;
+      const isOff = Boolean(draft.isOffseason);
+      const totalRounds = draft.totalRounds || (isOff ? 4 : 8);
+      const totalPicks = draft.pickOrder ? draft.pickOrder.length : totalRounds * 16;
+      const nextSeasonNum = isOff
+        ? (lg.league_state && lg.league_state.offseason && lg.league_state.offseason.nextSeasonNumber) ||
+          (lg.season_number || 1) + 1
+        : lg.season_number || 1;
 
       if (draft.completed) {
         const rankings = this.League.TEAMS.map((t) => {
@@ -1829,8 +1944,8 @@
         this.rootEl.innerHTML = `
           <div class="season-topbar">
             <div>
-              <div class="season-kicker">${escapeHtml(lg.name)} • CODE ${escapeHtml(lg.code)}</div>
-              <h2 class="season-heading">DRAFT COMPLETE — POWER RANKINGS</h2>
+              <div class="season-kicker">${escapeHtml(lg.name)} • ${isOff ? `SEASON ${nextSeasonNum} OFFSEASON DRAFT` : `CODE ${escapeHtml(lg.code)}`}</div>
+              <h2 class="season-heading">${isOff ? `SEASON ${nextSeasonNum} POWER RANKINGS` : 'DRAFT COMPLETE — POWER RANKINGS'}</h2>
             </div>
             <div class="online-top-actions">
               <button class="hud-btn" data-ol-action="refresh-draft">REFRESH</button>
@@ -1849,8 +1964,8 @@
           <div class="season-slot-actions">
             ${
               isCommish
-                ? `<button class="season-btn primary" data-ol-action="launch-season-from-draft" ${this.loading ? 'disabled' : ''}>LAUNCH 16-WEEK SEASON</button>`
-                : `<div class="online-wait-note">Draft finished! Waiting for commissioner to launch Week 1...</div>`
+                ? `<button class="season-btn primary" data-ol-action="launch-season-from-draft" ${this.loading ? 'disabled' : ''}>${isOff ? `LAUNCH SEASON ${nextSeasonNum} (16 WEEKS)` : 'LAUNCH 16-WEEK SEASON'}</button>`
+                : `<div class="online-wait-note">Draft finished! Waiting for commissioner to launch Season ${nextSeasonNum} Week 1...</div>`
             }
           </div>
         `;
@@ -1873,6 +1988,13 @@
       const myRoster = draft.rosters[myMem.team_id] || {};
       const myTeam = this.League.getTeam(myMem.team_id);
 
+      const allowedSet = new Set(
+        this.Engine.getAllowedPositionsForPick(draft, myMem.team_id).map((p) => p.id)
+      );
+      const userGaps = this.Engine.POSITIONS.filter((p) => !myRoster[p.id]).length;
+      const roundsLeft = totalRounds - slot.round + 1;
+      const forcedGapFill = isOff && isMyTurn && userGaps > 0 && userGaps >= roundsLeft;
+
       let revealHtml = '';
       if (this.lastDraftReveal) {
         const rev = this.lastDraftReveal;
@@ -1881,10 +2003,21 @@
           rev.archetype && this.Engine.QB_ARCHETYPES[rev.archetype]
             ? ` • ${this.Engine.QB_ARCHETYPES[rev.archetype].label.toUpperCase()}`
             : '';
+        let outcomeBadge = '';
+        if (isOff) {
+          if (rev.outcome === 'upgraded') {
+            outcomeBadge = `<span class="season-pill green">UPGRADED #${rev.prevRank} → #${rev.rank}!</span>`;
+          } else if (rev.outcome === 'kept_incumbent') {
+            outcomeBadge = `<span class="season-pill">KEPT INCUMBENT #${rev.prevRank}</span>`;
+          } else {
+            outcomeBadge = `<span class="season-pill green">GAP FILLED!</span>`;
+          }
+        }
         revealHtml = `
           <div class="online-draft-reveal">
             <strong>PICK #${rev.overall} (${revTeam.abbr}):</strong>
             ${rev.posId} — Rank #${rev.rank} (${rev.grade})${archLabel}
+            ${outcomeBadge}
             ${rev.tag ? `<span class="season-pill gold">${escapeHtml(rev.tag)}</span>` : ''}
           </div>
         `;
@@ -1893,8 +2026,10 @@
       const posCardsHtml = this.Engine.POSITIONS.map((p) => {
         const drafted = myRoster[p.id];
         const pool = draft.pools[p.id] || [];
-        const bestAvail = pool.length > 0 ? `#${pool[0]}` : '--';
-        if (drafted) {
+        const bestAvail = pool.length > 0 ? `#${pool[0]} (${this.Engine.rankToGrade(pool[0])})` : '--';
+        const canPick = isMyTurn && !this.loading && allowedSet.has(p.id) && pool.length > 0;
+
+        if (!isOff && drafted) {
           const arch =
             drafted.archetype && this.Engine.QB_ARCHETYPES[drafted.archetype]
               ? ` • ${this.Engine.QB_ARCHETYPES[drafted.archetype].label}`
@@ -1910,16 +2045,49 @@
             </div>
           `;
         }
-        const canPick = isMyTurn && !this.loading;
+
+        if (isOff && drafted) {
+          const arch =
+            drafted.archetype && this.Engine.QB_ARCHETYPES[drafted.archetype]
+              ? ` • ${this.Engine.QB_ARCHETYPES[drafted.archetype].label}`
+              : '';
+          const statusPill =
+            drafted.offseasonStatus === 'upgraded'
+              ? '<span class="season-pill green">UPGRADED</span>'
+              : drafted.offseasonStatus === 'filled_gap'
+              ? '<span class="season-pill green">ROOKIE</span>'
+              : '';
+          const metaTxt = canPick
+            ? `TRY UPGRADE • BEST LEFT: ${bestAvail}`
+            : forcedGapFill
+            ? 'MUST FILL VACANT GAP FIRST'
+            : `BEST LEFT: ${bestAvail}`;
+          return `
+            <button
+              type="button"
+              class="online-draft-pos drafted ${canPick ? 'pickable' : 'locked'}"
+              data-draft-pos="${p.id}"
+              ${canPick ? '' : 'disabled'}
+            >
+              <div class="online-draft-pos-top">
+                <span class="online-draft-pos-id">${p.id}</span>
+                <span class="season-pill gold">#${drafted.rank} (${drafted.grade})</span>
+              </div>
+              <div class="online-draft-pos-label">${escapeHtml(p.label)}${escapeHtml(arch)} ${statusPill}</div>
+              <div class="online-draft-pos-meta">${metaTxt}</div>
+            </button>
+          `;
+        }
+
         return `
           <button
             type="button"
-            class="online-draft-pos ${canPick ? 'pickable' : 'locked'}"
+            class="online-draft-pos ${isOff ? 'vacant-gap' : ''} ${canPick ? 'pickable' : 'locked'}"
             data-draft-pos="${p.id}"
             ${canPick ? '' : 'disabled'}
           >
             <div class="online-draft-pos-top">
-              <span class="online-draft-pos-id">${p.id}</span>
+              <span class="online-draft-pos-id">${p.id}${isOff ? ' <span class="season-pill red">GAP</span>' : ''}</span>
               <span class="online-draft-pos-side">${p.side}</span>
             </div>
             <div class="online-draft-pos-label">${escapeHtml(p.label)}</div>
@@ -1936,23 +2104,35 @@
               .map((rec) => {
                 const t = this.League.getTeam(rec.teamId);
                 const own = this._memberByTeam(rec.teamId);
+                const outcomeTag =
+                  rec.outcome === 'upgraded'
+                    ? '<span class="online-owner-tag">UPGRADE</span>'
+                    : rec.outcome === 'kept_incumbent'
+                    ? `<span class="online-owner-tag">KEPT #${rec.prevRank}</span>`
+                    : rec.tag
+                    ? `<span class="online-owner-tag">${escapeHtml(rec.tag)}</span>`
+                    : '';
                 return `
                   <div class="online-draft-feed-row ${own ? 'human' : ''}">
                     <span class="online-draft-pick-num">#${rec.overall}</span>
                     ${this.League.getTeamLogoSvg(t.id, 20)}
                     <span class="online-draft-feed-team">${t.abbr}${own ? ` (${escapeHtml(own.display_name)})` : ''}</span>
                     <span class="online-draft-feed-pos">${rec.posId} #${rec.rank} (${rec.grade})</span>
-                    ${rec.tag ? `<span class="online-owner-tag">${escapeHtml(rec.tag)}</span>` : ''}
+                    ${outcomeTag}
                   </div>
                 `;
               })
               .join('');
 
+      const forcedBannerHtml = forcedGapFill
+        ? `<div class="draft-forced-banner">REQUIRED PICK: You have ${userGaps} vacant position${userGaps === 1 ? '' : 's'} left with ${roundsLeft} round${roundsLeft === 1 ? '' : 's'} remaining — you must fill a GAP!</div>`
+        : '';
+
       this.rootEl.innerHTML = `
         <div class="season-topbar">
           <div>
-            <div class="season-kicker">${escapeHtml(lg.name)} • ASYNC SNAKE DRAFT • ROUND ${slot.round} OF 8</div>
-            <h2 class="season-heading">PICK #${slot.overall} OF 128</h2>
+            <div class="season-kicker">${escapeHtml(lg.name)} • ${isOff ? `SEASON ${nextSeasonNum} OFFSEASON DRAFT (NO SNAKE)` : 'ASYNC SNAKE DRAFT'} • ROUND ${slot.round} OF ${totalRounds}</div>
+            <h2 class="season-heading">PICK #${slot.overall} OF ${totalPicks}</h2>
           </div>
           <div class="online-top-actions">
             <button class="hud-btn" data-ol-action="refresh-draft">REFRESH</button>
@@ -1960,6 +2140,7 @@
           </div>
         </div>
         ${this._bannerHtml()}
+        ${forcedBannerHtml}
         <div class="online-clock-banner ${isMyTurn ? 'my-turn' : ''}">
           <div class="online-member-left">
             ${this.League.getTeamLogoSvg(onClockTeam.id, 40)}
@@ -1975,7 +2156,7 @@
           }
         </div>
         ${revealHtml}
-        <div class="online-subhead">YOUR ROSTER (${escapeHtml(myTeam.fullName)}) — ${isMyTurn ? 'CLICK A POSITION TO DRAFT' : 'WAIT FOR YOUR TURN'}</div>
+        <div class="online-subhead">YOUR ROSTER (${escapeHtml(myTeam.fullName)}${isOff ? ` • ${userGaps} GAP${userGaps === 1 ? '' : 'S'} LEFT` : ''}) — ${isMyTurn ? 'CLICK A POSITION TO DRAFT' : 'WAIT FOR YOUR TURN'}</div>
         <div class="online-draft-grid">${posCardsHtml}</div>
         <div class="online-subhead">RECENT DRAFT PICKS</div>
         <div class="online-draft-feed">${feedHtml}</div>
@@ -2003,7 +2184,7 @@
         stats[t.id] = this.Engine.createEmptyTeamStats();
       }
       for (const g of this.games || []) {
-        if (g.status !== 'final' || !g.box_score) continue;
+        if (g.status !== 'final' || !g.box_score || (g.week || 1) > 16) continue;
         if (g.box_score.home && Object.keys(g.box_score.home).length > 0) {
           this.Engine.mergeBoxScoreIntoSeasonStats(stats, g.home_team_id, g.box_score.home);
         }
@@ -2032,7 +2213,7 @@
           : `SEASON ${lg.season_number || 1} • WEEK ${lg.current_week} OF 16`;
 
       const tabsHtml = [
-        { id: 'matchup', label: 'NEXT GAME' },
+        { id: 'matchup', label: lg.status === 'complete' ? 'OFFSEASON' : 'NEXT GAME' },
         { id: 'schedule', label: 'SCHEDULE' },
         { id: 'standings', label: 'STANDINGS' },
         { id: 'playoffs', label: 'PLAYOFFS' },
@@ -2122,6 +2303,8 @@
             this._openLookIn(btn.dataset.gameId);
           } else if (act === 'advance-week') {
             this._handleAdvanceWeek();
+          } else if (act === 'start-offseason-draft') {
+            this._handleStartOffseasonDraft();
           } else if (act === 'hcp-inc') {
             this._adjustTeamHandicap(btn.dataset.teamId, 1);
           } else if (act === 'hcp-dec') {
@@ -2435,7 +2618,135 @@
       `;
     }
 
+    _renderOffseasonCard(lg, myMem, isCommish) {
+      const curState = lg.league_state && typeof lg.league_state === 'object' ? lg.league_state : {};
+      const po = curState.playoffs || null;
+      const off = curState.offseason || null;
+      const trophyCase = Array.isArray(curState.trophyCase) ? curState.trophyCase : [];
+      const seasonNum = lg.season_number || 1;
+      const nextSeasonNum = (off && off.nextSeasonNumber) || seasonNum + 1;
+
+      const champId = po && po.champion ? po.champion : null;
+      const champTeam = champId ? this.League.getTeam(champId) : null;
+      const champOwner = champId ? this._memberByTeam(champId) : null;
+      const owlGame = po && po.rounds && po.rounds[4] && po.rounds[4][0];
+      const scoreLine = owlGame
+        ? `${this.League.getTeam(owlGame.away).abbr} ${owlGame.awayScore} – ${owlGame.homeScore} ${this.League.getTeam(owlGame.home).abbr}`
+        : '';
+
+      const champHeroHtml = champTeam
+        ? `
+          <div class="season-end-hero" style="margin-bottom:14px;">
+            ${this.League.getSuperbOwlSvg(68)}
+            <div class="season-kicker">SEASON ${seasonNum} • SUPERB OWL • SANTA FE, NM</div>
+            <h2 class="season-heading">${champId === myMem.team_id ? '🏆 YOU WON THE SUPERB OWL!' : `🏆 ${escapeHtml(champTeam.fullName)} WIN THE SUPERB OWL!`}</h2>
+            <div class="season-end-champ">
+              ${this.League.getTeamLogoSvg(champTeam.id, 44)}
+              <span>${escapeHtml(scoreLine)}${champOwner ? ` • ${escapeHtml(champOwner.display_name)}` : ''}</span>
+            </div>
+          </div>`
+        : '';
+
+      let retirementsHtml = '';
+      if (off && off.retirements && off.draftOrder) {
+        const myRet = (off.retirements.retired && off.retirements.retired[myMem.team_id]) || [];
+        const needCounts = off.retirements.leagueNeedCounts || {};
+        const pickSlotNum = off.draftOrder.indexOf(myMem.team_id) + 1;
+
+        const myRetCards = myRet
+          .map((item) => {
+            const posMeta = this.Engine.POSITIONS.find((p) => p.id === item.posId) || {
+              label: item.posId,
+              short: item.posId,
+            };
+            const prev = item.prev;
+            const archText =
+              prev && prev.archetype && this.Engine.QB_ARCHETYPES[prev.archetype]
+                ? ` • ${this.Engine.QB_ARCHETYPES[prev.archetype].label}`
+                : '';
+            return `
+              <div class="retire-card">
+                <div class="retire-pos-badge">${posMeta.short}</div>
+                <div class="retire-info">
+                  <div class="retire-title">${escapeHtml(posMeta.label)} RETIRED</div>
+                  <div class="retire-sub">Former Starter: ${
+                    prev
+                      ? `<span class="draft-grade-mini ${gradeClass(prev.grade)}">${prev.grade} (#${prev.rank})</span>${escapeHtml(archText)}`
+                      : 'Starter'
+                  }</div>
+                </div>
+                <span class="draft-tag bust">VACANT GAP</span>
+              </div>`;
+          })
+          .join('');
+
+        const demandChips = this.Engine.POSITIONS.map((p) => {
+          const cnt = needCounts[p.id] || 0;
+          return `<div class="retire-demand-chip ${cnt >= 4 ? 'hot' : ''}"><span>${p.short}</span><strong>${cnt}</strong></div>`;
+        }).join('');
+
+        const orderChips = off.draftOrder
+          .map((tid, idx) => {
+            const t = this.League.getTeam(tid);
+            const own = this._memberByTeam(tid);
+            const isMe = tid === myMem.team_id;
+            return `<span class="season-pill ${isMe ? 'green' : own ? 'gold' : ''}">#${idx + 1} ${t.abbr}${own ? ` (${escapeHtml(own.display_name)})` : ''}</span>`;
+          })
+          .join('');
+
+        retirementsHtml = `
+          <div class="online-div-block" style="padding:14px;margin-bottom:14px;">
+            <div class="menu-label">SEASON ${nextSeasonNum} OFFSEASON • YOUR DRAFT SLOT: #${pickSlotNum} OF 16 (4 ROUNDS • NO SNAKE)</div>
+            <p class="season-intro" style="margin:6px 0 12px;">Two position groups randomly retired on every team. Fill both vacant gaps in the 4-round Offseason Draft, then use your remaining picks to try to upgrade other groups! (≤ 6 S-tier stars league-wide)</p>
+            <div class="menu-label">YOUR RETIRING POSITION GROUPS</div>
+            <div class="retire-cards-list">${myRetCards}</div>
+            <div class="menu-label" style="margin-top:12px;">LEAGUE-WIDE RETIREMENT DEMAND</div>
+            <div class="retire-demand-grid">${demandChips}</div>
+            <div class="menu-label" style="margin-top:12px;">SEASON ${nextSeasonNum} DRAFT ORDER (REVERSE STANDINGS)</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${orderChips}</div>
+          </div>`;
+      }
+
+      const trophyHtml =
+        trophyCase.length > 0
+          ? `
+            <div class="online-div-block" style="padding:12px;margin-bottom:14px;">
+              <div class="menu-label">LEAGUE TROPHY CASE</div>
+              <div class="online-draft-feed" style="margin-top:6px;">
+                ${trophyCase
+                  .slice()
+                  .reverse()
+                  .map((tr) => {
+                    const ct = this.League.getTeam(tr.championTeamId);
+                    return `
+                      <div class="online-draft-feed-row">
+                        <span class="online-draft-pick-num">S${tr.seasonNumber}</span>
+                        ${this.League.getTeamLogoSvg(ct.id, 20)}
+                        <span class="online-draft-feed-team">🏆 ${escapeHtml(ct.fullName)} (${escapeHtml(tr.championOwner || 'CPU')})</span>
+                        <span class="online-draft-feed-pos">${escapeHtml(tr.owlScore || '')}</span>
+                      </div>`;
+                  })
+                  .join('')}
+              </div>
+            </div>`
+          : '';
+
+      const actionBar = isCommish
+        ? `
+          <div class="online-commish-bar">
+            <span class="online-commish-note">Commissioner: Review retirements &amp; start the Season ${nextSeasonNum} 4-Round Async Offseason Draft when ready.</span>
+            <button class="season-btn primary" data-ol-action="start-offseason-draft" ${this.loading ? 'disabled' : ''}>START SEASON ${nextSeasonNum} OFFSEASON DRAFT →</button>
+          </div>`
+        : `<div class="online-wait-note">Season ${seasonNum} complete! Waiting for the Commissioner to launch the Season ${nextSeasonNum} 4-Round Offseason Draft...</div>`;
+
+      return `${champHeroHtml}${retirementsHtml}${trophyHtml}${actionBar}`;
+    }
+
     _renderHubMatchup(lg, myMem, isCommish, standings) {
+      if (lg.status === 'complete') {
+        return this._renderOffseasonCard(lg, myMem, isCommish);
+      }
+
       const wkGames = this.games.filter((g) => g.week === lg.current_week);
       const myGame = wkGames.find(
         (g) => g.home_team_id === myMem.team_id || g.away_team_id === myMem.team_id
@@ -2486,8 +2797,18 @@
           (weather.mode === 'off'
             ? 'CALM / DOME'
             : `${weather.mode.toUpperCase()} (${weather.mph || 0} MPH)`);
-        const siteLabel = `${homeTeam.stadium}${homeTeam.dome ? ' (DOME)' : ''}`;
-        const typeTag = myGame.is_h2h
+        const isPlayoffGame = lg.status === 'playoffs' || (myGame.week || 1) > 16;
+        const playoffRoundNum = isPlayoffGame ? Math.max(1, (myGame.week || lg.current_week || 17) - 16) : 0;
+        const isSuperbOwl = isPlayoffGame && playoffRoundNum === 4;
+        const roundLabel = isPlayoffGame ? this._playoffRoundName(playoffRoundNum) : `WEEK ${lg.current_week}`;
+        const siteLabel = isSuperbOwl
+          ? `${this.League.SUPERB_OWL_SITE.stadium} • ${this.League.SUPERB_OWL_SITE.city}`
+          : `${homeTeam.stadium}${homeTeam.dome ? ' (DOME)' : ''}`;
+        const typeTag = isSuperbOwl
+          ? `SUPERB OWL${myGame.is_h2h ? ' • H2H' : ''}`
+          : isPlayoffGame
+          ? `${roundLabel} PLAYOFF${myGame.is_h2h ? ' • H2H' : ''}`
+          : myGame.is_h2h
           ? 'HEAD-TO-HEAD VS FRIEND'
           : homeTeam.division === awayTeam.division
           ? 'DIVISION RIVALRY'
@@ -2505,12 +2826,12 @@
           actionBlock = `<div class="online-wait-note">Your score is locked in! Waiting for ${escapeHtml(oppName)} to play...</div>`;
         } else {
           const savedSnap = this._getSavedGameSnapshot(myGame);
-          let btnLabel = myGame.is_h2h ? 'OPEN H2H MATCH ROOM' : `PLAY WEEK ${lg.current_week} GAME`;
+          let btnLabel = myGame.is_h2h ? 'OPEN H2H MATCH ROOM' : `PLAY ${roundLabel} GAME`;
           if (!myGame.is_h2h && savedSnap) {
             const qLabel = savedSnap.quarter <= 4 ? `Q${savedSnap.quarter}` : 'OT';
             const mySc = savedSnap.playerScore ?? 0;
             const oppSc = savedSnap.cpuScore ?? 0;
-            btnLabel = `RESUME WEEK ${lg.current_week} GAME (${qLabel} • ${mySc}–${oppSc})`;
+            btnLabel = `RESUME ${roundLabel} GAME (${qLabel} • ${mySc}–${oppSc})`;
           }
           actionBlock = `<button class="season-btn primary big" data-ol-action="play-week-game" ${this.loading ? 'disabled' : ''}>${btnLabel}</button>`;
         }
@@ -2572,6 +2893,8 @@
       }
 
       // Weekly human completion tracker
+      const poObj = lg.league_state && lg.league_state.playoffs;
+      const curPoRound = lg.status === 'playoffs' ? Math.max(1, (lg.current_week || 17) - 16) : 0;
       const humanChecks = this.members
         .map((m) => {
           const team = this.League.getTeam(m.team_id);
@@ -2579,6 +2902,18 @@
           let badge = '<span class="season-pill">PENDING</span>';
           let vsText = '';
           let lookInBtn = '';
+          if (!g && lg.status === 'playoffs') {
+            const hasBye =
+              curPoRound === 1 &&
+              poObj &&
+              poObj.seeds &&
+              ['great_lakes', 'heartland'].some((c) =>
+                (poObj.seeds[c] || []).slice(0, 2).some((s) => s.teamId === m.team_id)
+              );
+            badge = hasBye
+              ? '<span class="season-pill gold">1ST-ROUND BYE</span>'
+              : '<span class="season-pill">ELIMINATED</span>';
+          }
           if (g) {
             const isHome = g.home_team_id === m.team_id;
             const oppId = isHome ? g.away_team_id : g.home_team_id;
@@ -2650,10 +2985,14 @@
           `
           : '';
 
+      const progressHeading =
+        lg.status === 'playoffs'
+          ? `${this._playoffRoundName(Math.max(1, (lg.current_week || 17) - 16))} LEAGUE PROGRESS`
+          : `WEEK ${lg.current_week} LEAGUE PROGRESS`;
+
       return `
         ${matchupCard}
-        <div class="online-subhead">WEEK ${lg.current_week} LEAGUE PROGRESS</div>
-        <div class="online-member-list">${humanChecks}</div>
+        ${lg.status !== 'complete' ? `<div class="online-subhead">${progressHeading}</div><div class="online-member-list">${humanChecks}</div>` : ''}
         ${commishBar}
       `;
     }
@@ -3047,11 +3386,16 @@
       const awayWon = (g.away_score ?? 0) > (g.home_score ?? 0);
       const homeWon = (g.home_score ?? 0) > (g.away_score ?? 0);
 
+      const wkLabel =
+        (g.week || 1) > 16
+          ? this._playoffRoundName(Math.max(1, g.week - 16))
+          : `WEEK ${g.week}`;
+
       return `
         <div class="online-boxscore-card">
           <div class="online-boxscore-top">
-            <span class="menu-label">WEEK ${g.week} BOX SCORE ${g.is_h2h ? '• H2H' : ''}</span>
-            <button type="button" class="hud-btn menu-back-btn" data-ol-action="close-boxscore">← BACK TO WEEK ${g.week}</button>
+            <span class="menu-label">${wkLabel} BOX SCORE ${g.is_h2h ? '• H2H' : ''}</span>
+            <button type="button" class="hud-btn menu-back-btn" data-ol-action="close-boxscore">← BACK TO ${wkLabel}</button>
           </div>
           <div class="online-boxscore-header">
             <div class="online-boxscore-team ${awayWon ? 'winner' : ''}">
@@ -3087,10 +3431,20 @@
       }
 
       const wk = this.scheduleWeek || lg.current_week || 1;
-      const weekBtns = Array.from({ length: 16 }, (_, i) => {
+      const regWeekBtns = Array.from({ length: 16 }, (_, i) => {
         const w = i + 1;
         return `<button class="online-wk-pill ${w === wk ? 'active' : ''}" data-ol-week="${w}">W${w}</button>`;
-      }).join('');
+      });
+      const maxGameWeek = this.games.reduce((mx, g) => Math.max(mx, g.week || 1), lg.current_week || 1);
+      const poLabels = { 17: 'WC', 18: 'DIV', 19: 'CONF', 20: 'OWL' };
+      for (let pw = 17; pw <= Math.min(20, maxGameWeek); pw++) {
+        if (this.games.some((g) => g.week === pw) || lg.current_week >= pw) {
+          regWeekBtns.push(
+            `<button class="online-wk-pill ${pw === wk ? 'active' : ''}" data-ol-week="${pw}">${poLabels[pw]}</button>`
+          );
+        }
+      }
+      const weekBtns = regWeekBtns.join('');
 
       const wkGames = this.games.filter((g) => g.week === wk);
       const cards = wkGames

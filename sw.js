@@ -1,4 +1,4 @@
-const APP_VERSION = '4.54';
+const APP_VERSION = '4.55';
 const CACHE_NAME = `qb-game-v${APP_VERSION}`;
 const PRECACHE_URLS = [
   './',

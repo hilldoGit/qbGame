@@ -4637,6 +4637,26 @@ body {
   background: rgba(250, 204, 21, 0.07);
 }
 
+.online-draft-pos.drafted.pickable {
+  cursor: pointer;
+  border-color: rgba(250, 204, 21, 0.7);
+}
+
+.online-draft-pos.drafted.pickable:hover {
+  background: rgba(250, 204, 21, 0.16);
+  transform: translateY(-1px);
+}
+
+.online-draft-pos.vacant-gap {
+  border-color: rgba(239, 68, 68, 0.65);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.online-draft-pos.vacant-gap.pickable:hover {
+  border-color: #f87171;
+  background: rgba(239, 68, 68, 0.22);
+}
+
 .online-draft-pos-top {
   display: flex;
   align-items: center;
